@@ -563,16 +563,6 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
     }
 }
 
-/** Copia un enlace cambiándole el nombre visible (p. ej. Videoapp delegando en Vimeos). */
-internal fun ExtractorLink.withDisplayName(displayName: String): ExtractorLink =
-    newExtractorLink(source, displayName, url, type) {
-        this.referer = this@withDisplayName.referer
-        this.quality = this@withDisplayName.quality
-        this.headers = this@withDisplayName.headers
-        this.audioTracks = this@withDisplayName.audioTracks
-        this.extractorData = this@withDisplayName.extractorData
-    }
-
 class CinecalidadAMVideoappExtractor : ExtractorApi() {
     override val name = "Videoapp"
     override val mainUrl = "https://videoapp.zip"
@@ -598,12 +588,10 @@ class CinecalidadAMVideoappExtractor : ExtractorApi() {
             val emitted = AtomicBoolean(false)
             CinecalidadAMVimeosExtractor().getUrl(target, res.url, subtitleCallback) {
                 emitted.set(true)
-                callback(it.withDisplayName(name))
+                callback(it)
             }
             if (!emitted.get()) {
-                CinecalidadAMVimeosExtractor().getUrl(target, "https://www.cinecalidad.am/", subtitleCallback) {
-                    callback(it.withDisplayName(name))
-                }
+                CinecalidadAMVimeosExtractor().getUrl(target, "https://www.cinecalidad.am/", subtitleCallback, callback)
             }
         } else if (target.contains("voe.", ignoreCase = true) || target.contains("caseyseemavoid.", ignoreCase = true)) {
             CinecalidadAMVoeExtractor().getUrl(target, res.url, subtitleCallback, callback)

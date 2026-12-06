@@ -208,7 +208,9 @@ class CinecalidadAMProvider : MainAPI() {
     }
 
     private suspend fun labelLink(link: ExtractorLink, language: String, serverFallback: String): ExtractorLink {
-        val hostPart = link.name.trim().ifEmpty { serverFallback }
+        // Manda el nombre del servidor de la ficha: Videoapp delega internamente en el extractor de
+        // Vimeos y, si se usara `link.name`, la app mostraría «Vimeos» en lugar de «Videoapp».
+        val hostPart = serverFallback.trim().ifEmpty { link.name.trim() }
         val finalName = "[$language] $hostPart"
         if (link is DrmExtractorLink) {
             return newDrmExtractorLink(link.source, finalName, link.url, link.type, link.uuid) {
