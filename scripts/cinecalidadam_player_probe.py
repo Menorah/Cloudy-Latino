@@ -21,6 +21,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 PAGES = [
+    "/ver-pelicula/el-ultimo-gran-golpe/",
     "/ver-pelicula/clayface/",
     "/ver-serie/el-mentalista/",
     "/ver-el-episodio/el-mentalista-6x22/",
