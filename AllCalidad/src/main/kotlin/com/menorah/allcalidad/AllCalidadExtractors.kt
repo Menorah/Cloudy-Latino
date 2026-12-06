@@ -73,6 +73,50 @@ internal object AllCalidadVimeosParser {
     private val TRACK_KIND_REGEX = Regex("""kind\s*:\s*["']([^"']+)["']""")
     private val SRV_PARAM_REGEX = Regex("""[?&]srv=([a-z0-9-]+)""", RegexOption.IGNORE_CASE)
 
+    /**
+     * Antesala de Vimeos («Loading video…»): un formulario que el propio sitio autoenvía por POST
+     * con `pg_challenge`, `pg_credential` y `pg_context`. Sin ese POST no hay player que parsear.
+     */
+    private val PLAYBACK_FORM_REGEX = Regex(
+        """<form[^>]+id=["']playback["'][^>]*action=["']([^"']*)["'][^>]*>(.*?)</form>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val INPUT_TAG_REGEX = Regex("""<input[^>]*>""", RegexOption.IGNORE_CASE)
+    private val NAME_ATTR_REGEX = Regex("""name=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val VALUE_ATTR_REGEX = Regex("""value=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+    private val GUARD_REGEX = Regex(
+        """XVSPlaybackGuard\.create\(\s*\{(.*?)\}\s*\)""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val GUARD_URL_REGEX = Regex("""["']url["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    data class PlaybackGate(val action: String, val fields: Map<String, String>)
+
+    /** Devuelve el formulario de la antesala si el HTML todavía no es el reproductor. */
+    fun playbackGate(html: String): PlaybackGate? {
+        val form = PLAYBACK_FORM_REGEX.find(html) ?: return null
+        val action = form.groupValues[1].ifBlank { return null }
+        val fields = linkedMapOf<String, String>()
+        for (tag in INPUT_TAG_REGEX.findAll(form.groupValues[2])) {
+            val name = NAME_ATTR_REGEX.find(tag.value)?.groupValues?.getOrNull(1) ?: continue
+            val value = VALUE_ATTR_REGEX.find(tag.value)?.groupValues?.getOrNull(1).orEmpty()
+            if (name.isNotBlank()) fields[name] = value
+        }
+        if (fields.isEmpty()) return null
+        return PlaybackGate(action, fields)
+    }
+
+    /** URL del master playlist que el guard de Vimeos publica en `XVSPlaybackGuard.create({...})`. */
+    fun guardStream(html: String): String? {
+        val block = GUARD_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return null
+        val url = GUARD_URL_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        return url.takeIf { it.contains(".m3u8", true) || it.contains(".mp4", true) }
+    }
+
+    /** Código del reproductor pedido por la antesala (`file_code`). */
+    fun fileCode(html: String): String? =
+        playbackGate(html)?.fields?.get("file_code")?.takeIf { it.isNotBlank() }
+
     data class Parsed(
         val streams: List<String>,
         val subtitles: List<Pair<String, String>>,
@@ -120,6 +164,12 @@ internal object AllCalidadVimeosParser {
         val subtitles = mutableListOf<Pair<String, String>>()
 
         for (block in blocks) {
+            for (found in GUARD_REGEX.findAll(block)) {
+                val value = GUARD_URL_REGEX.find(found.groupValues[1])?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (value.contains(".m3u8", true) || value.contains(".mp4", true)) {
+                    resolve(value, baseUrl, origin)?.let { streams += it }
+                }
+            }
             for (found in STREAM_ASSIGNMENT_REGEX.findAll(block)) {
                 val value = found.groupValues[1].trim()
                 if (!value.contains(".m3u8", ignoreCase = true) && !value.contains(".mp4", ignoreCase = true)) continue
@@ -289,13 +339,69 @@ class AllCalidadVimeosExtractor : ExtractorApi() {
         if (firstResponse == null || !firstResponse.isSuccessful) return
 
         var finalUrl = firstResponse.url
-        var parsed = AllCalidadVimeosParser.parse(firstResponse.text, finalUrl)
+        var html = firstResponse.text
+        // Vimeos responde primero con la antesala «Loading video…» y un formulario que hay que
+        // enviar por POST: es su guard de reproducción (pg_challenge / pg_credential / pg_context).
+        val gate = AllCalidadVimeosParser.playbackGate(html)
+        if (gate != null) {
+            val actionUrl = runCatching { URI(finalUrl).resolve(gate.action).toString() }
+                .getOrDefault("${AllCalidadVimeosParser.originOf(finalUrl)}/${gate.action.trimStart('/')}")
+            val postHeaders = requestHeaders + mapOf(
+                "Content-Type" to "application/x-www-form-urlencoded",
+                "Origin" to AllCalidadVimeosParser.originOf(finalUrl),
+                "Referer" to finalUrl,
+            )
+            val posted = runCatching {
+                app.post(actionUrl, data = gate.fields, headers = postHeaders, timeout = 25L)
+            }.getOrNull()
+            if (posted == null || !posted.isSuccessful) return
+            finalUrl = posted.url
+            html = posted.text
+            // Si el guard vuelve a pedir el formulario, se envía otra vez (máximo dos vueltas).
+            val secondGate = AllCalidadVimeosParser.playbackGate(html)
+            if (secondGate != null) {
+                val secondAction = runCatching { URI(finalUrl).resolve(secondGate.action).toString() }
+                    .getOrDefault(actionUrl)
+                val retried = runCatching {
+                    app.post(secondAction, data = secondGate.fields, headers = postHeaders, timeout = 25L)
+                }.getOrNull()
+                if (retried != null && retried.isSuccessful) {
+                    finalUrl = retried.url
+                    html = retried.text
+                }
+            }
+        }
+
+        var parsed = AllCalidadVimeosParser.parse(html, finalUrl)
         if (parsed.streams.isEmpty()) {
             val bareUrl = cleanUrl.substringBefore('?')
             val retry = runCatching { app.get(bareUrl, headers = requestHeaders, timeout = 25L) }.getOrNull()
             if (retry != null && retry.isSuccessful) {
-                finalUrl = retry.url
-                parsed = AllCalidadVimeosParser.parse(retry.text, finalUrl)
+                val retryGate = AllCalidadVimeosParser.playbackGate(retry.text)
+                var retryHtml = retry.text
+                var retryUrl = retry.url
+                if (retryGate != null) {
+                    val actionUrl = runCatching { URI(retryUrl).resolve(retryGate.action).toString() }
+                        .getOrDefault("${AllCalidadVimeosParser.originOf(retryUrl)}/${retryGate.action.trimStart('/')}")
+                    val posted = runCatching {
+                        app.post(
+                            actionUrl,
+                            data = retryGate.fields,
+                            headers = requestHeaders + mapOf(
+                                "Content-Type" to "application/x-www-form-urlencoded",
+                                "Origin" to AllCalidadVimeosParser.originOf(retryUrl),
+                                "Referer" to retryUrl,
+                            ),
+                            timeout = 25L,
+                        )
+                    }.getOrNull()
+                    if (posted != null && posted.isSuccessful) {
+                        retryUrl = posted.url
+                        retryHtml = posted.text
+                    }
+                }
+                finalUrl = retryUrl
+                parsed = AllCalidadVimeosParser.parse(retryHtml, finalUrl)
             }
         }
 
