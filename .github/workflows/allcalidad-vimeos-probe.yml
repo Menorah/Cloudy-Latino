@@ -1,0 +1,35 @@
+name: Sonda guard Vimeos (AllCalidad)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'scripts/allcalidad_vimeos_guard_probe.py'
+      - '.github/workflows/allcalidad-vimeos-probe.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sondear guard de Vimeos
+        shell: bash
+        run: |
+          python3 scripts/allcalidad_vimeos_guard_probe.py > AllCalidad/probe/vimeos-guard.txt 2>&1 || true
+          cat AllCalidad/probe/vimeos-guard.txt
+      - name: Publicar salida en la rama
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add AllCalidad/probe/vimeos-guard.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "AllCalidad Vimeos guard probe output"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
