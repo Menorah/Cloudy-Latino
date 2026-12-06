@@ -86,16 +86,25 @@ object PlaybackProbe {
         val found = synchronized(links) { links.toList() }
         Log.i("CSPlaybackProbe", "$label extracted=${found.size} labels=${found.map { it.name }}")
         check(ok && found.isNotEmpty()) { "$label produced no links" }
-        var errors = mutableListOf<String>()
-        for (link in found.take(4)) {
+        // Se reproduce cada fuente por separado para saber cuál falla (Vimeos, Videoapp, Voe…).
+        val errors = mutableListOf<String>()
+        var played = 0
+        for (link in found) {
             try {
                 play(context, link)
-                Log.i("CSPlaybackProbe", "PASS $label frame and playback")
-                return
-            } catch (e: TimeoutCancellationException) { errors.add("playback timeout") }
-            catch (e: CancellationException) { throw e }
-            catch (t: Throwable) { errors.add("${t.javaClass.simpleName}: ${t.message}") }
+                played++
+                Log.i("CSPlaybackProbe", "PASS $label (${link.name}) frame and playback")
+            } catch (e: TimeoutCancellationException) {
+                errors.add("${link.name}: playback timeout")
+                Log.i("CSPlaybackProbe", "MISS $label (${link.name}) timeout")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                errors.add("${link.name}: ${t.javaClass.simpleName}: ${t.message}")
+                Log.i("CSPlaybackProbe", "MISS $label (${link.name}) ${t.javaClass.simpleName}: ${t.message?.take(120)}")
+            }
         }
+        Log.i("CSPlaybackProbe", "$label played=$played/${found.size} failed=${errors.size}")
         error("$label no playable link: $errors")
     }
 
