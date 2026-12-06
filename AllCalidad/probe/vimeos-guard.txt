@@ -1,0 +1,54 @@
+===== https://vimeos.net/embed-1yw8z6t2l5zo.html
+  guard: {"embed": "https://vimeos.net/embed-1yw8z6t2l5zo.html", "gate": true, "gateFields": ["file_code", "op", "pg_challenge", "pg_context", "pg_credential", "pg_retry_ticket"], "postHttp": 200, "postBytes": 10580, "credential": "8d1f406ccc1acd9b6e9b843357d2e95661213529134c8ea95c255ccd703824fc", "guardKeys": ["credential", "url"]}
+  cookies: (ninguna)
+  master: https://p4.vimeos.zip/hls2/pg/02/00015/1yw8z6t2l5zo_,n,h,.urlset/master.m3u8?pg=b438827524911a67d9672fc16449b901&s=1796578347&e=10800&v=484299335&sp=0&fr=1yw8z6
+    sin-cabeceras: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua+referer+origin: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-authorization: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-xvs: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    query-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-playback-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-guard: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-playback: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'
+    header-x-xvs-playback-solo: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'
+===== https://vimeos.net/embed-oal7xdj7st0c.html
+  guard: {"embed": "https://vimeos.net/embed-oal7xdj7st0c.html", "gate": true, "gateFields": ["file_code", "op", "pg_challenge", "pg_context", "pg_credential", "pg_retry_ticket"], "postHttp": 200, "postBytes": 10730, "credential": "57f8544eddb11fb2b83665e81944e4cace730f87d9fbdde8ef7eff00f9f49506", "guardKeys": ["credential", "url"]}
+  cookies: (ninguna)
+  master: https://p8.vimeos.zip/hls2/pg/02/00015/oal7xdj7st0c_,l,n,h,x,.urlset/master.m3u8?pg=68e8a22740158b1283d3a8e7698c3edd&s=1796578354&e=10800&v=484299411&sp=0&fr=oa
+    sin-cabeceras: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua+referer+origin: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-authorization: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-xvs: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    query-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-playback-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-guard: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-playback: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'
+    header-x-xvs-playback-solo: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'
+===== https://vimeos.net/embed-yp4mqhfaxkr1.html
+  guard: {"embed": "https://vimeos.net/embed-yp4mqhfaxkr1.html", "gate": true, "gateFields": ["file_code", "op", "pg_challenge", "pg_context", "pg_credential", "pg_retry_ticket"], "postHttp": 200, "postBytes": 10578, "credential": "142183987f1fd34c63ddb13bd44b531250d2f8250203488a4fd0974fcd6638a1", "guardKeys": ["credential", "url"]}
+  cookies: (ninguna)
+  master: https://s1.vimeos.net/hls2/pg/02/00016/yp4mqhfaxkr1_,l,n,h,.urlset/master.m3u8?pg=f692b6888f013392fab3c7bad6f53a64&s=1796578360&e=10800&v=484299498&sp=0&fr=yp4m
+    sin-cabeceras: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    ua+referer+origin: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-authorization: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-xvs: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    cookie-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    query-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-playback-credential: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-guard: http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<'
+    header-x-xvs-playback: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'
+    header-x-xvs-playback-solo: http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Esp'

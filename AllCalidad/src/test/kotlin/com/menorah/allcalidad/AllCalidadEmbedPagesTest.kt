@@ -118,4 +118,46 @@ class AllCalidadEmbedPagesTest {
         // Un id de serie/anime contesta {"error":true,"message":"Wrong post type"}.
         assertTrue(AllCalidadApi.parsePlayer(fixture("player_error.json")).isEmpty())
     }
+
+    @Test
+    fun readsVimeosPlaybackGateForm() {
+        // Desde 2026-12 Vimeos entrega una antesala «Loading video…» con un formulario que el
+        // propio sitio autoenvía por POST antes de mostrar el reproductor.
+        val html = fixture("vimeos_guard_interstitial.html")
+        val gate = AllCalidadVimeosParser.playbackGate(html)
+        assertNotNull("la antesala debe exponer el formulario de reproducción", gate)
+        assertEquals("/embed-1yw8z6t2l5zo.html", gate!!.action)
+        assertEquals("embed", gate.fields["op"])
+        assertEquals("1yw8z6t2l5zo", gate.fields["file_code"])
+        assertTrue(gate.fields["pg_challenge"].orEmpty().startsWith("pg1."))
+        assertNotNull(gate.fields["pg_credential"])
+        assertNotNull(gate.fields["pg_context"])
+        assertTrue(gate.fields.containsKey("pg_retry_ticket"))
+        assertTrue(
+            "la antesala no contiene todavía ningún stream",
+            AllCalidadVimeosParser.parse(html, "https://vimeos.net/embed-1yw8z6t2l5zo.html").streams.isEmpty(),
+        )
+    }
+
+    @Test
+    fun parsesVimeosPlaybackGuardResponse() {
+        val html = fixture("vimeos_guard_player.html")
+        val guard = AllCalidadVimeosParser.guardStream(html)
+        assertNotNull("XVSPlaybackGuard.create debe exponer el master", guard)
+        assertTrue("master inesperado: $guard", guard!!.contains("master.m3u8") && guard.contains("pt="))
+        val parsed = AllCalidadVimeosParser.parse(html, "https://vimeos.net/embed-1yw8z6t2l5zo.html")
+        assertTrue("streams: ${parsed.streams}", parsed.streams.any { it.contains("master.m3u8") })
+        assertTrue(parsed.streams.all { isHlsUrl(it) })
+    }
+
+    @Test
+    fun carriesVimeosPlaybackCredential() {
+        // El CDN de Vimeos responde 403 al master salvo que se envíe `X-XVS-Playback: <credential>`.
+        val html = fixture("vimeos_guard_player.html")
+        val credential = AllCalidadVimeosParser.guardCredential(html)
+        assertNotNull("el guard debe publicar credential", credential)
+        assertEquals(64, credential!!.length)
+        val parsed = AllCalidadVimeosParser.parse(html, "https://vimeos.net/embed-1yw8z6t2l5zo.html")
+        assertEquals(credential, parsed.playbackHeaders["X-XVS-Playback"])
+    }
 }
