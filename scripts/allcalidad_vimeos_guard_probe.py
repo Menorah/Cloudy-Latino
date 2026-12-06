@@ -118,6 +118,8 @@ def probe_stream(url: str, credential: str, origin: str) -> None:
         "query-credential": dict(base, **{"x-query": "1"}),
         "header-x-playback-credential": dict(base, **{"x-playback-credential": credential}),
         "header-x-guard": dict(base, **{"x-guard": credential}),
+        "header-x-xvs-playback": dict(base, **{"X-XVS-Playback": credential}),
+        "header-x-xvs-playback-solo": {"X-XVS-Playback": credential},
     }
     cookies = cookie_header()
     if cookies:
