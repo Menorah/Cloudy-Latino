@@ -149,4 +149,15 @@ class AllCalidadEmbedPagesTest {
         assertTrue("streams: ${parsed.streams}", parsed.streams.any { it.contains("master.m3u8") })
         assertTrue(parsed.streams.all { isHlsUrl(it) })
     }
+
+    @Test
+    fun carriesVimeosPlaybackCredential() {
+        // El CDN de Vimeos responde 403 al master salvo que se envíe `X-XVS-Playback: <credential>`.
+        val html = fixture("vimeos_guard_player.html")
+        val credential = AllCalidadVimeosParser.guardCredential(html)
+        assertNotNull("el guard debe publicar credential", credential)
+        assertEquals(64, credential!!.length)
+        val parsed = AllCalidadVimeosParser.parse(html, "https://vimeos.net/embed-1yw8z6t2l5zo.html")
+        assertEquals(credential, parsed.playbackHeaders["X-XVS-Playback"])
+    }
 }

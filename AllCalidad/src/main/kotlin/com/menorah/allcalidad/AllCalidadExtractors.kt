@@ -89,6 +89,11 @@ internal object AllCalidadVimeosParser {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val GUARD_URL_REGEX = Regex("""["']url["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val GUARD_CREDENTIAL_REGEX =
+        Regex("""["']credential["']\s*:\s*["']([A-Za-z0-9._-]{8,})["']""", RegexOption.IGNORE_CASE)
+
+    /** Cabecera que el guard exige en el CDN: sin ella todo HLS responde 403. */
+    const val PLAYBACK_HEADER = "X-XVS-Playback"
 
     data class PlaybackGate(val action: String, val fields: Map<String, String>)
 
@@ -113,6 +118,19 @@ internal object AllCalidadVimeosParser {
         return url.takeIf { it.contains(".m3u8", true) || it.contains(".mp4", true) }
     }
 
+    /**
+     * Credencial del guard (`credential`): el JS del reproductor la envía como `X-XVS-Playback`.
+     * Comprobado con sonda: el master devuelve 200 `#EXTM3U` solo con esa cabecera.
+     */
+    fun guardCredential(html: String): String? {
+        for (block in AllCalidadPacker.unpackAll(html) + html) {
+            val match = GUARD_CREDENTIAL_REGEX.find(block) ?: continue
+            val value = match.groupValues[1].trim()
+            if (value.isNotEmpty()) return value
+        }
+        return null
+    }
+
     /** Código del reproductor pedido por la antesala (`file_code`). */
     fun fileCode(html: String): String? =
         playbackGate(html)?.fields?.get("file_code")?.takeIf { it.isNotBlank() }
@@ -120,6 +138,8 @@ internal object AllCalidadVimeosParser {
     data class Parsed(
         val streams: List<String>,
         val subtitles: List<Pair<String, String>>,
+        /** Cabeceras que el CDN exige además de `Referer`/`Origin` (p. ej. `X-XVS-Playback`). */
+        val playbackHeaders: Map<String, String> = emptyMap(),
     )
 
     fun originOf(url: String, fallback: String = "https://vimeos.net"): String = runCatching {
@@ -162,8 +182,10 @@ internal object AllCalidadVimeosParser {
         val blocks = AllCalidadPacker.unpackAll(html) + html
         val streams = linkedSetOf<String>()
         val subtitles = mutableListOf<Pair<String, String>>()
+        var credential: String? = null
 
         for (block in blocks) {
+            if (credential == null) credential = guardCredential(block)
             for (found in GUARD_REGEX.findAll(block)) {
                 val value = GUARD_URL_REGEX.find(found.groupValues[1])?.groupValues?.getOrNull(1)?.trim().orEmpty()
                 if (value.contains(".m3u8", true) || value.contains(".mp4", true)) {
@@ -201,6 +223,7 @@ internal object AllCalidadVimeosParser {
         return Parsed(
             streams = streams.map { it.replace("\\/", "/") }.distinct(),
             subtitles = subtitles.distinctBy { it.second },
+            playbackHeaders = credential?.let { mapOf(PLAYBACK_HEADER to it) } ?: emptyMap(),
         )
     }
 
@@ -284,7 +307,7 @@ internal suspend fun emitAllCalidadStreams(
         "Origin" to origin,
         "Referer" to "$origin/",
         "user-agent" to ALLCALIDAD_UA,
-    )
+    ) + parsed.playbackHeaders
     val quality = qualityValueFor(qualityLabel)
     for (stream in parsed.streams) {
         callback(
@@ -406,14 +429,16 @@ class AllCalidadVimeosExtractor : ExtractorApi() {
         }
 
         val origin = AllCalidadVimeosParser.originOf(finalUrl)
+        val credential = parsed.playbackHeaders[AllCalidadVimeosParser.PLAYBACK_HEADER]
+            ?: AllCalidadVimeosParser.guardCredential(html)
         val streamHeaders = mapOf(
             "Origin" to origin,
             "Referer" to "$origin/",
             "user-agent" to ALLCALIDAD_UA,
-        )
+        ) + (credential?.let { mapOf(AllCalidadVimeosParser.PLAYBACK_HEADER to it) } ?: emptyMap())
         val workingStreams = parsed.streams.map { stream -> pickWorkingMirror(stream, streamHeaders) }
         emitAllCalidadStreams(
-            parsed = AllCalidadVimeosParser.Parsed(workingStreams, parsed.subtitles),
+            parsed = AllCalidadVimeosParser.Parsed(workingStreams, parsed.subtitles, parsed.playbackHeaders),
             pageUrl = finalUrl,
             displayName = displayName,
             qualityLabel = qualityLabel,
