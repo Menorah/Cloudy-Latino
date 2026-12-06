@@ -26,7 +26,7 @@ jobs:
         run: |
           git config user.name "Cloudy Probe"
           git config user.email "probe@users.noreply.github.com"
-          git add CinecalidadAM/probe/player-probe.txt
+          git add CinecalidadAM/probe
           git diff --cached --quiet && exit 0
           git commit -m "Cinecalidad.am player probe output"
           git pull --rebase --autostash origin "$GITHUB_REF_NAME"
