@@ -83,10 +83,24 @@ def probe_page(path: str) -> None:
             print(f"      iframe={iframe.group(1)[:120]}")
 
 
+BODIES = None
+
+
+def dump(name: str, body: str) -> None:
+    if BODIES is None:
+        return
+    path = BODIES / name
+    path.write_text(body, errors="replace")
+    print(f"      dumped {path.name} {len(body)} B")
+
+
 def probe_vimeos(embed: str) -> None:
     print(f"===== vimeos: {embed}")
     status, final, html = request(embed, {"Referer": f"{BASE}/"})
     print(f"  GET http={status} bytes={len(html)} interstitial={'Loading video' in html} m3u8={'.m3u8' in html}")
+    code_tag = re.sub(r"[^a-z0-9]+", "_", embed.rsplit("/", 1)[-1].split(".")[0].lower())
+    if "Loading video" in html:
+        dump(f"vimeos_{code_tag}_gate.html", html)
     form = FORM_REGEX.search(html)
     if not form:
         print("  sin formulario de reproducción")
@@ -103,6 +117,8 @@ def probe_vimeos(embed: str) -> None:
         },
         data=fields,
     )
+    if "XVSPlaybackGuard" in html:
+        dump(f"vimeos_{code_tag}_player.html", html)
     guard = GUARD_REGEX.search(html)
     payload = {}
     if guard:
@@ -128,6 +144,11 @@ def probe_vimeos(embed: str) -> None:
 
 
 def main() -> int:
+    global BODIES
+    import pathlib
+
+    BODIES = pathlib.Path("CinecalidadAM/probe/bodies")
+    BODIES.mkdir(parents=True, exist_ok=True)
     for path in PAGES:
         try:
             probe_page(path)

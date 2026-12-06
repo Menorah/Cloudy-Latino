@@ -87,10 +87,69 @@ internal object CinecalidadAMVimeosParser {
     private val TRACK_KIND_REGEX = Regex("""kind\s*:\s*["']([^"']+)["']""")
     private val SRV_PARAM_REGEX = Regex("""[?&]srv=([a-z0-9-]+)""", RegexOption.IGNORE_CASE)
 
+    /**
+     * Antesala de Vimeos («Loading video…»): el sitio autoenvía este formulario por POST con
+     * `pg_challenge`, `pg_credential` y `pg_context` antes de mostrar el reproductor.
+     */
+    private val PLAYBACK_FORM_REGEX = Regex(
+        """<form[^>]+id=["']playback["'][^>]*action=["']([^"']*)["'][^>]*>(.*?)</form>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val INPUT_TAG_REGEX = Regex("""<input[^>]*>""", RegexOption.IGNORE_CASE)
+    private val NAME_ATTR_REGEX = Regex("""name=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val VALUE_ATTR_REGEX = Regex("""value=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+    private val GUARD_REGEX = Regex(
+        """XVSPlaybackGuard\.create\(\s*\{(.*?)\}\s*\)""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val GUARD_URL_REGEX = Regex("""["']url["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val GUARD_CREDENTIAL_REGEX =
+        Regex("""["']credential["']\s*:\s*["']([A-Za-z0-9._-]{8,})["']""", RegexOption.IGNORE_CASE)
+
+    /** Cabecera que el CDN exige en el master HLS: sin ella responde 403. */
+    const val PLAYBACK_HEADER = "X-XVS-Playback"
+
+    data class PlaybackGate(val action: String, val fields: Map<String, String>)
+
     data class ParsedVimeos(
         val m3u8Urls: List<String>,
         val subtitles: List<Pair<String, String>>,
+        /** Cabeceras extra que el CDN necesita además de `Referer`/`Origin`. */
+        val playbackHeaders: Map<String, String> = emptyMap(),
     )
+
+    /** Devuelve el formulario de la antesala si el HTML todavía no es el reproductor. */
+    fun playbackGate(html: String): PlaybackGate? {
+        val form = PLAYBACK_FORM_REGEX.find(html) ?: return null
+        val action = form.groupValues[1].ifBlank { return null }
+        val fields = linkedMapOf<String, String>()
+        for (tag in INPUT_TAG_REGEX.findAll(form.groupValues[2])) {
+            val name = NAME_ATTR_REGEX.find(tag.value)?.groupValues?.getOrNull(1) ?: continue
+            val value = VALUE_ATTR_REGEX.find(tag.value)?.groupValues?.getOrNull(1).orEmpty()
+            if (name.isNotBlank()) fields[name] = value
+        }
+        if (fields.isEmpty()) return null
+        return PlaybackGate(action, fields)
+    }
+
+    /** URL del master HLS que el guard publica en `XVSPlaybackGuard.create({...})`. */
+    fun guardStream(html: String): String? {
+        for (block in CinecalidadAMPacker.unpackAll(html) + html) {
+            val body = GUARD_REGEX.find(block)?.groupValues?.getOrNull(1) ?: continue
+            val url = GUARD_URL_REGEX.find(body)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (url.contains(".m3u8", true) || url.contains(".mp4", true)) return url
+        }
+        return null
+    }
+
+    /** Credencial del guard: el JS la envía como `X-XVS-Playback`. */
+    fun guardCredential(html: String): String? {
+        for (block in CinecalidadAMPacker.unpackAll(html) + html) {
+            val value = GUARD_CREDENTIAL_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (value.isNotEmpty()) return value
+        }
+        return null
+    }
 
     fun stripBrokenCfParam(url: String): String {
         val qIdx = url.indexOf('?')
@@ -131,8 +190,12 @@ internal object CinecalidadAMVimeosParser {
         val blocks = CinecalidadAMPacker.unpackAll(html) + html
         val m3u8s = linkedSetOf<String>()
         val subs = mutableListOf<Pair<String, String>>()
+        var credential: String? = null
+        val guardUrl = guardStream(html)
+        if (guardUrl != null) m3u8s += guardUrl
 
         for (block in blocks) {
+            if (credential == null) credential = guardCredential(block)
             for (m in LINKS_REGEX.findAll(block)) {
                 val parsed = runCatching {
                     permissiveMapper.readValue(
@@ -183,7 +246,11 @@ internal object CinecalidadAMVimeosParser {
                 subs += label to absFile
             }
         }
-        return ParsedVimeos(m3u8s.toList(), subs.distinctBy { it.second })
+        return ParsedVimeos(
+            m3u8Urls = m3u8s.toList(),
+            subtitles = subs.distinctBy { it.second },
+            playbackHeaders = credential?.let { mapOf(PLAYBACK_HEADER to it) } ?: emptyMap(),
+        )
     }
 }
 
@@ -343,6 +410,48 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
     override val mainUrl = "https://vimeos.net"
     override val requiresReferer = true
 
+    /**
+     * Envía el formulario de la antesala de Vimeos (si existe) y devuelve la URL final con el HTML
+     * del reproductor. Devuelve `null` cuando el HTML ya es el player o el POST falla.
+     */
+    private suspend fun openPlaybackGate(html: String, pageUrl: String): Pair<String, String>? {
+        var currentUrl = pageUrl
+        var currentHtml = html
+        var opened = false
+        for (attempt in 0..1) {
+            val gate = CinecalidadAMVimeosParser.playbackGate(currentHtml) ?: break
+            val actionUrl = runCatching { URI(currentUrl).resolve(gate.action).toString() }
+                .getOrDefault(
+                    runCatching {
+                        val u = URI(currentUrl)
+                        "${u.scheme}://${u.authority}/${gate.action.trimStart('/')}"
+                    }.getOrDefault("$mainUrl/${gate.action.trimStart('/')}"),
+                )
+            val origin = runCatching {
+                val u = URI(currentUrl)
+                "${u.scheme}://${u.authority}"
+            }.getOrDefault(mainUrl)
+            val posted = runCatching {
+                app.post(
+                    actionUrl,
+                    data = gate.fields,
+                    headers = mapOf(
+                        "user-agent" to AM_CHROME_UA,
+                        "Content-Type" to "application/x-www-form-urlencoded",
+                        "Origin" to origin,
+                        "Referer" to currentUrl,
+                    ),
+                    timeout = 20L,
+                )
+            }.getOrNull()
+            if (posted == null || !posted.isSuccessful) return null
+            currentUrl = posted.url
+            currentHtml = posted.text
+            opened = true
+        }
+        return if (opened) currentUrl to currentHtml else null
+    }
+
     private suspend fun pickWorkingVimeosUrl(rawUrl: String, streamHeaders: Map<String, String>): String {
         val candidates = CinecalidadAMVimeosParser.buildSrvFallbackCandidates(rawUrl)
         var anyHttpResponse = false
@@ -372,7 +481,16 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
         var res = runCatching { app.get(cleanUrl, headers = headers, timeout = 20L) }.getOrNull()
         if (res == null || !res.isSuccessful) return
 
-        var parsed = CinecalidadAMVimeosParser.parse(res.text, res.url)
+        var finalUrl = res.url
+        var html = res.text
+        // Vimeos responde primero con la antesala «Loading video…» y un formulario que hay que
+        // enviar por POST (guard con pg_challenge / pg_credential / pg_context).
+        html = openPlaybackGate(html, finalUrl)?.let { (gateUrl, gateHtml) ->
+            finalUrl = gateUrl
+            gateHtml
+        } ?: html
+
+        var parsed = CinecalidadAMVimeosParser.parse(html, finalUrl)
         if (parsed.m3u8Urls.isEmpty() && cleanUrl.contains('?')) {
             val bareUrl = cleanUrl.substringBefore('?')
             val retry = runCatching {
@@ -383,8 +501,14 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
                 )
             }.getOrNull()
             if (retry != null && retry.isSuccessful) {
-                res = retry
-                parsed = CinecalidadAMVimeosParser.parse(res.text, res.url)
+                var retryUrl = retry.url
+                var retryHtml = retry.text
+                openPlaybackGate(retryHtml, retryUrl)?.let { (gateUrl, gateHtml) ->
+                    retryUrl = gateUrl
+                    retryHtml = gateHtml
+                }
+                finalUrl = retryUrl
+                parsed = CinecalidadAMVimeosParser.parse(retryHtml, finalUrl)
             }
         }
 
@@ -393,15 +517,17 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
         }
 
         val origin = runCatching {
-            val u = URI(res.url)
+            val u = URI(finalUrl)
             "${u.scheme}://${u.authority}"
         }.getOrDefault(mainUrl)
         val originReferer = "$origin/"
+        val credential = parsed.playbackHeaders[CinecalidadAMVimeosParser.PLAYBACK_HEADER]
+            ?: CinecalidadAMVimeosParser.guardCredential(html)
         val streamHeaders = mapOf(
             "Origin" to origin,
             "Referer" to originReferer,
             "user-agent" to AM_CHROME_UA,
-        )
+        ) + (credential?.let { mapOf(CinecalidadAMVimeosParser.PLAYBACK_HEADER to it) } ?: emptyMap())
 
         val emitted = AtomicBoolean(false)
         for (m3u8 in parsed.m3u8Urls) {
@@ -428,7 +554,7 @@ class CinecalidadAMVimeosExtractor : ExtractorApi() {
                 FilemoonV2().apply {
                     this.name = this@CinecalidadAMVimeosExtractor.name
                     this.mainUrl = origin
-                }.getUrl(res.url, effReferer, subtitleCallback, callback)
+                }.getUrl(finalUrl, effReferer, subtitleCallback, callback)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
