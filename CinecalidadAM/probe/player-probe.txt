@@ -1,18 +1,24 @@
 ===== home http=200 generos=14
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/animacion/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/aventura/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/ciencia-ficcion/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/comedia/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/crimen/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/drama/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/familia/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/fantasia/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/misterio/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/pelicula-de-tv/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/romance/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/soap/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/suspense/ http=200 items=0
-  genero https://www.cinecalidad.am/genero-de-la-pelicula/terror/ http=200 items=0
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/animacion/ http=200 items=15 bytes=76144
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/aventura/ http=200 items=15 bytes=75328
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/ciencia-ficcion/ http=200 items=15 bytes=75108
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/comedia/ http=200 items=15 bytes=72807
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/crimen/ http=200 items=15 bytes=74329
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/drama/ http=200 items=15 bytes=71531
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/familia/ http=200 items=15 bytes=76153
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/fantasia/ http=200 items=15 bytes=74929
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/misterio/ http=200 items=15 bytes=74468
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/pelicula-de-tv/ http=200 items=15 bytes=73700
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/romance/ http=200 items=15 bytes=73712
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/soap/ http=200 items=6 bytes=59109
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/suspense/ http=200 items=15 bytes=72337
+  genero https://www.cinecalidad.am/genero-de-la-pelicula/terror/ http=200 items=15 bytes=70943
+  menu 'Dc Comics' -> /genero-de-la-pelicula/peliculas-de-dc-comics-online-cinecalidad/
+  menu 'Marvel' -> /genero-de-la-pelicula/universo-marvel/
+  prueba /peliculas-de-dc-comics/ http=404 items=0 final=https://www.cinecalidad.am/peliculas-de-dc-comics/
+  prueba /peliculas-marvel/ http=404 items=0 final=https://www.cinecalidad.am/peliculas-marvel/
+  prueba /tag/marvel/ http=404 items=0 final=https://www.cinecalidad.am/tag/marvel/
+  prueba /genero-de-la-pelicula/accion/ http=200 items=15 final=https://www.cinecalidad.am/genero-de-la-pelicula/accion/
   legacy /genero-de-la-pelicula/peliculas-de-dc-comics-online-cinecalidad/ http=200 items=0 final=https://www.cinecalidad.am/genero-de-la-pelicula/peliculas-de-dc-comics-online-c
   legacy /genero-de-la-pelicula/universo-marvel/ http=200 items=0 final=https://www.cinecalidad.am/genero-de-la-pelicula/universo-marvel/
 ===== /ver-pelicula/clayface/ http=200 bytes=61427 title='Ver Clayface Online Gratis HD - Cinecalidad'
@@ -23,7 +29,7 @@
       http=200 bytes=22644 final=https://videoapp.zip/e/movie/1400940 markers=['<iframe']
       iframe=https://vimeos.net/embed-snbp116qwmhw.html?cf=eyJhbGciOiJIUzI1NiIsImtpZCI6Im1haW4iLCJ0eXAiOiJWSURBUEktQ0YifQ.eyJhZHMiOjE
     raw=https://www.youtube.com/embed/f7jlCqdtwdM -> https://www.youtube.com/embed/f7jlCqdtwdM
-      http=200 bytes=159905 final=https://www.youtube.com/embed/f7jlCqdtwdM markers=[]
+      http=200 bytes=159532 final=https://www.youtube.com/embed/f7jlCqdtwdM markers=[]
 ===== /ver-serie/el-mentalista/ http=200 bytes=106426 title='Ver Serie El mentalista Online Gratis HD - Cinecalidad'
   data-option: 0
 ===== /ver-el-episodio/el-mentalista-6x22/ http=404 bytes=51876 title='Error 404 PÁGINA NO ENCONTRADA.| ᐈ Cinecalidad | Películas Online y Descarga Gratis en HD'
@@ -33,7 +39,7 @@
       dumped vimeos_embed_snbp116qwmhw_gate.html 1695 B
   form action=https://vimeos.net/embed-snbp116qwmhw.html fields=['file_code', 'op', 'pg_challenge', 'pg_context', 'pg_credential', 'pg_retry_ticket']
       dumped vimeos_embed_snbp116qwmhw_player.html 10372 B
-  POST http=200 bytes=10372 guardKeys=['credential', 'url'] credential=449e1f4e71b3…
+  POST http=200 bytes=10372 guardKeys=['credential', 'url'] credential=1fb111d24ca2…
     master[sin-cabecera] http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</titl'
     master[x-xvs-playback] http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-I'
 ===== vimeos: https://vimeos.net/embed-mqz9wq5d9y6t.html
@@ -41,7 +47,7 @@
       dumped vimeos_embed_mqz9wq5d9y6t_gate.html 1695 B
   form action=https://vimeos.net/embed-mqz9wq5d9y6t.html fields=['file_code', 'op', 'pg_challenge', 'pg_context', 'pg_credential', 'pg_retry_ticket']
       dumped vimeos_embed_mqz9wq5d9y6t_player.html 10221 B
-  POST http=200 bytes=10221 guardKeys=['credential', 'url'] credential=76cb8406b1b8…
+  POST http=200 bytes=10221 guardKeys=['credential', 'url'] credential=aed83b5bc3cf…
     master[sin-cabecera] http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</titl'
     master[x-xvs-playback] http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-I'
 ===== vimeos: https://videoapp.zip/e/movie/1400940
