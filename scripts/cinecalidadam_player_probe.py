@@ -100,6 +100,9 @@ def probe_archives() -> None:
     genres = sorted(set(re.findall(r'href="(https://www\.cinecalidad\.am/genero[^"]*)"', home)))
     print(f"===== home http={status} generos={len(genres)}")
     for url in genres:
+        code, _, body = request(url, {"Referer": f"{BASE}/"})
+        print(f"  genero {url} http={code} items={len(re.findall(r'article class=.item', body))}")
+    for url in genres:
         if "dc" not in url.lower() and "marvel" not in url.lower():
             continue
         code, final, body = request(url, {"Referer": f"{BASE}/"})
