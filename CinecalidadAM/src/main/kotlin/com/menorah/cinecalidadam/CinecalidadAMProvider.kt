@@ -195,7 +195,10 @@ class CinecalidadAMProvider : MainAPI() {
             }
             for (link in synchronized(found) { found.toList() }) {
                 val labeled = labelLink(link, langTag, opt.name)
-                if (!seen.add("${labeled.url}|${labeled.name}")) continue
+                // Vimeos y Videoapp suelen resolver el mismo archivo: se deduplica por ruta del
+                // master (sin la firma `pg`/`pt` de la URL) y calidad para no listar duplicados.
+                val identity = "${labeled.url.substringBefore('?')}|${labeled.quality}"
+                if (!seen.add(identity)) continue
                 synchronized(lock) {
                     emitted.set(true)
                     callback(labeled)
