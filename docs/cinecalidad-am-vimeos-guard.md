@@ -61,9 +61,12 @@ encontrados»**, aunque la ficha sí listaba servidores (`Vimeos`, `Videoapp`).
 - Material del usuario en `CinecalidadAM/probe/material/` (ficha de película, de serie y de
   episodio) y fixtures de prueba `vimeos_guard_interstitial.html`, `vimeos_guard_player.html`,
   `detail_movie_page.html`, `detail_episode_page.html`.
-- Reproducción real en emulador (workflow «Reproducción real Cinecalidad.am»): `PASS movie`,
-  `PASS episode TMDB`, `PASS Jeffrey Epstein`, `PASS Vivir 100 años`, `PASS Pinky y Cerebro`,
-  `PASS La Niñera` → `PASS all`.
+- Reproducción real en emulador (workflow «Reproducción real Cinecalidad.am»): se reproduce
+  **cada fuente por separado**. Resultado (run `47714900521`):
+  - `movie Voe` (ficha reportada, `/ver-pelicula/el-ultimo-gran-golpe/`):
+    `extracted=3 labels=[[Latino] Vimeos, [Latino] Videoapp, [Latino] Voe]` y `PASS` en las tres.
+  - `movie`, `episode TMDB`, `Jeffrey Epstein`, `Vivir 100 años`, `Pinky y Cerebro`, `La Niñera`:
+    `[Latino] Vimeos` y `[Latino] Videoapp` con `PASS` cada una → `PASS all`.
 
 ## Nota
 
