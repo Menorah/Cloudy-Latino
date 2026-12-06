@@ -1,0 +1,33 @@
+name: Sonda player Cinecalidad.am
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'scripts/cinecalidadam_player_probe.py'
+      - '.github/workflows/cinecalidadam-player-probe.yml'
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sondear player
+        shell: bash
+        run: |
+          mkdir -p CinecalidadAM/probe
+          python3 scripts/cinecalidadam_player_probe.py > CinecalidadAM/probe/player-probe.txt 2>&1 || true
+          cat CinecalidadAM/probe/player-probe.txt
+      - name: Confirmar en la rama
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add CinecalidadAM/probe/player-probe.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "Cinecalidad.am player probe output"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
