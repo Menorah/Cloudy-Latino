@@ -1,0 +1,31 @@
+===== /ver-pelicula/clayface/ http=200 bytes=61427 title='Ver Clayface Online Gratis HD - Cinecalidad'
+  data-option: 3
+    raw=https://vimeos.net/embed-snbp116qwmhw.html -> https://vimeos.net/embed-snbp116qwmhw.html
+      http=200 bytes=1724 final=https://vimeos.net/embed-snbp116qwmhw.html markers=['Loading video', 'id="playback"']
+    raw=https://videoapp.zip/e/movie/1400940 -> https://videoapp.zip/e/movie/1400940
+      http=200 bytes=22644 final=https://videoapp.zip/e/movie/1400940 markers=['<iframe']
+      iframe=https://vimeos.net/embed-snbp116qwmhw.html?cf=eyJhbGciOiJIUzI1NiIsImtpZCI6Im1haW4iLCJ0eXAiOiJWSURBUEktQ0YifQ.eyJhZHMiOjE
+    raw=https://www.youtube.com/embed/f7jlCqdtwdM -> https://www.youtube.com/embed/f7jlCqdtwdM
+      http=200 bytes=159808 final=https://www.youtube.com/embed/f7jlCqdtwdM markers=[]
+===== /ver-serie/el-mentalista/ http=200 bytes=106426 title='Ver Serie El mentalista Online Gratis HD - Cinecalidad'
+  data-option: 0
+===== /ver-el-episodio/el-mentalista-6x22/ http=404 bytes=51876 title='Error 404 PÁGINA NO ENCONTRADA.| ᐈ Cinecalidad | Películas Online y Descarga Gratis en HD'
+  data-option: 0
+===== vimeos: https://vimeos.net/embed-snbp116qwmhw.html
+  GET http=200 bytes=1695 interstitial=True m3u8=False
+  form action=https://vimeos.net/embed-snbp116qwmhw.html fields=['file_code', 'op', 'pg_challenge', 'pg_context', 'pg_credential', 'pg_retry_ticket']
+  POST http=200 bytes=10372 guardKeys=['credential', 'url'] credential=bb0da8a54aa5…
+    master[sin-cabecera] http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</titl'
+    master[x-xvs-playback] http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-I'
+===== vimeos: https://vimeos.net/embed-mqz9wq5d9y6t.html
+  GET http=200 bytes=1695 interstitial=True m3u8=False
+  form action=https://vimeos.net/embed-mqz9wq5d9y6t.html fields=['file_code', 'op', 'pg_challenge', 'pg_context', 'pg_credential', 'pg_retry_ticket']
+  POST http=200 bytes=10221 guardKeys=['credential', 'url'] credential=06b0d4ff50af…
+    master[sin-cabecera] http=403 exthls=False head='<html>\r\n<head><title>403 Forbidden</titl'
+    master[x-xvs-playback] http=200 exthls=True head='#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-I'
+===== vimeos: https://videoapp.zip/e/movie/1400940
+  GET http=200 bytes=22644 interstitial=False m3u8=False
+  sin formulario de reproducción
+===== vimeos: https://videoapp.zip/e/tv/5920/6/22
+  GET http=200 bytes=22717 interstitial=False m3u8=False
+  sin formulario de reproducción
