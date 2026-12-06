@@ -105,7 +105,7 @@ object PlaybackProbe {
             }
         }
         Log.i("CSPlaybackProbe", "$label played=$played/${found.size} failed=${errors.size}")
-        error("$label no playable link: $errors")
+        check(played > 0) { "$label no playable link: $errors" }
     }
 
     private suspend fun play(context: Context, link: ExtractorLink) = withTimeout(35_000) {
