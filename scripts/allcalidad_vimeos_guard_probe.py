@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import re
 import urllib.error
@@ -29,13 +30,36 @@ INPUT_REGEX = re.compile(r'<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"', re.I)
 GUARD_REGEX = re.compile(r"XVSPlaybackGuard\.create\(\s*\{(.*?)\}\s*\)", re.S)
 
 
+JAR = http.cookiejar.CookieJar()
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(JAR))
+
+
+def cookie_header() -> str:
+    return "; ".join(f"{cookie.name}={cookie.value}" for cookie in JAR)
+
+
 def request(url: str, headers: dict | None = None, data: dict | None = None, timeout: int = 40):
     payload = urlencode(data).encode() if data else None
     hdrs = {"User-Agent": UA, "Accept-Encoding": "identity", "Connection": "close"}
     hdrs.update(headers or {})
     req = urllib.request.Request(url, data=payload, headers=hdrs, method="POST" if data else "GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with OPENER.open(req, timeout=timeout) as response:
+            response.read()
+        return response.status, ""
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8", "replace")
+    except Exception as error:  # noqa: BLE001
+        return 0, f"{type(error).__name__}: {error}"
+
+
+def fetch_text(url: str, headers: dict | None = None, data: dict | None = None, timeout: int = 40):
+    payload = urlencode(data).encode() if data else None
+    hdrs = {"User-Agent": UA, "Accept-Encoding": "identity", "Connection": "close"}
+    hdrs.update(headers or {})
+    req = urllib.request.Request(url, data=payload, headers=hdrs, method="POST" if data else "GET")
+    try:
+        with OPENER.open(req, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8", "replace")
@@ -44,14 +68,14 @@ def request(url: str, headers: dict | None = None, data: dict | None = None, tim
 
 
 def resolve_guard(embed: str):
-    status, html = request(embed, {"Referer": "https://allcalidad.re/"})
+    status, html = fetch_text(embed, {"Referer": "https://allcalidad.re/"})
     form = FORM_REGEX.search(html)
     if not form:
         return {"embed": embed, "gate": False, "http": status, "bytes": len(html)}
     action = urljoin(embed, form.group(1))
     fields = dict(INPUT_REGEX.findall(form.group(2)))
     origin = embed.split("/embed-")[0]
-    status, html = request(
+    status, html = fetch_text(
         action,
         {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -95,11 +119,16 @@ def probe_stream(url: str, credential: str, origin: str) -> None:
         "header-x-playback-credential": dict(base, **{"x-playback-credential": credential}),
         "header-x-guard": dict(base, **{"x-guard": credential}),
     }
+    cookies = cookie_header()
+    if cookies:
+        variants["cookies"] = {}
+        variants["cookies+referer+origin"] = dict(base, **{"Cookie": cookies})
+        variants["cookies+credential"] = dict(base, **{"Cookie": cookies, "x-xvs-credential": credential})
     for name, headers in variants.items():
         target = url
         if name == "query-credential":
             target = f"{url}&credential={credential}"
-        status, body = request(target, headers)
+        status, body = fetch_text(target, headers)
         ok = "#EXTM3U" in body[:400]
         print(f"    {name}: http={status} exthls={ok} head={body[:60]!r}")
 
@@ -109,6 +138,7 @@ def main() -> int:
         info = resolve_guard(embed)
         print("=====", embed)
         print("  guard:", json.dumps({k: v for k, v in info.items() if k != "url"}, ensure_ascii=False)[:400])
+        print("  cookies:", cookie_header()[:200] or "(ninguna)")
         url = info.get("url")
         credential = info.get("credential")
         if not url or not credential:
