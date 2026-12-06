@@ -1,7 +1,13 @@
 package com.menorah.allcalidad
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import android.view.Surface
 import androidx.media3.common.MediaItem
@@ -132,6 +138,11 @@ object PlaybackProbe {
                                 "err=${embedResponse.exceptionOrNull()?.javaClass?.simpleName}",
                         )
                     }
+                    // El player de Vimeos vive detrás de un "playback guard": el WebView ejecuta el
+                    // formulario y el JS del guard, así que interceptamos la petición real del HLS
+                    // (URL + cabeceras) para saber qué exige el CDN.
+                    sniffVimeosPlayer(context, "https://vimeos.net/embed-1yw8z6t2l5zo.html")
+
                     val beastUrl = "https://allcalidad.re/peliculas/el-corazon-de-la-bestia-2026/"
                     val beastLoad = provider.load(beastUrl) as? MovieLoadResponse ?: error("beast load failed")
                     val beastLinks = collectLinks(provider, beastLoad.dataUrl)
@@ -245,6 +256,64 @@ object PlaybackProbe {
             provider.loadLinks(data, false, {}, { links.add(it) })
         }
         return synchronized(links) { links.toList() }
+    }
+
+
+    private suspend fun sniffVimeosPlayer(context: Context, embedUrl: String) {
+        val found = mutableListOf<String>()
+        val headerMap = ConcurrentHashMap<String, Map<String, String>>()
+        withContext(Dispatchers.Main) {
+            val view = WebView(context)
+            runCatching {
+                view.settings.javaScriptEnabled = true
+                view.settings.domStorageEnabled = true
+                view.settings.userAgentString = ALLCALIDAD_UA
+            }
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                    Log.i("CSPlaybackProbe", "vimeosweb nav=$url")
+                }
+
+                override fun shouldInterceptRequest(
+                    v: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? {
+                    val url = request.url.toString()
+                    if (url.contains("m3u8") || url.contains("/hls")) {
+                        synchronized(found) { if (found.size < 12) found += url }
+                        headerMap[url] = request.requestHeaders
+                    }
+                    return null
+                }
+            }
+            view.loadUrl(embedUrl)
+            delay(14_000)
+            runCatching {
+                view.stopLoading()
+                view.destroy()
+            }
+        }
+        Log.i("CSPlaybackProbe", "vimeosweb found=${found.size} urls=${found.take(4)}")
+        for (url in found.distinct().take(3)) {
+            val headers = headerMap[url].orEmpty()
+                .filterKeys { it.equals("Referer", true) || it.equals("Origin", true) || it.equals("User-Agent", true) }
+            val check = runCatching { app.get(url, headers = headers, timeout = 15L) }.getOrNull()
+            Log.i(
+                "CSPlaybackProbe",
+                "vimeosweb replay status=${check?.code} exthls=${check?.text?.contains("#EXTM3U")} " +
+                    "headers=${headers.keys} url=${url.take(120)}",
+            )
+        }
+        val interesting = found.distinct().take(1).firstOrNull()
+        if (interesting != null) {
+            val headers = headerMap[interesting].orEmpty()
+            val credentialish = headers.filterKeys {
+                it.contains("cred", true) || it.contains("guard", true) || it.contains("auth", true)
+            }
+            if (credentialish.isNotEmpty()) {
+                Log.i("CSPlaybackProbe", "vimeosweb credential-headers=${credentialish.keys}")
+            }
+        }
     }
 
     private suspend fun testPlayback(
