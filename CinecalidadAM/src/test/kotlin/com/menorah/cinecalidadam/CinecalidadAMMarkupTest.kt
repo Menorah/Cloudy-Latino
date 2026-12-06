@@ -169,7 +169,7 @@ class CinecalidadAMMarkupTest {
         val html = fixture("vimeos_guard_interstitial.html")
         val gate = CinecalidadAMVimeosParser.playbackGate(html)
         assertNotNull("la antesala debe exponer el formulario de reproducción", gate)
-        assertEquals("https://vimeos.net/embed-snbp116qwmhw.html", gate!!.action)
+        assertEquals("/embed-snbp116qwmhw.html", gate!!.action)
         assertEquals("embed", gate.fields["op"])
         assertEquals("snbp116qwmhw", gate.fields["file_code"])
         assertTrue(gate.fields["pg_challenge"].orEmpty().startsWith("pg1."))
