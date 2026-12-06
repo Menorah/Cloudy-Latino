@@ -3,6 +3,7 @@ package com.menorah.cinecalidadam
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -155,5 +156,82 @@ class CinecalidadAMMarkupTest {
         )
         assertTrue(candidates.contains("https://p9.vimeos.zip/hls2/01/00015/d0ybu5jpxcem_,n,h,.urlset/master.m3u8?t=abc&srv=p9&i=0.0"))
         assertTrue(candidates.contains("https://p9.vimeos.net/hls2/01/00015/d0ybu5jpxcem_,n,h,.urlset/master.m3u8?t=abc&srv=p9&i=0.0"))
+    }
+
+    private fun fixture(name: String): String =
+        javaClass.classLoader!!.getResourceAsStream(name)?.bufferedReader()?.use { it.readText() }
+            ?: error("falta el recurso $name")
+
+    @Test
+    fun readsVimeosPlaybackGateForm() {
+        // Vimeos entrega una antesala «Loading video…» con un formulario que el sitio autoenvía
+        // por POST antes de mostrar el reproductor (guard con pg_challenge / pg_credential).
+        val html = fixture("vimeos_guard_interstitial.html")
+        val gate = CinecalidadAMVimeosParser.playbackGate(html)
+        assertNotNull("la antesala debe exponer el formulario de reproducción", gate)
+        assertEquals("/embed-snbp116qwmhw.html", gate!!.action)
+        assertEquals("embed", gate.fields["op"])
+        assertEquals("snbp116qwmhw", gate.fields["file_code"])
+        assertTrue(gate.fields["pg_challenge"].orEmpty().startsWith("pg1."))
+        assertNotNull(gate.fields["pg_credential"])
+        assertNotNull(gate.fields["pg_context"])
+        assertTrue(gate.fields.containsKey("pg_retry_ticket"))
+        assertTrue(
+            "la antesala no contiene todavía ningún stream",
+            CinecalidadAMVimeosParser.parse(html, "https://vimeos.net/embed-snbp116qwmhw.html").m3u8Urls.isEmpty(),
+        )
+    }
+
+    @Test
+    fun parsesVimeosGuardResponseAndCredential() {
+        val html = fixture("vimeos_guard_player.html")
+        val guard = CinecalidadAMVimeosParser.guardStream(html)
+        assertNotNull("XVSPlaybackGuard.create debe publicar el master", guard)
+        assertTrue("master inesperado: $guard", guard!!.contains("master.m3u8"))
+        val credential = CinecalidadAMVimeosParser.guardCredential(html)
+        assertNotNull("el guard debe publicar credential", credential)
+        assertEquals(64, credential!!.length)
+        val parsed = CinecalidadAMVimeosParser.parse(html, "https://vimeos.net/embed-snbp116qwmhw.html")
+        assertTrue("m3u8: ${parsed.m3u8Urls}", parsed.m3u8Urls.any { it.contains("master.m3u8") })
+        assertEquals(credential, parsed.playbackHeaders["X-XVS-Playback"])
+    }
+
+    @Test
+    fun unwrapsDirectAndZopassPlayerOptions() {
+        val direct = Jsoup.parse(
+            """
+            <ul id="playeroptionsul">
+              <li id="player-option-1" class="dooplay_player_option" data-option="https://vimeos.net/embed-abc.html">Vimeos</li>
+              <li id="player-option-trailer" class="dooplay_player_option dooplay_player_option_trailer"
+                  data-option="/zopass/?zopass=aHR0cHM6Ly93d3cueW91dHViZS5jb20vZW1iZWQvTE1sQ042X3ZVdnM=&amp;sn=VHJhaWxlcg==">Ver trailer</li>
+            </ul>
+            """.trimIndent(),
+            CinecalidadAMMarkup.DEFAULT_MAIN_URL,
+        )
+        val (options, trailer) = CinecalidadAMMarkup.parsePlayerOptions(direct)
+        assertEquals(1, options.size)
+        assertEquals("https://vimeos.net/embed-abc.html", options[0].url)
+        assertEquals("https://www.youtube.com/embed/LMlCN6_vUvs", trailer)
+    }
+
+    @Test
+    fun readsSavedMoviePageOptions() {
+        val html = fixture("detail_movie_page.html")
+        val doc = Jsoup.parse(html, CinecalidadAMMarkup.DEFAULT_MAIN_URL)
+        val (options, trailer) = CinecalidadAMMarkup.parsePlayerOptions(doc)
+        assertTrue("opciones: ${options.map { it.url }}", options.size >= 2)
+        assertTrue(options.any { it.url.contains("vimeos.net/embed-") })
+        assertTrue(options.any { it.url.contains("videoapp.zip/e/movie/") })
+        assertEquals("https://www.youtube.com/embed/f7jlCqdtwdM", trailer)
+    }
+
+    @Test
+    fun readsSavedEpisodePageOptions() {
+        val html = fixture("detail_episode_page.html")
+        val doc = Jsoup.parse(html, CinecalidadAMMarkup.DEFAULT_MAIN_URL)
+        val (options, _) = CinecalidadAMMarkup.parsePlayerOptions(doc)
+        assertTrue("opciones: ${options.map { it.url }}", options.size >= 2)
+        assertTrue(options.any { it.url.contains("vimeos.net/embed-") })
+        assertTrue(options.any { it.url.contains("videoapp.zip/e/tv/") })
     }
 }

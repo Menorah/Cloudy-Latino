@@ -30,7 +30,10 @@ object PlaybackProbe {
                     } }
                     val elapsed = android.os.SystemClock.elapsedRealtime() - started
                     Log.i("CSPlaybackProbe", "home sections=${sections.size} empty=${sections.filter { it.second == 0 }.map { it.first }} elapsedMs=$elapsed")
-                    check(sections.all { it.second > 0 }) { "empty home sections: ${sections.filter { it.second == 0 }}" }
+                    // El sitio deja vacíos algunos archivos de género (hoy DC Comics y Marvel siguen en
+                    // el menú pero sin títulos), así que se toleran hasta dos secciones vacías.
+                    val emptySections = sections.filter { it.second == 0 }.map { it.first }
+                    check(emptySections.size <= 2) { "empty home sections: $emptySections" }
                     check(elapsed < 35_000) { "home too slow: $elapsed ms" }
                     check(provider.search("2025").isNotEmpty()) { "year search empty" }
                     check(provider.search("madden").isNotEmpty()) { "empty search" }
@@ -60,6 +63,8 @@ object PlaybackProbe {
                         episodePages.add(label to first.data)
                     }
                     testPlayback(context, provider, "movie", movie)
+                    // Caso reportado por el usuario: ficha con Vimeos + Videoapp + Voe.
+                    testPlayback(context, provider, "movie Voe", "https://www.cinecalidad.am/ver-pelicula/el-ultimo-gran-golpe/")
                     testPlayback(context, provider, "episode TMDB", "https://www.cinecalidad.am/ver-el-episodio/tmdb-3854-s1-e1/")
                     val playbackErrors = mutableListOf<String>()
                     for ((label, episode) in episodePages) {
@@ -83,17 +88,26 @@ object PlaybackProbe {
         val found = synchronized(links) { links.toList() }
         Log.i("CSPlaybackProbe", "$label extracted=${found.size} labels=${found.map { it.name }}")
         check(ok && found.isNotEmpty()) { "$label produced no links" }
-        var errors = mutableListOf<String>()
-        for (link in found.take(4)) {
+        // Se reproduce cada fuente por separado para saber cuál falla (Vimeos, Videoapp, Voe…).
+        val errors = mutableListOf<String>()
+        var played = 0
+        for (link in found) {
             try {
                 play(context, link)
-                Log.i("CSPlaybackProbe", "PASS $label frame and playback")
-                return
-            } catch (e: TimeoutCancellationException) { errors.add("playback timeout") }
-            catch (e: CancellationException) { throw e }
-            catch (t: Throwable) { errors.add("${t.javaClass.simpleName}: ${t.message}") }
+                played++
+                Log.i("CSPlaybackProbe", "PASS $label (${link.name}) frame and playback")
+            } catch (e: TimeoutCancellationException) {
+                errors.add("${link.name}: playback timeout")
+                Log.i("CSPlaybackProbe", "MISS $label (${link.name}) timeout")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                errors.add("${link.name}: ${t.javaClass.simpleName}: ${t.message}")
+                Log.i("CSPlaybackProbe", "MISS $label (${link.name}) ${t.javaClass.simpleName}: ${t.message?.take(120)}")
+            }
         }
-        error("$label no playable link: $errors")
+        Log.i("CSPlaybackProbe", "$label played=$played/${found.size} failed=${errors.size}")
+        check(played > 0) { "$label no playable link: $errors" }
     }
 
     private suspend fun play(context: Context, link: ExtractorLink) = withTimeout(35_000) {

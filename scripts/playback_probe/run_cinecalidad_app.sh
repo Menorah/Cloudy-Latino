@@ -4,8 +4,10 @@ set -euo pipefail
 cp scripts/playback_probe/CinecalidadAMProbe.kt CinecalidadAM/src/main/kotlin/com/menorah/cinecalidadam/PlaybackProbe.kt
 python3 - <<'PY'
 p='CinecalidadAM/src/main/kotlin/com/menorah/cinecalidadam/CinecalidadAMPlugin.kt'
-s=open(p).read().replace('registerExtractorAPI(VimeosExtractor()) }','registerExtractorAPI(VimeosExtractor()); PlaybackProbe.start(context) }')
-assert 'PlaybackProbe.start(context)' in s
+s=open(p).read()
+if 'PlaybackProbe.start(context)' not in s:
+    s=s.replace('registerExtractorAPI(CinecalidadAMVoeExtractor())','registerExtractorAPI(CinecalidadAMVoeExtractor())\n        PlaybackProbe.start(context)',1)
+assert 'PlaybackProbe.start(context)' in s, s
 open(p,'w').write(s)
 p='CinecalidadAM/build.gradle.kts'
 s=open(p).read().replace('dependencies {','dependencies {\n    compileOnly("androidx.media3:media3-exoplayer:1.9.3")\n    compileOnly("androidx.media3:media3-exoplayer-hls:1.9.3")',1)
@@ -24,8 +26,8 @@ adb shell monkey -p "$package" 1
 for i in $(seq 1 145); do
   sleep 5
   log=$(adb logcat -d -s CSPlaybackProbe:I '*:S')
-  if echo "$log" | grep -q 'PASS all'; then echo "$log"; echo "$log" | grep -E 'series .* episodes=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'; echo '::notice::CloudStream comprobó las series reportadas y reprodujo los episodios de muestra con Media3'; exit 0; fi
-  if echo "$log" | grep -q 'FAIL '; then echo "$log"; echo "$log" | grep -E 'series .* episodes=|PASS .* frame|extracted=' | sed -e 's/%/%25/g' -e 's/^/::notice::/'; echo "::error::$(echo "$log" | grep 'FAIL ' | tail -1 | sed 's/%/%25/g')"; exit 1; fi
+  if echo "$log" | grep -q 'PASS all'; then echo "$log"; summary=$(echo "$log" | grep -E 'series .* episodes=|PASS .* frame|extracted=' | sed -e 's/%/%25/g' | tr '\n' '|'); echo "::notice::$summary"; echo '::notice::CloudStream comprobó las series reportadas y reprodujo los episodios de muestra con Media3'; exit 0; fi
+  if echo "$log" | grep -q 'FAIL '; then echo "$log"; summary=$(echo "$log" | grep -E 'series .* episodes=|PASS .* frame|extracted=|home sections=' | sed -e 's/%/%25/g' | tr '\n' '|'); echo "::notice::$summary"; echo "::error::$(echo "$log" | grep 'FAIL ' | tail -1 | sed 's/%/%25/g')"; exit 1; fi
 done
 adb logcat -d -s CSPlaybackProbe:I PluginManager:D '*:S' | tail -150
 echo '::error::La prueba no terminó; comprobar si CloudStream cargó el plugin local'
