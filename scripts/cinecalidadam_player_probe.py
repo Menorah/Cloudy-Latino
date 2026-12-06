@@ -94,6 +94,25 @@ def dump(name: str, body: str) -> None:
     print(f"      dumped {path.name} {len(body)} B")
 
 
+def probe_archives() -> None:
+    """Comprueba las secciones del `mainPage` que la sonda de reproducción marcó como vacías."""
+    status, _, home = request(f"{BASE}/", {"Referer": f"{BASE}/"})
+    genres = sorted(set(re.findall(r'href="(https://www\.cinecalidad\.am/genero[^"]*)"', home)))
+    print(f"===== home http={status} generos={len(genres)}")
+    for url in genres:
+        if "dc" not in url.lower() and "marvel" not in url.lower():
+            continue
+        code, final, body = request(url, {"Referer": f"{BASE}/"})
+        items = len(re.findall(r'article class="item', body))
+        print(f"  {url} http={code} items={items} bytes={len(body)} final={final[:80]}")
+    for path in (
+        "/genero-de-la-pelicula/peliculas-de-dc-comics-online-cinecalidad/",
+        "/genero-de-la-pelicula/universo-marvel/",
+    ):
+        code, final, body = request(BASE + path, {"Referer": f"{BASE}/"})
+        print(f"  legacy {path} http={code} items={len(re.findall(r'article class=.item', body))} final={final[:80]}")
+
+
 def probe_vimeos(embed: str) -> None:
     print(f"===== vimeos: {embed}")
     status, final, html = request(embed, {"Referer": f"{BASE}/"})
@@ -149,6 +168,7 @@ def main() -> int:
 
     BODIES = pathlib.Path("CinecalidadAM/probe/bodies")
     BODIES.mkdir(parents=True, exist_ok=True)
+    probe_archives()
     for path in PAGES:
         try:
             probe_page(path)
