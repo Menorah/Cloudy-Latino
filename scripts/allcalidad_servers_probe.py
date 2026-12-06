@@ -130,6 +130,11 @@ def page_servers(url: str) -> list[str]:
 def embed_status(embed: dict) -> dict:
     url = embed.get("url", "")
     status, html = fetch(url, referer=ROOT + "/")
+    host = (urlsplit(url).hostname or "embed").replace(".", "_")
+    stem = (urlsplit(url).path or "/").strip("/").replace("/", "_") or "root"
+    out_dir = pathlib.Path("AllCalidad/probe")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{host}__{stem}.html").write_text(html)
     info = {
         "host": urlsplit(url).hostname,
         "http": status,
