@@ -101,7 +101,23 @@ def probe_archives() -> None:
     print(f"===== home http={status} generos={len(genres)}")
     for url in genres:
         code, _, body = request(url, {"Referer": f"{BASE}/"})
-        print(f"  genero {url} http={code} items={len(re.findall(r'article class=.item', body))}")
+        items = len(re.findall(r'class="item[^"]*"', body))
+        print(f"  genero {url} http={code} items={items} bytes={len(body)}")
+    for anchor in re.findall(r'<a[^>]+href="([^"]+)"[^>]*>([^<]{0,40})</a>', home):
+        href, text = anchor
+        if re.search(r"marvel|dc comics|dc-comics", href + " " + text, re.I):
+            print(f"  menu {text.strip()[:30]!r} -> {href[:110]}")
+    for guess in (
+        "/peliculas-de-dc-comics/",
+        "/peliculas-marvel/",
+        "/tag/marvel/",
+        "/genero-de-la-pelicula/accion/",
+    ):
+        code, final, body = request(BASE + guess, {"Referer": f"{BASE}/"})
+        print(
+            f"  prueba {guess} http={code} items={len(re.findall(r'class=.item[^"]*.', body))} "
+            f"final={final[:70]}",
+        )
     for url in genres:
         if "dc" not in url.lower() and "marvel" not in url.lower():
             continue
