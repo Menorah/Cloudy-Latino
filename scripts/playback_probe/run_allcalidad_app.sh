@@ -48,15 +48,16 @@ for i in $(seq 1 175); do
   if echo "$log" | grep -q 'PASS all'; then
     echo "$log" > /tmp/probe.log
     echo "$log"
-    echo "$log" | grep -E 'home sections=|diag |vimeosweb |movie links=|extracted=|decoded=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'
+    summary=$(echo "$log" | grep -E 'PASS all|PASS .* frame|movie links=|extracted=|decoded=|replay' | sed -e 's/%/%25/g' | tr '\n' '|')
+    echo "::notice::$summary"
     echo '::notice::CloudStream reprodujo las muestras de AllCalidad con Media3'
     exit 0
   fi
   if echo "$log" | grep -q 'FAIL '; then
     echo "$log" > /tmp/probe.log
     echo "$log"
-    echo "$log" | grep -E 'home sections=|diag |vimeosweb |movie links=|extracted=|decoded=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'
-    echo "$log" | grep -E 'E CSPlaybackProbe' | tail -20 | sed -e 's/%/%25/g' -e 's/^/::notice::/'
+    summary=$(echo "$log" | grep -E 'movie links=|extracted=|decoded=|PASS .* frame|replay' | sed -e 's/%/%25/g' | tr '\n' '|')
+    echo "::notice::$summary"
     fail "$(echo "$log" | grep 'FAIL ' | tail -1 | sed 's/%/%25/g')"
   fi
 done
