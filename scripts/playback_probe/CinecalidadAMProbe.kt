@@ -63,6 +63,8 @@ object PlaybackProbe {
                         episodePages.add(label to first.data)
                     }
                     testPlayback(context, provider, "movie", movie)
+                    // Caso reportado por el usuario: ficha con Vimeos + Videoapp + Voe.
+                    testPlayback(context, provider, "movie Voe", "https://www.cinecalidad.am/ver-pelicula/el-ultimo-gran-golpe/")
                     testPlayback(context, provider, "episode TMDB", "https://www.cinecalidad.am/ver-el-episodio/tmdb-3854-s1-e1/")
                     val playbackErrors = mutableListOf<String>()
                     for ((label, episode) in episodePages) {
