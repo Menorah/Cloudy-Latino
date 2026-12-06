@@ -24,7 +24,7 @@ jobs:
           import pathlib, re, shutil, urllib.request, zipfile
 
           UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          page_url = "https://tmpfiles.org/wxA4ulwvVXdx/allcalidad.re.zip"
+          page_url = "https://tmpfiles.org/wkAxzlR7EwwI/allcalidad.zip"
 
           def fetch(url: str, timeout: int = 180) -> bytes:
               request = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://tmpfiles.org/"})
@@ -67,7 +67,7 @@ jobs:
           import json, pathlib, shutil
 
           source = pathlib.Path("/tmp/site")
-          dest = pathlib.Path("AllCalidad/probe/site")
+          dest = pathlib.Path("AllCalidad/probe/material")
           shutil.rmtree(dest, ignore_errors=True)
           dest.mkdir(parents=True, exist_ok=True)
           allowed = {".html", ".htm", ".js", ".css", ".json", ".txt", ".xml", ".map", ".svg"}
@@ -95,7 +95,46 @@ jobs:
           PYFILTER
           curl -fL --retry 3 --max-time 60 -A "Mozilla/5.0" -o AllCalidad/probe/logo_4.original "https://allcalidad.re/logo_4.png" || echo "no se pudo bajar el logo"
           file AllCalidad/probe/logo_4.original || true
-          du -sh AllCalidad/probe/site
+          du -sh AllCalidad/probe/material
+      - name: Analizar HTML descargados
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYANALYZE'
+          import json, pathlib, re
+
+          root = pathlib.Path("AllCalidad/probe/material")
+          out = []
+          for path in sorted(root.rglob("*.html")):
+              text = path.read_text(errors="replace")
+              lower = text.lower()
+              record = {
+                  "path": str(path.relative_to(root)),
+                  "bytes": len(text),
+                  "title": (re.search(r"<title[^>]*>([^<]{0,140})", text) or [None, ""])[1].strip(),
+                  "markers": [
+                      m for m in (
+                          "id=\"player", "class=\"player", "iframe", "data-url", "data-src",
+                          "videoservers", "servers", "jwplayer", "m3u8", "embed", "data-embed",
+                          "video-sources", "play-video", "data-post", "ajax",
+                      ) if m in lower
+                  ],
+                  "iframes": re.findall(r"<iframe[^>]+src=[\"']([^\"']+)[\"']", text)[:8],
+                  "embeds": sorted(set(re.findall(r"https?://[^\"'\s<>]+(?:embed|/e/|\.m3u8)[^\"'\s<>]*", text)))[:10],
+                  "scripts": sorted(set(re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", text)))[:12],
+              }
+              out.append(record)
+              print("::notice::" + json.dumps(
+                  {k: record[k] for k in ("path", "bytes", "title", "markers")}, ensure_ascii=False,
+              )[:900])
+              for key in ("iframes", "embeds", "scripts"):
+                  if record[key]:
+                      print(f"    {key}: {json.dumps(record[key], ensure_ascii=False)[:600]}")
+          (root.parent / "material-summary.json").write_text(
+              json.dumps(out, indent=1, ensure_ascii=False),
+          )
+          print(f"::notice::html analizados: {len(out)}")
+          PYANALYZE
       - name: Confirmar en la rama
         if: always()
         shell: bash
