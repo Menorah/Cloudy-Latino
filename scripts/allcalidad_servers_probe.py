@@ -11,8 +11,9 @@ import json
 import pathlib
 import re
 import sys
+import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 ROOT = "https://allcalidad.re"
 API = ROOT + "/api/rest"
@@ -127,6 +128,29 @@ def page_servers(url: str) -> list[str]:
     return ["(bloque sin <span>)"]
 
 
+def post(url: str, form: dict, referer: str = ROOT + "/", timeout: int = 45) -> tuple[int, str]:
+    payload = urlencode(form).encode()
+    host = urlsplit(url).hostname or ""
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "User-Agent": UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Referer": referer,
+            "Origin": "https://" + host,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8", "replace")
+
+
 def embed_status(embed: dict) -> dict:
     url = embed.get("url", "")
     status, html = fetch(url, referer=ROOT + "/")
@@ -146,6 +170,27 @@ def embed_status(embed: dict) -> dict:
     }
     if status == 200 and not html.startswith(("{", "<")):
         info["head"] = html[:80]
+    # Vimeos sirve una antesala «Loading video» con un formulario que se autoenvía por POST.
+    form = re.search(r'<form[^>]+id="playback"[^>]*action="([^"]*)"[^>]*>(.*?)</form>', html, re.S)
+    if form:
+        action_url = urljoin(url, form.group(1))
+        fields = dict(re.findall(r'name="([^"]+)"\s+value="([^"]*)"', form.group(2)))
+        try:
+            status2, html2 = post(action_url, fields, referer=url)
+        except Exception as error:  # noqa: BLE001
+            info["post"] = {"error": str(error)}
+        else:
+            (out_dir / f"{host}__{stem}__post.html").write_text(html2)
+            info["post"] = {
+                "url": action_url,
+                "fields": sorted(fields),
+                "http": status2,
+                "bytes": len(html2),
+                "eval": "eval(function(p,a,c,k,e" in html2,
+                "guard": "XVSPlaybackGuard" in html2,
+                "m3u8": len(re.findall(r"[^\"'\s]+\.m3u8[^\"'\s]*", html2)),
+                "tracks": len(re.findall(r"file:\s*[\"']([^\"']+\.(?:vtt|srt))", html2)),
+            }
     return info
 
 
