@@ -46,12 +46,14 @@ for i in $(seq 1 175); do
   sleep 5
   log=$(adb logcat -d -s CSPlaybackProbe:I PluginManager:D '*:S')
   if echo "$log" | grep -q 'PASS all'; then
+    echo "$log" > /tmp/probe.log
     echo "$log"
     echo "$log" | grep -E 'home sections=|diag |vimeosweb |movie links=|extracted=|decoded=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'
     echo '::notice::CloudStream reprodujo las muestras de AllCalidad con Media3'
     exit 0
   fi
   if echo "$log" | grep -q 'FAIL '; then
+    echo "$log" > /tmp/probe.log
     echo "$log"
     echo "$log" | grep -E 'home sections=|diag |vimeosweb |movie links=|extracted=|decoded=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'
     echo "$log" | grep -E 'E CSPlaybackProbe' | tail -20 | sed -e 's/%/%25/g' -e 's/^/::notice::/'

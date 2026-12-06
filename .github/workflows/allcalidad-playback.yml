@@ -30,3 +30,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: ./scripts/playback_probe/run_allcalidad_app.sh
+      - name: Guardar registro de la prueba
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allcalidad-playback-log
+          path: /tmp/probe.log
+          if-no-files-found: ignore
