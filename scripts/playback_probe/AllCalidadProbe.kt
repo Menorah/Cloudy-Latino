@@ -261,6 +261,7 @@ object PlaybackProbe {
 
     private suspend fun sniffVimeosPlayer(context: Context, embedUrl: String) {
         val found = mutableListOf<String>()
+        var segments = 0
         val headerMap = ConcurrentHashMap<String, Map<String, String>>()
         withContext(Dispatchers.Main) {
             val view = WebView(context)
@@ -268,6 +269,15 @@ object PlaybackProbe {
                 view.settings.javaScriptEnabled = true
                 view.settings.domStorageEnabled = true
                 view.settings.userAgentString = ALLCALIDAD_UA
+            }
+            view.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
+                    val text = message?.message().orEmpty()
+                    if (text.contains("error", true) || text.contains("403") || text.contains("fail", true)) {
+                        Log.i("CSPlaybackProbe", "vimeosweb console=${text.take(140)}")
+                    }
+                    return true
+                }
             }
             view.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
@@ -279,9 +289,18 @@ object PlaybackProbe {
                     request: WebResourceRequest,
                 ): WebResourceResponse? {
                     val url = request.url.toString()
-                    if (url.contains("m3u8") || url.contains("/hls")) {
+                    if (url.contains(".m3u8") || url.contains("master")) {
                         synchronized(found) { if (found.size < 12) found += url }
                         headerMap[url] = request.requestHeaders
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "vimeosweb headers=" + request.requestHeaders.entries.joinToString(", ") {
+                                it.key + "=" + it.value.take(90)
+                            },
+                        )
+                    }
+                    if (url.endsWith(".ts") || url.contains(".ts?")) {
+                        segments++
                     }
                     return null
                 }
@@ -293,10 +312,10 @@ object PlaybackProbe {
                 view.destroy()
             }
         }
-        Log.i("CSPlaybackProbe", "vimeosweb found=${found.size} urls=${found.take(4)}")
+        Log.i("CSPlaybackProbe", "vimeosweb found=${found.size} segments=$segments urls=${found.take(2)}")
         for (url in found.distinct().take(3)) {
             val headers = headerMap[url].orEmpty()
-                .filterKeys { it.equals("Referer", true) || it.equals("Origin", true) || it.equals("User-Agent", true) }
+                .filterKeys { key -> key.lowercase() !in setOf("host", "content-length", "connection") }
             val check = runCatching { app.get(url, headers = headers, timeout = 15L) }.getOrNull()
             Log.i(
                 "CSPlaybackProbe",
