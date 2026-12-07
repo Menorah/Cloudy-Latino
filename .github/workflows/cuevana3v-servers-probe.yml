@@ -72,7 +72,7 @@ jobs:
                   return None
 
           pages = {
-              "episodio": "https://cuevana3v.pro/serie/los-altruistas/temporada-1/episodio-1x4",
+              "episodio": "https://cuevana3v.pro/serie/los-altruistas/episodio-1x4",
               "pelicula": "https://cuevana3v.pro/pelicula/encontrando-la-navidad",
               "serie": "https://cuevana3v.pro/serie/euphoria",
           }
@@ -125,6 +125,11 @@ jobs:
                       if m:
                           hints["first_m3u8"] = m.group(1)[:160]
                       row["probe"] = hints
+                      if st == 200 and body:
+                          slug = re.sub(r"[^a-z0-9]+", "-", (resolved or "").lower())[:60].strip("-")
+                          target = pathlib.Path("Cuevana3v/probe/hosts") / f"{label}-{slug}.html"
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          target.write_text(body[:400_000])
                   rows.append(row)
                   print("::notice::" + json.dumps(row, ensure_ascii=False)[:900].replace("%", "%25"))
               report[label] = {"url": url, "http": status, "rows": rows}
