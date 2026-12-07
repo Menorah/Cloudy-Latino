@@ -7,11 +7,11 @@
     "server": "> Servidor Matrix  Reproducir ",
     "resolved": "https://lplaygo.com/e/42usk7vxccmx",
     "embed_http": 200,
-    "embed_bytes": 80800,
+    "embed_bytes": 80811,
     "streams": [
      {
       "kind": "file",
-      "url": "https://n2o3lct4gpv9.tnmr.org/hls2/03/04896/42usk7vxccmx_h/master.m3u8?t=xpakkMjBYeEkNPDG1BFQeZZPTvn2JjHsxYMyr_QMCvQ&s=1796675949&e=28800&f=24484138&i",
+      "url": "https://n2o3lct4gpv9.tnmr.org/hls2/03/04896/42usk7vxccmx_h/master.m3u8?t=sHNJTNCqFAcPzjOghtnlfvCu0iEUmRNIhLlrmlm-i7Y&s=1796682295&e=28800&f=24484138&i",
       "http": 200,
       "playlist": true,
       "head": "#EXTM3U #EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1111308,RESOLUTION=1280x720,FRA"
@@ -23,7 +23,7 @@
     "server": "> Servidor Hyper  Reproducir  ",
     "resolved": "https://morencius.com/v/y5a4c8bs8hum",
     "embed_http": 200,
-    "embed_bytes": 21839,
+    "embed_bytes": 21837,
     "streams": []
    },
    {
@@ -31,7 +31,7 @@
     "server": "> Servidor Nebula  Reproducir",
     "resolved": "https://vibuxer.com/e/gc5trhnwnztx",
     "embed_http": 200,
-    "embed_bytes": 15413,
+    "embed_bytes": 15421,
     "streams": []
    },
    {
@@ -84,7 +84,7 @@
     "server": "> Servidor Hyper  Reproducir  ",
     "resolved": "https://morencius.com/v/mr5mv2fdcf1u",
     "embed_http": 200,
-    "embed_bytes": 21815,
+    "embed_bytes": 21807,
     "streams": []
    },
    {
@@ -92,7 +92,7 @@
     "server": "> Servidor Nebula  Reproducir",
     "resolved": "https://vibuxer.com/e/ewukvgg0658i",
     "embed_http": 200,
-    "embed_bytes": 15492,
+    "embed_bytes": 15516,
     "streams": []
    },
    {
