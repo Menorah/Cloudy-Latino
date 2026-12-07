@@ -62,7 +62,7 @@ object PlaybackProbe {
             return
         }
         val t0 = SystemClock.elapsedRealtime()
-        val results = runCatching { api.search(query) }.getOrElse { emptyList() }
+        val results = runCatching { api.search(query) }.getOrNull().orEmpty()
         Log.i(
             TAG,
             "directo $target search=${results.size} ms=${SystemClock.elapsedRealtime() - t0} urls=${results.take(2).map { it.url }}",
