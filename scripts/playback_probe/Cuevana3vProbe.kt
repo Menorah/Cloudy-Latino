@@ -145,6 +145,11 @@ object PlaybackProbe {
                         }
                     }
 
+                    // Diagnóstico puntual de Matrix (lplaygo) y Goldmember (vsembed): se informa qué
+                    // devuelve cada envoltorio y si el stream final es un manifiesto válido.
+                    runCatching { diagnoseEmbeds() }
+                        .onFailure { Log.i("CSPlaybackProbe", "diag error: ${it.message}") }
+
                     val errors = mutableListOf<String>()
                     for ((label, data, requiredServer) in targets) {
                         try {
@@ -162,6 +167,66 @@ object PlaybackProbe {
                 Log.i("CSPlaybackProbe", "PASS all")
             } catch (t: Throwable) {
                 Log.e("CSPlaybackProbe", "FAIL ${t.javaClass.simpleName}: ${t.message}", t)
+            }
+        }
+    }
+
+    private suspend fun diagnoseEmbeds() = withContext(Dispatchers.IO) {
+        val tag = "CSPlaybackProbe"
+        val pageUrl = "https://cuevana3v.pro/pelicula/secretos"
+        val headers = mapOf("User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT)
+        val page = com.lagradost.cloudstream3.app.get(pageUrl, referer = "https://cuevana3v.pro/", headers = headers, timeout = 20)
+        val tabs = Cuevana3vMarkup.parsePlayerTabs(page.text)
+        val cfgHtml = com.lagradost.cloudstream3.app.get(
+            "${Cuevana3vMarkup.TUNG_URL}/",
+            referer = "https://cuevana3v.pro/",
+            headers = headers,
+            timeout = 20,
+        ).text
+        val cfg = Cuevana3vMarkup.parseTungConfig(cfgHtml) ?: Cuevana3vMarkup.defaultTungConfig
+        Log.i(tag, "diag servers=${cfg.servers} keyLen=${cfg.xorKey.length}")
+        Log.i(tag, "diag tabs=" + tabs.joinToString(", ") { "${it.language}/${it.serverName}" })
+
+        for (source in tabs) {
+            val resolved = Cuevana3vMarkup.decodeTungUrl(source.rawServerUrl, cfg) ?: continue
+            val host = runCatching { java.net.URI(resolved).host.lowercase() }.getOrDefault("")
+            if (host != "lplaygo.com" && host != "vsembed.ru") continue
+            val page2 = runCatching { com.lagradost.cloudstream3.app.get(resolved, referer = "${Cuevana3vMarkup.TUNG_URL}/", headers = headers, timeout = 20) }.getOrNull()
+            Log.i(tag, "diag ${source.serverName} $host http=${page2?.code} len=${page2?.text?.length}")
+            if (page2 == null || !page2.isSuccessful) continue
+            val embedUrl = if (host == "vsembed.ru") {
+                val api = org.jsoup.Jsoup.parse(page2.text, page2.url).selectFirst("iframe[data-api]")?.attr("data-api")
+                val jsonText = api?.let { path ->
+                    val full = if (path.startsWith("http")) path else "https://vsembed.ru$path"
+                    runCatching { com.lagradost.cloudstream3.app.get(full, referer = page2.url, headers = headers, timeout = 20).text }.getOrNull()
+                }
+                val src = jsonText?.let { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }
+                Log.i(tag, "diag vsembed api=$api src=${src?.take(80)}")
+                src
+            } else {
+                resolved
+            } ?: continue
+            val finalPage = if (embedUrl == resolved) page2 else runCatching {
+                com.lagradost.cloudstream3.app.get(embedUrl, referer = page2.url, headers = headers, timeout = 20)
+            }.getOrNull()
+            Log.i(tag, "diag player $embedUrl http=${finalPage?.code} len=${finalPage?.text?.length}")
+            if (finalPage == null) continue
+            val parsed = CuevanaVidHideParser.parse(finalPage.text, finalPage.url)
+            Log.i(tag, "diag ${source.serverName} streams=${parsed.streams.map { "${it.key}:${it.url.take(70)}" }}")
+            for (stream in parsed.streams.take(3)) {
+                val check = runCatching {
+                    com.lagradost.cloudstream3.app.get(
+                        stream.url,
+                        referer = "${parsed.finalOrigin}/",
+                        headers = headers + mapOf("Range" to "bytes=0-512", "Origin" to parsed.finalOrigin),
+                        timeout = 20,
+                    )
+                }.getOrNull()
+                val body = check?.text.orEmpty()
+                Log.i(
+                    tag,
+                    "diag ${source.serverName} ${stream.key} http=${check?.code} playlist=${body.trimStart().startsWith("#EXTM3U")} head=${body.take(60).replace("\n", " ")}",
+                )
             }
         }
     }
