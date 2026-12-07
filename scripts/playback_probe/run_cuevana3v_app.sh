@@ -40,17 +40,15 @@ for i in $(seq 1 145); do
   log=$(adb logcat -d -s CSPlaybackProbe:I '*:S')
   if echo "$log" | grep -q 'PASS all'; then
     echo "$log"
-    summary=$(echo "$log" | grep -E 'home sections=|PASS coil posters=|extracted=|multilenguaje|user |diag2 |PASS .* frame|PASS all' | sed -e 's/.*CSPlaybackProbe: //' | cut -c1-320 | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
+    summary=$(echo "$log" | grep -E 'home sections=|PASS coil posters=|extracted=|multilenguaje|user |diag2 |PASS .* frame|PASS all' | sed -e 's/.*CSPlaybackProbe: //' | cut -c1-200 | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
     echo "::notice::$summary"
-    echo "$log" | grep -E 'user |diag2 ' | sed -e 's/^.*CSPlaybackProbe: //' -e 's/%/%25/g' | while read -r line; do
-      echo "::notice::$line"
-    done
     echo '::notice::CloudStream comprobó Cuevana3v y reprodujo las muestras con Media3'
     exit 0
   fi
   if echo "$log" | grep -q 'FAIL '; then
     echo "$log"
-    echo "$log" | grep -E 'home sections=|PASS coil posters=|extracted=|PASS .* frame' | sed -e 's/%/%25/g' -e 's/^/::notice::/'
+    summary=$(echo "$log" | grep -E 'home sections=|PASS coil posters=|extracted=|multilenguaje|user |diag2 |FAIL ' | sed -e 's/.*CSPlaybackProbe: //' | cut -c1-200 | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
+    echo "::notice::$summary"
     echo "::error::$(echo "$log" | grep 'FAIL ' | tail -1 | sed 's/%/%25/g')"
     exit 1
   fi
