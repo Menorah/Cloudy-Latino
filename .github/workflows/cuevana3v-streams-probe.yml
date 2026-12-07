@@ -1,0 +1,167 @@
+name: Sondeo streams Cuevana3v
+# Para las películas que reportó el usuario: recorre las pestañas, resuelve cada servidor, descomprime
+# el reproductor y comprueba los streams reales (estado HTTP, tipo de manifiesto y primeras líneas).
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/cuevana3v-streams-probe.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analizar streams
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYSTREAMS'
+          import base64, json, pathlib, re, urllib.error, urllib.request
+
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          ALPHA = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+          WORD = re.compile(r"\b[0-9a-zA-Z]+\b")
+          PACKER = re.compile(
+              r"(?s)eval\(\s*function\(p,a,c,k,e,[dr]\)\{.*?return p\}\(\s*'([^'\\]*(?:\\.[^'\\]*)*)'"
+              r"\s*,\s*(\d+)\s*,\s*\d+\s*,\s*'([^'\\]*(?:\\.[^'\\]*)*)'\.split\('\|'\)"
+          )
+          DIRECT = re.compile(
+              r"(?i)[\"']((?:https?:)?//[^\s\"'<>]+|/[A-Za-z0-9_./~%-]+\.(?:m3u8|txt|mp4)(?:\?[^\s\"'<>]*)?)[\"']"
+          )
+
+          def fetch(url, referer=None, extra=None, timeout=25, want_bytes=False):
+              headers = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "es-MX,es;q=0.9"}
+              if referer:
+                  headers["Referer"] = referer
+              if extra:
+                  headers.update(extra)
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      body = r.read()
+                      return r.status, (body if want_bytes else body.decode("utf-8", "replace"))
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")[:2000]
+              except Exception as e:  # noqa: BLE001
+                  return 0, f"EXC {e}"
+
+          def unpack(text):
+              outs = []
+              for m in PACKER.finditer(text):
+                  radix = int(m.group(2))
+                  words = m.group(3).split("|")
+                  allowed = ALPHA[:radix]
+                  payload = m.group(1).replace("\\'", "'").replace('\\"', '"').replace("\\\\", "\\")
+                  def rep(mo):
+                      acc = 0
+                      for ch in mo.group(0):
+                          idx = allowed.find(ch)
+                          if idx < 0:
+                              return mo.group(0)
+                          acc = acc * radix + idx
+                      return words[acc] if 0 <= acc < len(words) and words[acc] else mo.group(0)
+                  outs.append(WORD.sub(rep, payload))
+              return outs
+
+          def streams_of(body):
+              found = []
+              for block in unpack(body) + [body]:
+                  for key in ("hls2", "hls", "hls4", "hls3"):
+                      for m in re.finditer(key + r"\s*:\s*[\"']([^\"']+)", block):
+                          found.append((key, m.group(1).replace("\\/", "/")))
+                  for m in re.finditer(r"file\s*:\s*[\"']([^\"']+\.(?:m3u8|mp4|txt)[^\"']*)", block):
+                      found.append(("file", m.group(1).replace("\\/", "/")))
+              seen, out = set(), []
+              for kind, url in found:
+                  if url not in seen:
+                      seen.add(url)
+                      out.append((kind, url))
+              return out
+
+          # Router
+          _, tung, _ = fetch("https://tungtungsahur.cuevana3v.pro/")
+          servers = {}
+          block = re.search(r"const\s+servers\s*=\s*\{([^}]+)\}", tung)
+          if block:
+              for key, prefix in re.findall(r"['\"]?([0-9A-Za-z])['\"]?\s*:\s*['\"]([^'\"]+)['\"]", block.group(1)):
+                  servers[key] = prefix.replace("\\/", "/")
+          key_expr = re.search(r"const\s+key\s*=\s*([^;\n]+)", tung)
+          xor_key = "".join(re.findall(r"['\"]([^'\"]*)['\"]", key_expr.group(1))) if key_expr else ""
+
+          def token_decode(token):
+              raw = token[1:] + "=" * ((4 - len(token[1:]) % 4) % 4)
+              try:
+                  data = base64.b64decode(raw.replace("-", "+").replace("_", "/"))
+              except Exception:
+                  return None
+              text = "".join(chr(b ^ ord(xor_key[i % len(xor_key)])) for i, b in enumerate(data))
+              prefix = servers.get(token[0])
+              return prefix + text if prefix else None
+
+          def v_decode(param):
+              raw = param + "=" * ((4 - len(param) % 4) % 4)
+              try:
+                  return base64.b64decode(raw.replace("-", "+").replace("_", "/")).decode("utf-8", "replace")
+              except Exception:
+                  return None
+
+          report = {}
+          for slug in ("secretos", "resident-evil-noche-cero"):
+              page = f"https://cuevana3v.pro/pelicula/{slug}"
+              st, html, _ = fetch(page)
+              rows = []
+              print(f"::notice::{slug} page http={st} len={len(html)}")
+              for tab in re.finditer(r'<li class="tab-video-item".*?(?=<li class="tab-video-item"|</ul>)', html, re.S):
+                  chunk = tab.group(0)
+                  name = re.search(r'class="tab-item-name">(.*?)</div>', chunk, re.S)
+                  label = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", name.group(1))).strip() if name else ""
+                  for m in re.finditer(r'data-server="([^"]+)"', chunk):
+                      raw = m.group(1)
+                      span = re.sub(r"<[^>]+>", " ", chunk[m.end():m.end() + 120]).strip().split("\n")[0]
+                      token = re.search(r"[?&]token=([^&]+)", raw)
+                      vparam = re.search(r"[?&]v=([^&]+)", raw)
+                      resolved = token_decode(token.group(1)) if token else (v_decode(vparam.group(1)) if vparam else raw)
+                      row = {"lang": label, "server": span[:30], "resolved": resolved}
+                      if resolved:
+                          st2, body, _ = fetch(resolved, referer="https://tungtungsahur.cuevana3v.pro/")
+                          row["embed_http"] = st2
+                          row["embed_bytes"] = len(body)
+                          cands = streams_of(body)
+                          row["streams"] = []
+                          for kind, url in cands[:4]:
+                              st3, head = fetch(
+                                  url,
+                                  referer=resolved,
+                                  extra={"Range": "bytes=0-512", "Origin": re.match(r"https?://[^/]+", resolved).group(0)},
+                                  want_bytes=True,
+                              )
+                              text = head.decode("utf-8", "replace") if isinstance(head, bytes) else head
+                              row["streams"].append({
+                                  "kind": kind,
+                                  "url": url[:150],
+                                  "http": st3,
+                                  "playlist": "#EXTM3U" in text,
+                                  "head": text[:80].replace("\n", " "),
+                              })
+                      rows.append(row)
+                      print("::notice::" + json.dumps(row, ensure_ascii=False)[:1000].replace("%", "%25"))
+              report[slug] = {"http": st, "rows": rows}
+
+          pathlib.Path("Cuevana3v/probe/streams-report.json").write_text(
+              json.dumps(report, indent=1, ensure_ascii=False)
+          )
+          PYSTREAMS
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add Cuevana3v/probe
+          git commit -m "Add Cuevana3v streams report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"
