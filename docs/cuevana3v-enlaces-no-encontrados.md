@@ -157,3 +157,42 @@ PASS all
 
 Antes de esta iteración el mismo objetivo devolvía 7 filas con `Hyper 720p / Hyper 400p / …` y ningún
 enlace de Multilenguaje.
+
+## Tercera iteración (v8–v12): servidor Matrix y manifiestos inválidos
+
+### Matrix (`lplaygo.com`)
+
+No aparecía por dos motivos encadenados:
+
+1. El token de Matrix usa la clave `0` del router y su página es un reproductor **LuluStream**
+   (`jwplayer("vplayer").setup({sources:[{file:"…/master.m3u8?…"}]})`), con las claves del objeto
+   **sin comillas**. El parser solo entendía `links = {…}` en JSON estricto, así que no encontraba
+   nada. Se añadió la ruta tolerante (`file:"…m3u8"`) y el orden de preferencia por `.m3u8`.
+2. El CDN de esos masters (`*.tnmr.org`) **responde 403 al reproductor**: en el emulador,
+   `Media3` falla con `InvalidResponseCodeException: Response code: 403` y `OkHttp` también da 403,
+   mientras que un cliente HTTP simple desde el mismo runner obtiene `200` con `#EXTM3U`
+   (`Cuevana3v/probe/streams-report.json`). Es un bloqueo por huella de cliente, no del complemento:
+   el enlace se resuelve bien, pero el CDN no se lo sirve al reproductor de Android.
+
+Por eso Matrix se extrae y se muestra, pero puede fallar al reproducir. Los reproductores por token
+(`Matrix`, `Hyper`, `Nebula`) ya **no** se filtran por la comprobación previa: esa comprobación se
+reserva para los embeds de terceros que devuelven URLs caducadas, porque en estos el 403 del cliente
+HTTP no dice nada sobre el reproductor.
+
+### «Multilenguaje [CC]» y el error 3002
+
+`ERROR_CODE_PARSING_MANIFEST_MALFORMED` significa que se entregó al reproductor una URL que no es un
+manifiesto. Pasaba con Goldmember: la cadena `vsembed.ru` → `vs_src.php` → `player` devolvía una
+página que **no** contiene streams utilizables (cáscara JS de 10 KB, sin `eval(...)` ni `.m3u8`;
+verificado en el emulador: `streams=0`). Ahora cualquier enlace `M3U8` se pide entero y se descarta si
+no empieza por `#EXTM3U`, así que ese error ya no puede llegar al reproductor: en su lugar la fuente
+simplemente no aparece.
+
+Estado de los hosts de esa pestaña: `vimeus.net` publica un embed 404; `vsembed.ru` sirve una cáscara
+JS; `vidlink.pro` usa una API cifrada; `player.videasy.net` y `vidapi.xyz` no responden desde el
+runner. Ninguno es extraíble hoy sin ingeniería inversa de su API.
+
+### Verificación
+
+Run `47935921471` → `PASS all`, con `user secretos links=3 [Latino] Hyper, [Latino] Nebula,
+[Latino] Matrix` y el detalle del 403 de Matrix. Los enlaces Hyper/Nebula siguen reproduciendo.
