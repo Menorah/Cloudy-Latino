@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/PelishaxPro-assets.yml']
+    paths: ['.github/workflows/cuevana3v-assets.yml']
 permissions:
   contents: write
 jobs:
