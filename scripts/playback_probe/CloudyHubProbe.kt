@@ -103,7 +103,7 @@ object PlaybackProbe {
             TAG,
             "directo $target search(page=1)=${paged.size} ms=${SystemClock.elapsedRealtime() - t0b} err=[$pagedError]",
         )
-        val first = results.firstOrNull() ?: return
+        val first = paged.firstOrNull() ?: results.firstOrNull() ?: return
         val t1 = SystemClock.elapsedRealtime()
         val loaded = runCatching { api.load(first.url) }.getOrNull()
         val data = when (loaded) {

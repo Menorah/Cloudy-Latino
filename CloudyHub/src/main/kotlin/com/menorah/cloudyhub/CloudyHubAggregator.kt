@@ -142,13 +142,13 @@ class CloudyHubAggregator(
     ): SourceSearchCandidate? {
         val queries = payload.candidateTitles().distinct().take(3)
         for (q in queries) {
-            val results = try {
-                api.search(q) ?: emptyList()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            // `MainAPI.search(String)` está obsoleto y lanza NotImplementedError en los plugins que
+            // solo implementan `search(String, Int)` (PelisJuanita): se usa la versión paginada y,
+            // si no devuelve nada, se reintenta con la antigua por compatibilidad.
+            val results = runCatching { api.search(q, 1)?.items }
+                .getOrNull()
+                .orEmpty()
+                .ifEmpty { runCatching { api.search(q) }.getOrNull().orEmpty() }
             if (results.isEmpty()) continue
             val best = CloudyHubMatcher.pickBestCandidate(
                 payload = payload,
@@ -297,7 +297,7 @@ class CloudyHubAggregator(
         val (providers, orderedNames) = selectedOrderedProviders(payload, settings)
         if (providers.isEmpty()) return false
 
-        val timeoutMs = settings.normalizedTimeoutSec() * 1000L
+        val baseTimeoutMs = settings.normalizedTimeoutSec() * 1000L
         val capturedLinks = Collections.synchronizedList(mutableListOf<CapturedLink>())
         val seenSubUrls = Collections.synchronizedSet(HashSet<String>())
 
@@ -310,15 +310,23 @@ class CloudyHubAggregator(
         coroutineScope {
             providers.map { info ->
                 async {
-                    withTimeoutOrNull(timeoutMs) {
-                        val loaded = loadMatchedProviderResponse(info, payload) ?: return@withTimeoutOrNull
-                        val targetDatas = resolveTargetDataUrls(
-                            loaded = loaded,
-                            payload = payload,
-                            preferredAudio = settings.preferredAudioEnum(),
-                        )
-                        for (epData in targetDatas) {
-                            try {
+                    val discoveryTimeout = stageTimeoutMs(
+                        baseTimeoutMs,
+                        info.api.searchTimeoutMs,
+                        info.api.loadTimeoutMs,
+                    )
+                    val loaded = withTimeoutOrNull(discoveryTimeout) {
+                        loadMatchedProviderResponse(info, payload)
+                    } ?: return@async
+                    val targetDatas = resolveTargetDataUrls(
+                        loaded = loaded,
+                        payload = payload,
+                        preferredAudio = settings.preferredAudioEnum(),
+                    )
+                    val linksTimeout = stageTimeoutMs(baseTimeoutMs, info.api.loadLinksTimeoutMs)
+                    for (epData in targetDatas) {
+                        try {
+                            withTimeoutOrNull(linksTimeout) {
                                 info.api.loadLinks(
                                     data = epData,
                                     isCasting = isCasting,
@@ -336,11 +344,11 @@ class CloudyHubAggregator(
                                         }
                                     },
                                 )
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Throwable) {
-                                // Isolate misbehaving external plugins so other providers still deliver links
                             }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            // Isolate misbehaving external plugins so other providers still deliver links
                         }
                     }
                 }
@@ -373,5 +381,19 @@ class CloudyHubAggregator(
 
     companion object {
         private const val MATCH_CACHE_TTL_MS = 30 * 60 * 1000L
+
+        /** Tope duro por etapa: ningún plugin puede colgar el agregado. */
+        private const val MAX_STAGE_TIMEOUT_MS = 180_000L
+
+        /**
+         * Los plugins declaran sus propios tiempos (`searchTimeoutMs`, `loadTimeoutMs`,
+         * `loadLinksTimeoutMs`). Se usa el mayor entre el ajuste del usuario y lo declarado:
+         * PelisJuanita necesita hasta 60 s para resolver sus fuentes y con el ajuste por defecto
+         * (10 s) se quedaba sin enlaces.
+         */
+        private fun stageTimeoutMs(defaultMs: Long, vararg declaredMs: Long?): Long {
+            val declared = declaredMs.filterNotNull().maxOrNull() ?: 0L
+            return maxOf(defaultMs, declared).coerceIn(4_000L, MAX_STAGE_TIMEOUT_MS)
+        }
     }
 }
