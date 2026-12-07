@@ -103,6 +103,9 @@ internal object Cuevana3vMarkup {
         xorKey = "a45f04ce-2394-47c3-b718-0ecd97ce51d6",
     )
 
+    /** Nombres de servidor de los reproductores por token (no requieren validación previa). */
+    val TOKEN_PLAYER_SOURCE_NAMES = setOf("Matrix", "Hyper", "Nebula", "FileMoon")
+
     /** Prefijos de los reproductores resueltos por token (VidHide y parientes). */
     val TOKEN_PLAYER_HOSTS = setOf(
         "lkhjerbhye3wikhoduh5xiczuvd.lol",

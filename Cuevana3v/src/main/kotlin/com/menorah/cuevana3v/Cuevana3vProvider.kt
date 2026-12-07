@@ -470,10 +470,24 @@ class Cuevana3vProvider : MainAPI() {
         return coroutineScope {
             links.map { link ->
                 async(Dispatchers.IO) {
-                    linkGate.withPermit { link to isReachable(link) }
+                    linkGate.withPermit { link to shouldKeep(link) }
                 }
             }.awaitAll().filter { it.second }.map { it.first }
         }
+    }
+
+    /**
+     * Los reproductores por token (Matrix/Hyper/Nebula) van por su propio CDN, que responde 403 al
+     * cliente HTTP del complemento pero sí acepta al reproductor (Media3 usa otra pila). Por eso no
+     * se descartan: se deja que el reproductor lo intente. La comprobación se reserva para los
+     * embeds de terceros (Multilenguaje), que sí devuelven URLs caducadas.
+     */
+    private suspend fun shouldKeep(link: ExtractorLink): Boolean {
+        val trusted = Cuevana3vMarkup.TOKEN_PLAYER_SOURCE_NAMES.any {
+            link.source.contains(it, ignoreCase = true) || link.name.contains(it, ignoreCase = true)
+        }
+        if (trusted) return true
+        return isReachable(link)
     }
 
     private suspend fun isReachable(link: ExtractorLink): Boolean {
