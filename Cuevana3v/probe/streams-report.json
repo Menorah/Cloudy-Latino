@@ -1,0 +1,8 @@
+{
+ "secretos": {
+  "error": "Traceback (most recent call last):\n  File \"<stdin>\", line 118, in <module>\n  File \"<stdin>\", line 21, in fetch\n  File \"/usr/lib/python3.14/urllib/request.py\", line 290, in __init__\n    self.full_url = url\n    ^^^^^^^^^^^^^\n  File \"/usr/lib/python3.14/urllib/request.py\", line 316, in full_url\n    self._parse()\n    ~~~~~~~~~~~^^\n  File \"/usr/lib/python3.14/urllib/request.py\", line 345, in _parse\n    raise ValueError(\"unknown url type: %r\" % self.full_url)\nValueError: unknown url type: 'true'\n"
+ },
+ "resident-evil-noche-cero": {
+  "error": "Traceback (most recent call last):\n  File \"<stdin>\", line 118, in <module>\n  File \"<stdin>\", line 21, in fetch\n  File \"/usr/lib/python3.14/urllib/request.py\", line 290, in __init__\n    self.full_url = url\n    ^^^^^^^^^^^^^\n  File \"/usr/lib/python3.14/urllib/request.py\", line 316, in full_url\n    self._parse()\n    ~~~~~~~~~~~^^\n  File \"/usr/lib/python3.14/urllib/request.py\", line 345, in _parse\n    raise ValueError(\"unknown url type: %r\" % self.full_url)\nValueError: unknown url type: 'true'\n"
+ }
+}
