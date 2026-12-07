@@ -1,0 +1,75 @@
+{
+ "vsembed-page": {
+  "http": 200,
+  "bytes": 81224,
+  "m3u8": 0,
+  "file:": 1,
+  "packer": false,
+  "iframe": 1
+ },
+ "vsembed-src-with-ref": {
+  "http": 200,
+  "bytes": 221,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vsembed-src-no-ref": {
+  "http": 200,
+  "bytes": 221,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-page": {
+  "http": 200,
+  "bytes": 16178,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-apis": [],
+ "vidlink-api:b/movie/1578488?multiLang=0": {
+  "http": 200,
+  "bytes": 4,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-api:b/movie/1578488": {
+  "http": 200,
+  "bytes": 4,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-api:movie/1578488": {
+  "http": 403,
+  "bytes": 4547,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "videasy": {
+  "http": 0,
+  "bytes": 67,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi": {
+  "http": 200,
+  "bytes": 26185,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 1
+ }
+}
