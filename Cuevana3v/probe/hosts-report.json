@@ -25,7 +25,7 @@
  },
  "vidlink-page": {
   "http": 200,
-  "bytes": 16178,
+  "bytes": 16914,
   "m3u8": 0,
   "file:": 0,
   "packer": false,
@@ -50,7 +50,7 @@
  },
  "vidlink-api:movie/1578488": {
   "http": 403,
-  "bytes": 4547,
+  "bytes": 4546,
   "m3u8": 0,
   "file:": 0,
   "packer": false,
@@ -71,5 +71,35 @@
   "file:": 0,
   "packer": false,
   "iframe": 1
- }
+ },
+ "stellar": {
+  "http": 403,
+  "bytes": 463,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi-stream": {
+  "http": 200,
+  "bytes": 1143,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 1
+ },
+ "vidlink-chunk-hits": [
+  "\"/api/b/movie/",
+  "\"/api/mercury",
+  "\"/api/skip-events",
+  "\"/api/venus",
+  "decrypt",
+  "decryptBlock",
+  "decrypted",
+  "decryption",
+  "encrypt",
+  "encryptBlock",
+  "encryptBlockRaw",
+  "encrypted"
+ ]
 }
