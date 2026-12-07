@@ -27,7 +27,12 @@ object PlaybackProbe {
                     val providers = runCatching {
                         APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
                     }.getOrDefault(emptyList())
-                    Log.i(TAG, "providers=${providers.map { "${it.name}:${it.providerType}" }}")
+                    Log.i(
+                        TAG,
+                        "providers=" + providers.joinToString(", ") {
+                            "${it.name}:${it.providerType}:types=${it.supportedTypes.map { tv -> tv.name }}:lang=${it.lang}"
+                        },
+                    )
 
                     val store = AndroidCloudyHubConfigStore(context)
                     val names = providers.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -40,6 +45,22 @@ object PlaybackProbe {
                         ),
                     )
 
+                    val discovered = runCatching { CloudyHubAggregator(store).discoverInstalledProviders() }
+                        .getOrElse { emptyList() }
+                    Log.i(
+                        TAG,
+                        "descubiertos=" + discovered.joinToString(", ") {
+                            "${it.name} movies=${it.supportsMovies} series=${it.supportsSeries}"
+                        },
+                    )
+                    val settingsNow = store.read()
+                    for (info in discovered) {
+                        Log.i(
+                            TAG,
+                            "elegible ${info.name}=${settingsNow.isProviderSelected(info.name)} " +
+                                "timeout=${settingsNow.normalizedTimeoutSec()}s",
+                        )
+                    }
                     measureProviderDirectly(providers, "PelisJuanita", "intensamente")
                     measureAggregator(store, "movie")
                     measureAggregator(store, "tv")
@@ -62,10 +83,25 @@ object PlaybackProbe {
             return
         }
         val t0 = SystemClock.elapsedRealtime()
-        val results = runCatching { api.search(query) }.getOrNull().orEmpty()
+        val searchError = StringBuilder()
+        val results = runCatching { api.search(query) }.getOrElse { e ->
+            searchError.append("${e.javaClass.simpleName}: ${e.message?.take(160)}")
+            null
+        }.orEmpty()
         Log.i(
             TAG,
-            "directo $target search=${results.size} ms=${SystemClock.elapsedRealtime() - t0} urls=${results.take(2).map { it.url }}",
+            "directo $target search=${results.size} ms=${SystemClock.elapsedRealtime() - t0} " +
+                "err=[$searchError] urls=${results.take(2).map { it.url }}",
+        )
+        val t0b = SystemClock.elapsedRealtime()
+        val pagedError = StringBuilder()
+        val paged = runCatching { api.search(query, 1)?.items }.getOrElse { e ->
+            pagedError.append("${e.javaClass.simpleName}: ${e.message?.take(160)}")
+            null
+        }.orEmpty()
+        Log.i(
+            TAG,
+            "directo $target search(page=1)=${paged.size} ms=${SystemClock.elapsedRealtime() - t0b} err=[$pagedError]",
         )
         val first = results.firstOrNull() ?: return
         val t1 = SystemClock.elapsedRealtime()
