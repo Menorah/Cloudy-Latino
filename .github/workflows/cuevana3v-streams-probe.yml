@@ -78,6 +78,11 @@ jobs:
                       found.append(("file", m.group(1).replace("\\/", "/")))
               seen, out = set(), []
               for kind, url in found:
+                  url = url.replace("\\/", "/").replace("\\\\", "\\").strip()
+                  if url.startswith("//"):
+                      url = "https:" + url
+                  if not url.startswith("http"):
+                      continue
                   if url not in seen:
                       seen.add(url)
                       out.append((kind, url))
@@ -136,6 +141,7 @@ jobs:
                           cands = streams_of(body)
                           row["streams"] = []
                           for kind, url in cands[:4]:
+                            try:
                               st3, head, _ = fetch(
                                   url,
                                   referer=resolved,
@@ -150,6 +156,8 @@ jobs:
                                   "playlist": "#EXTM3U" in text,
                                   "head": text[:80].replace("\n", " "),
                               })
+                            except Exception as exc:  # noqa: BLE001
+                              row["streams"].append({"kind": kind, "url": url[:120], "error": str(exc)[:120]})
                       rows.append(row)
                       print("::notice::" + json.dumps(row, ensure_ascii=False)[:1000].replace("%", "%25"))
               report[slug] = {"http": st, "rows": rows}
