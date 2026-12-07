@@ -109,6 +109,45 @@ jobs:
               st4, body4 = fetch(url, referer="https://cuevana3v.pro/", origin="https://cuevana3v.pro")
               report(tag, st4, body4, f"{tag}.html")
 
+          # --- 4. Seguir los iframes de vsembed y vidapi ---
+          for tag, url in (
+              ("stellar", "https://stellarconductornexus.com/embed/movie/1578488?ds_lang=es"),
+              ("vidapi-stream", "https://stream.vidapi.site/swish?id=2td7ipsb0grs&ref=https%3A%2F%2Fcuevana3v.pro%2F"),
+          ):
+              st5, body5 = fetch(url, referer="https://vsembed.ru/", origin="https://vsembed.ru")
+              report(tag, st5, body5, f"{tag}.html")
+
+          # --- 5. vidlink: probar POST y leer chunks en busca de /api/b ---
+          post_url = "https://vidlink.pro/api/b/movie/1578488"
+          req = urllib.request.Request(
+              post_url,
+              data=b"{}",
+              headers={
+                  "User-Agent": UA,
+                  "Accept": "*/*",
+                  "Content-Type": "application/json",
+                  "Referer": "https://vidlink.pro/movie/1578488",
+                  "Origin": "https://vidlink.pro",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=25) as r:
+                  body6 = r.read().decode("utf-8", "replace")
+                  report("vidlink-post", r.status, body6)
+                  print("::notice::vidlink POST head=" + body6[:300].replace("%", "%25"))
+          except Exception as e:  # noqa: BLE001
+              print(f"::notice::vidlink POST error {e}")
+          hits = set()
+          for chunk in re.findall(r'/_next/static/chunks/[^"]+\.js', body):
+              stc, bc = fetch("https://vidlink.pro" + chunk, referer="https://vidlink.pro/movie/1578488")
+              for hit in re.findall(r"['\"]/?api/[A-Za-z0-9_/.$-]{2,60}", bc):
+                  hits.add(hit)
+              for hit in re.findall(r"encrypt[A-Za-z]*|decrypt[A-Za-z]*", bc):
+                  hits.add(hit)
+          print("::notice::vidlink chunk hits=" + json.dumps(sorted(hits)[:40]).replace("%", "%25"))
+          out["vidlink-chunk-hits"] = sorted(hits)[:40]
+
           pathlib.Path("Cuevana3v/probe/hosts-report.json").write_text(
               json.dumps(out, indent=1, ensure_ascii=False)
           )
