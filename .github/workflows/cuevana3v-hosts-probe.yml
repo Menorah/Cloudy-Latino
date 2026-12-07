@@ -1,0 +1,125 @@
+name: Sondeo hosts Cuevana3v
+# Inspecciona los reproductores de la pestaña "Multilenguaje [CC]":
+#  - vsembed.ru  -> iframe con data-api (/vs_src.php)
+#  - vidlink.pro -> app Next.js; se buscan rutas /api/ en sus chunks
+#  - videasy / vidapi -> reintentos con Origin/Referer
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/cuevana3v-hosts-probe.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspeccionar hosts
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYHOSTS'
+          import json, pathlib, re, urllib.error, urllib.request
+
+          UA = ("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+          out = {}
+          dest = pathlib.Path("Cuevana3v/probe/hosts")
+          dest.mkdir(parents=True, exist_ok=True)
+
+          def fetch(url, referer=None, origin=None, extra=None, timeout=25):
+              headers = {
+                  "User-Agent": UA,
+                  "Accept": "*/*",
+                  "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+              }
+              if referer:
+                  headers["Referer"] = referer
+              if origin:
+                  headers["Origin"] = origin
+              if extra:
+                  headers.update(extra)
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      return r.status, r.read().decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")[:6000]
+              except Exception as e:  # noqa: BLE001
+                  return 0, f"EXC {e}"
+
+          def report(tag, status, body, save=None):
+              hints = {
+                  "http": status,
+                  "bytes": len(body),
+                  "m3u8": body.count(".m3u8"),
+                  "file:": len(re.findall(r"file\s*:", body)),
+                  "packer": "eval(function(p,a,c,k,e" in body,
+                  "iframe": len(re.findall(r"<iframe", body)),
+              }
+              m = re.search(r"(https?://[^\"'\s<>]+\.m3u8[^\"'\s<>]*)", body)
+              if m:
+                  hints["first_m3u8"] = m.group(1)[:200]
+              out[tag] = hints
+              print("::notice::" + json.dumps({"tag": tag, **hints}, ensure_ascii=False).replace("%", "%25"))
+              if save and status == 200:
+                  (dest / save).write_text(body[:400_000])
+              return hints
+
+          # --- 1. vsembed.ru: iframe con data-api ---
+          page = "https://vsembed.ru/embed/movie?tmdb=1578488&ds_lang=es"
+          st, body = fetch(page)
+          m = re.search(r'data-api="([^"]+)"', body)
+          api_path = m.group(1).replace("&amp;", "&") if m else None
+          report("vsembed-page", st, body, "vsembed-page.html")
+          if api_path:
+              api_url = api_path if api_path.startswith("http") else "https://vsembed.ru" + api_path
+              for tag, ref in (("vsembed-src-with-ref", page), ("vsembed-src-no-ref", None)):
+                  st2, body2 = fetch(api_url, referer=ref, origin="https://vsembed.ru")
+                  report(tag, st2, body2, f"{tag}.txt")
+                  print("::notice::" + json.dumps({"api": api_url, "tag": tag, "head": body2[:400]})[:800].replace("%", "%25"))
+
+          # --- 2. vidlink.pro: buscar rutas /api/ en los chunks ---
+          page = "https://vidlink.pro/movie/1578488?sub_label=Spanish"
+          st, body = fetch(page, referer=page)
+          report("vidlink-page", st, body, "vidlink-page.html")
+          chunks = re.findall(r'<script[^>]+src="([^"]+)"', body)
+          api_hits = set()
+          for chunk in chunks[:12]:
+              url = chunk if chunk.startswith("http") else "https://vidlink.pro" + chunk
+              stc, bc = fetch(url, referer=page)
+              for hit in re.findall(r'["\'](/api/[A-Za-z0-9_./?=&-]{2,80})["\']', bc):
+                  api_hits.add(hit)
+              for hit in re.findall(r'["\'](https://[a-z0-9.-]*vidlink[a-z0-9.-]*/api/[A-Za-z0-9_./?=&-]{2,80})["\']', bc):
+                  api_hits.add(hit)
+          print("::notice::vidlink api hits=" + json.dumps(sorted(api_hits)[:40]).replace("%", "%25"))
+          out["vidlink-apis"] = sorted(api_hits)[:40]
+          for candidate in ["https://vidlink.pro/api/b/movie/1578488?multiLang=0",
+                            "https://vidlink.pro/api/b/movie/1578488",
+                            "https://vidlink.pro/api/movie/1578488"]:
+              st3, body3 = fetch(candidate, referer=page, extra={"Accept": "application/json"})
+              report("vidlink-api:" + candidate.split("/api/")[1][:30], st3, body3)
+              print("::notice::" + json.dumps({"cand": candidate, "http": st3, "head": body3[:300]})[:700].replace("%", "%25"))
+
+          # --- 3. videasy.net / vidapi.xyz ---
+          for tag, url in (("videasy", "https://player.videasy.net/movie/1578488"),
+                           ("vidapi", "https://vidapi.xyz/embed/movie/1578488")):
+              st4, body4 = fetch(url, referer="https://cuevana3v.pro/", origin="https://cuevana3v.pro")
+              report(tag, st4, body4, f"{tag}.html")
+
+          pathlib.Path("Cuevana3v/probe/hosts-report.json").write_text(
+              json.dumps(out, indent=1, ensure_ascii=False)
+          )
+          PYHOSTS
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add Cuevana3v/probe
+          git commit -m "Add Cuevana3v hosts report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"
