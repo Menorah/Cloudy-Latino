@@ -7,11 +7,9 @@ import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.M3u8Helper
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import org.jsoup.Jsoup
 import java.net.URI
-import java.util.concurrent.CancellationException
 
 internal data class CuevanaMediaStream(
     val key: String,
@@ -291,22 +289,20 @@ open class CuevanaVidHideExtractor : ExtractorApi() {
                     )
                     return true
                 }
-                val generated = try {
-                    M3u8Helper.generateM3u8(
+                // Se emite el master tal cual: ExoPlayer elige la variante y así no aparecen
+                // varias filas idénticas por servidor (480p, 720p, …) del mismo video.
+                callback(
+                    newExtractorLink(
                         source = sourceName,
-                        streamUrl = stream.url,
-                        referer = ref,
-                        headers = streamHeaders,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (generated.isNotEmpty()) {
-                    generated.forEach(callback)
-                    return true
-                }
+                        name = sourceName,
+                        url = stream.url,
+                        type = ExtractorLinkType.M3U8,
+                    ) {
+                        this.referer = ref
+                        this.headers = streamHeaders
+                    },
+                )
+                return true
             }
             return false
         }
