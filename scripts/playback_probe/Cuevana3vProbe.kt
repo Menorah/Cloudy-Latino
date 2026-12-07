@@ -239,9 +239,12 @@ object PlaybackProbe {
                     timeout = 20,
                 ).code
             }.getOrElse { -1 }
+            val okhttpCode = runCatching {
+                com.lagradost.cloudstream3.app.get(target.url, referer = target.referer, timeout = 20).code
+            }.getOrElse { -1 }
             Log.i(
                 tag,
-                "diag3 matrix okhttp=${identity?.code} chrome=$chrome raw=${rawGet(host, pathQ, target.referer, null)} " +
+                "diag3 matrix okhttp=$okhttpCode chrome=$chrome raw=${rawGet(host, pathQ, target.referer, null)} " +
                     "raw4=${v4?.let { rawGet(host, pathQ, target.referer, it) }} v4=$v4 v6=${v6 != null}",
             )
             val javaStatus = runCatching {
