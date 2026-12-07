@@ -211,6 +211,39 @@ object PlaybackProbe {
                 "user $slug $expected url=${target.url.take(90)} http=${head?.code} " +
                     "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
             )
+            val uri = java.net.URI(target.url)
+            val host = uri.host
+            val pathQ = uri.rawPath + "?" + uri.rawQuery
+            val v4 = runCatching {
+                java.net.InetAddress.getAllByName(host).first { it is java.net.Inet4Address }.hostAddress
+            }.getOrNull()
+            val v6 = runCatching {
+                java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet6Address }?.hostAddress
+            }.getOrNull()
+            val chromeHeaders = mapOf(
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Accept" to "*/*",
+                "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+                "Sec-Fetch-Dest" to "empty",
+                "Sec-Fetch-Mode" to "cors",
+                "Sec-Fetch-Site" to "cross-site",
+                "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+                "sec-ch-ua-mobile" to "?0",
+                "sec-ch-ua-platform" to "\"Windows\"",
+            )
+            val chrome = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    target.url,
+                    referer = target.referer,
+                    headers = chromeHeaders,
+                    timeout = 20,
+                ).code
+            }.getOrElse { -1 }
+            Log.i(
+                tag,
+                "diag3 matrix okhttp=${identity?.code} chrome=$chrome raw=${rawGet(host, pathQ, target.referer, null)} " +
+                    "raw4=${v4?.let { rawGet(host, pathQ, target.referer, it) }} v4=$v4 v6=${v6 != null}",
+            )
             val javaStatus = runCatching {
                 val conn = java.net.URL(target.url).openConnection() as java.net.HttpURLConnection
                 conn.setRequestProperty("Referer", target.referer)
@@ -441,6 +474,36 @@ object PlaybackProbe {
             is ErrorResult -> {
                 error("Coil failed for $label ($url): ${result.throwable.javaClass.simpleName}: ${result.throwable.message}")
             }
+        }
+    }
+
+    /** GET mínimo por TLS propio (HTTP/1.1) para comparar con la pila del reproductor. */
+    private fun rawGet(host: String, pathAndQuery: String, referer: String, ip: String?): String {
+        return try {
+            val addr = if (ip != null) java.net.InetAddress.getByName(ip) else java.net.InetAddress.getByName(host)
+            val socket = java.net.Socket()
+            socket.connect(java.net.InetSocketAddress(addr, 443), 15_000)
+            val factory = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
+            val ssl = factory.createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+            val params = ssl.sslParameters
+            params.serverNames = listOf<javax.net.ssl.SNIServerName>(javax.net.ssl.SNIHostName(host))
+            ssl.sslParameters = params
+            ssl.startHandshake()
+            val request = buildString {
+                append("GET ").append(pathAndQuery).append(" HTTP/1.1\r\n")
+                append("Host: ").append(host).append("\r\n")
+                append("User-Agent: ").append(Cuevana3vMarkup.DEFAULT_USER_AGENT).append("\r\n")
+                append("Referer: ").append(referer).append("\r\n")
+                append("Accept: */*\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            ssl.outputStream.write(request.toByteArray())
+            ssl.outputStream.flush()
+            val line = ssl.inputStream.bufferedReader().readLine().orEmpty()
+            ssl.close()
+            line.split(" ").getOrNull(1) ?: line.take(20)
+        } catch (e: Exception) {
+            "E:" + e.javaClass.simpleName
         }
     }
 }
