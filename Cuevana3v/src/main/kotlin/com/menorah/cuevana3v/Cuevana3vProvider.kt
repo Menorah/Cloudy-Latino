@@ -55,7 +55,7 @@ class Cuevana3vProvider : MainAPI() {
 
     private val tungConfigRef = AtomicReference(Cuevana3vMarkup.defaultTungConfig)
     private val tungConfigMutex = Mutex()
-    private val tungRefreshedOnce = AtomicReference(false)
+    private val tungConfigFetchedAtMs = AtomicLong(0L)
     private val htmlCache = ConcurrentHashMap<String, CachedHtml>()
     private val nextRequestAllowedAtMs = AtomicLong(0L)
     private val siteGate = Semaphore(3)
@@ -252,30 +252,47 @@ class Cuevana3vProvider : MainAPI() {
         }
     }
 
-    private suspend fun refreshTungConfigIfNeeded(rawServerUrl: String): TungServerConfig {
-        val current = tungConfigRef.get()
-        val token = Cuevana3vMarkup.extractTokenParam(rawServerUrl)
-        val needsRefresh = token != null &&
-            token.isNotEmpty() &&
-            !current.servers.containsKey(token[0]) &&
-            !tungRefreshedOnce.get()
-        if (!needsRefresh) return current
+    /**
+     * Configuración del router de tokens (`tungtungsahur`): tabla de prefijos por clave y clave XOR.
+     * Se refresca cuando caduca ([TUNG_CONFIG_TTL_MS]) o cuando el token no se puede descifrar con
+     * la copia actual, que es lo que ocurre cada vez que el sitio rota los servidores.
+     */
+    private suspend fun currentTungConfig(forceRefresh: Boolean = false): TungServerConfig {
+        val cached = tungConfigRef.get()
+        val age = System.currentTimeMillis() - tungConfigFetchedAtMs.get()
+        if (!forceRefresh && age in 0 until TUNG_CONFIG_TTL_MS) return cached
 
         return tungConfigMutex.withLock {
             val latest = tungConfigRef.get()
-            if (token != null && token.isNotEmpty() && latest.servers.containsKey(token[0])) {
+            val latestAge = System.currentTimeMillis() - tungConfigFetchedAtMs.get()
+            if (!forceRefresh && latestAge in 0 until TUNG_CONFIG_TTL_MS) return@withLock latest
+            if (forceRefresh && System.currentTimeMillis() - tungConfigFetchedAtMs.get() < 5_000L) {
                 return@withLock latest
             }
-            if (tungRefreshedOnce.compareAndSet(false, true)) {
-                val html = getHtml("${Cuevana3vMarkup.TUNG_URL}/", referer = "$mainUrl/", timeoutSec = 10L)
-                val parsed = html?.let { Cuevana3vMarkup.parseTungConfig(it) }
-                if (parsed != null) {
-                    tungConfigRef.set(parsed)
-                    return@withLock parsed
-                }
+            val html = getHtml(
+                "${Cuevana3vMarkup.TUNG_URL}/",
+                referer = "$mainUrl/",
+                timeoutSec = 12L,
+                useCache = false,
+            )
+            val parsed = html?.let { Cuevana3vMarkup.parseTungConfig(it) }
+            if (parsed != null) {
+                tungConfigRef.set(parsed)
+                tungConfigFetchedAtMs.set(System.currentTimeMillis())
+                parsed
+            } else {
+                latest
             }
-            latest
         }
+    }
+
+    /** Descifra un `data-server` y, si falla, reintenta con la configuración recién descargada. */
+    private suspend fun resolveServerUrl(rawServerUrl: String): String? {
+        val cachedConfig = currentTungConfig()
+        Cuevana3vMarkup.decodeTungUrl(rawServerUrl, cachedConfig)?.let { return it }
+        val freshConfig = currentTungConfig(forceRefresh = true)
+        if (freshConfig === cachedConfig) return null
+        return Cuevana3vMarkup.decodeTungUrl(rawServerUrl, freshConfig)
     }
 
     private suspend fun labelExtractorLink(langLabel: String, serverFallbackName: String, link: ExtractorLink): ExtractorLink {
@@ -315,24 +332,32 @@ class Cuevana3vProvider : MainAPI() {
         val lowerUrl = targetUrl.lowercase()
         val lowerSrv = source.serverName.lowercase()
 
+        val host = runCatching { java.net.URI(targetUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+        val tokenPlayer = Cuevana3vMarkup.TOKEN_PLAYER_HOSTS.any { host == it || host.endsWith(".$it") }
+
         try {
             when {
-                lowerUrl.contains("lkhjerbhye3wikhoduh5xiczuvd.lol") || lowerSrv == "hyper" -> {
-                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "Hyper", subtitleCallback, sink)
-                }
-                lowerUrl.contains("vibuxer.com") || lowerSrv == "nebula" -> {
-                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "Nebula", subtitleCallback, sink)
+                tokenPlayer || lowerSrv == "hyper" || lowerSrv == "nebula" || lowerUrl.contains("filemoon") -> {
+                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
                 }
                 else -> {
                     loadExtractor(targetUrl, tungReferer, subtitleCallback, sink)
-                    if (collected.isEmpty() && lowerUrl.contains("filemoon")) {
-                        CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "FileMoon", subtitleCallback, sink)
-                    }
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+        }
+
+        // Último recurso: muchos embeds nuevos usan el mismo empaquetado que VidHide aunque el host
+        // no esté en la lista. Solo se intenta cuando la vía normal no devolvió nada.
+        if (collected.isEmpty() && !tokenPlayer && lowerSrv != "hyper" && lowerSrv != "nebula") {
+            try {
+                CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
 
         return synchronized(collected) { collected.toList() }
@@ -368,8 +393,7 @@ class Cuevana3vProvider : MainAPI() {
         )
 
         val decodedPairs = orderedSources.mapNotNull { src ->
-            val cfg = refreshTungConfigIfNeeded(src.rawServerUrl)
-            val resolved = Cuevana3vMarkup.decodeTungUrl(src.rawServerUrl, cfg) ?: return@mapNotNull null
+            val resolved = resolveServerUrl(src.rawServerUrl) ?: return@mapNotNull null
             src to resolved
         }.distinctBy { (src, resolvedUrl) -> "${src.language}|$resolvedUrl" }
 
@@ -403,5 +427,10 @@ class Cuevana3vProvider : MainAPI() {
             }
         }
         return emitted
+    }
+
+    private companion object {
+        /** La tabla de servidores del router cambia con frecuencia; se relee cada 10 minutos. */
+        const val TUNG_CONFIG_TTL_MS = 10 * 60 * 1000L
     }
 }
