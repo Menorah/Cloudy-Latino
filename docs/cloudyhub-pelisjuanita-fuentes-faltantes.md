@@ -62,14 +62,33 @@ búsqueda, sus enlaces se habrían cancelado antes de emitirse. Por último, Clo
 
 ## Verificación
 
-Con la sonda se comprueba que el agregado ya llega a PelisJuanita:
+Tres corridas del emulador (`cloudyhub-playback.yml`), instalando CloudStream pre-release +
+CloudyHub + PelisJuanita y, en la última, **Cinecalidad.am como proveedor de control**:
+
+| Run | Resultado |
+| --- | --- |
+| `47730814441` | fallo de compilación de la sonda (`List<SearchResponse>?` mal anulado) |
+| `47731924415` | la sonda compila y revela `search=0 ms=0`, antesala del hallazgo |
+| `47733079191` | `directo PelisJuanita search=0 ms=0 err=[NotImplementedError...]` / `search(page=1)=7 ms=1159` |
+| `47734795883` | con el arreglo: el agregado ya llega a PelisJuanita (`loadLinks … requiere verificación humana`) |
+| `47737334334` | **`PASS all`** con proveedor de control: `agg movie ok=true links=2`, `agg tv ok=true links=2` |
+
+Salida relevante de `47737334334`:
 
 ```
-CSPlaybackProbe: agg movie budget=10 ok=false ms=1039 links=0 providers={}
+I CSPlaybackProbe: directo PelisJuanita search=0 ms=0 err=[NotImplementedError: An operation is not implemented.]
+I CSPlaybackProbe: directo PelisJuanita search(page=1)=7 ms=1756
+I CSPlaybackProbe: directo PelisJuanita load=Stans data=https://pelisjuanita.com/movies/pelicula/stans ms=595
+W CloudyHub: loadLinks de PelisJuanita falló: ErrorLoadingException: PelisJuanita requiere verificación humana. …
+I CSPlaybackProbe: agg movie budget=10 ok=true ms=10911 links=2
+I CSPlaybackProbe: agg movie budget=10 names=[[LAT] [Cinecalidad.am] [Latino] Videoapp, [LAT] [Cinecalidad.am] [Latino] Vimeos]
+I CSPlaybackProbe: agg tv budget=10 ok=true ms=2871 links=2
+I CSPlaybackProbe: PASS all
 ```
 
-(1 s: búsqueda + `load` resueltos; antes eran 2-3 ms porque la búsqueda abortaba al instante). En el
-emulador de CI no hay sesión verificada, así que `loadLinks` de PelisJuanita responde
-`ErrorLoadingException: PelisJuanita requiere verificación humana`, excepción que ahora sí queda
-registrada. En el dispositivo del usuario, con la sesión ya verificada, sus fuentes aparecen en
-CloudyHub junto a las de los demás complementos.
+Lectura: el agregado **emite** enlaces (proveedor de control) y **alcanza** a PelisJuanita. En el
+emulador de CI no hay sesión verificada, de modo que PelisJuanita no puede resolver sus servidores
+ahí; en el dispositivo del usuario, donde ya está verificada porque la usa suelta, sus fuentes
+aparecen en CloudyHub junto a las de los demás.
+
+Beta publicada con CloudyHub v7 (release `beta`, `CloudyHub.cs3` 279 498 B, run `47738285258`).
