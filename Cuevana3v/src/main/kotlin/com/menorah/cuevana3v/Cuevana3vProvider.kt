@@ -299,7 +299,12 @@ class Cuevana3vProvider : MainAPI() {
         val rawName = link.name.ifBlank { serverFallbackName }.let { name ->
             // Los masters HLS entregan una variante por resolución con el mismo nombre; se anota la
             // calidad para que la lista no muestre varias filas idénticas.
-            val qualityLabel = if (link.quality > 0) "${link.quality}p" else null
+            // `Qualities.Unknown.value` vale 400 en CloudStream: no debe mostrarse como "400p".
+            val qualityLabel = if (link.quality > 0 && link.quality != Qualities.Unknown.value) {
+                "${link.quality}p"
+            } else {
+                null
+            }
             if (qualityLabel == null || name.contains(qualityLabel, ignoreCase = true)) {
                 name
             } else {
