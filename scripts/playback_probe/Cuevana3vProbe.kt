@@ -157,7 +157,15 @@ object PlaybackProbe {
         val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val ok = withContext(Dispatchers.IO) { provider.loadLinks(data, false, {}, { links.add(it) }) }
         val found = synchronized(links) { links.toList() }
-        Log.i("CSPlaybackProbe", "$label extracted=${found.size} labels=${found.map { it.name }}")
+        Log.i(
+            "CSPlaybackProbe",
+            "$label extracted=${found.size} labels=" +
+                found.joinToString(", ") { link -> "${link.name}[q=${link.quality}]" },
+        )
+        Log.i(
+            "CSPlaybackProbe",
+            "$label urls=" + found.joinToString(", ") { link -> link.url.take(90) },
+        )
         check(ok && found.isNotEmpty()) { "$label produced no links" }
         val candidates = if (requiredServer != null) {
             found.filter { it.name.contains(requiredServer, ignoreCase = true) }.also {

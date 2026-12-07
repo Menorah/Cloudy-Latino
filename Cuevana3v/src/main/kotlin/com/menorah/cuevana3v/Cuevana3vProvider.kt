@@ -296,7 +296,17 @@ class Cuevana3vProvider : MainAPI() {
     }
 
     private suspend fun labelExtractorLink(langLabel: String, serverFallbackName: String, link: ExtractorLink): ExtractorLink {
-        val baseName = link.name.ifBlank { serverFallbackName }
+        val rawName = link.name.ifBlank { serverFallbackName }.let { name ->
+            // Los masters HLS entregan una variante por resolución con el mismo nombre; se anota la
+            // calidad para que la lista no muestre varias filas idénticas.
+            val qualityLabel = if (link.quality > 0) "${link.quality}p" else null
+            if (qualityLabel == null || name.contains(qualityLabel, ignoreCase = true)) {
+                name
+            } else {
+                "$name · $qualityLabel"
+            }
+        }
+        val baseName = rawName
         val taggedName = if (baseName.startsWith("[")) baseName else "[$langLabel] $baseName"
         if (link is DrmExtractorLink) {
             return newDrmExtractorLink(link.source, taggedName, link.url, link.type, link.uuid) {
@@ -321,6 +331,81 @@ class Cuevana3vProvider : MainAPI() {
         }
     }
 
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+
+    /**
+     * Sigue los envoltorios de la pestaña "Multilenguaje [CC]" hasta el reproductor real:
+     *
+     * - `vsembed.ru` publica un iframe con `data-api="/vs_src.php?...&id=…"` cuyo JSON trae `src`.
+     * - `vidapi.xyz` publica un iframe relativo a `stream.vidapi.site`, que es otro envoltorio.
+     * - Cualquier página con el empaquetado de VidHide se extrae directamente.
+     */
+    private suspend fun extractFromEmbedChain(
+        url: String,
+        sourceName: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        sink: (ExtractorLink) -> Unit,
+        depth: Int,
+    ): Boolean {
+        if (depth > 2) return false
+        val response = try {
+            app.get(
+                url,
+                referer = "${Cuevana3vMarkup.TUNG_URL}/",
+                headers = siteHeaders,
+                timeout = 18,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        if (!response.isSuccessful) return false
+        val html = response.text
+        if (html.isBlank()) return false
+
+        if (CuevanaVidHideParser.parse(html, response.url).streams.isNotEmpty()) {
+            return CuevanaVidHideExtractor.extractFromHtml(
+                html,
+                response.url,
+                sourceName,
+                subtitleCallback,
+                sink,
+            )
+        }
+
+        val doc = org.jsoup.Jsoup.parse(html, response.url)
+        // vsembed: JSON con la URL real del reproductor.
+        val apiPath = doc.selectFirst("iframe[data-api]")?.attr("data-api")?.takeIf { it.isNotBlank() }
+        if (apiPath != null) {
+            val apiUrl = Cuevana3vMarkup.resolveSiteUrl(apiPath, response.url) ?: return false
+            val json = try {
+                app.get(apiUrl, referer = response.url, headers = siteHeaders, timeout = 15).text
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val src = json
+                ?.let { runCatching { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }.getOrNull() }
+                ?.takeIf { it.startsWith("http") }
+            if (src != null) {
+                return extractFromEmbedChain(src, sourceName, subtitleCallback, sink, depth + 1) ||
+                    CuevanaVidHideExtractor.extract(src, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
+            }
+        }
+
+        val iframeUrl = doc.selectFirst("iframe")
+            ?.let { frame -> frame.attr("data-src").ifBlank { frame.attr("src") } }
+            ?.takeIf { it.isNotBlank() && !it.startsWith("about:", ignoreCase = true) }
+            ?: return false
+        val next = Cuevana3vMarkup.resolveSiteUrl(iframeUrl, response.url) ?: return false
+        if (next == url) return false
+        return extractFromEmbedChain(next, sourceName, subtitleCallback, sink, depth + 1) ||
+            CuevanaVidHideExtractor.extract(next, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
+    }
+
     private suspend fun resolveSingleSource(
         source: CuevanaPlayerSource,
         targetUrl: String,
@@ -332,7 +417,7 @@ class Cuevana3vProvider : MainAPI() {
         val lowerUrl = targetUrl.lowercase()
         val lowerSrv = source.serverName.lowercase()
 
-        val host = runCatching { java.net.URI(targetUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+        val host = hostOf(targetUrl)
         val tokenPlayer = Cuevana3vMarkup.TOKEN_PLAYER_HOSTS.any { host == it || host.endsWith(".$it") }
 
         try {
@@ -341,7 +426,15 @@ class Cuevana3vProvider : MainAPI() {
                     CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
                 }
                 else -> {
-                    loadExtractor(targetUrl, tungReferer, subtitleCallback, sink)
+                    // Los embeds de la pestaña "Multilenguaje [CC]" (vsembed, vidapi, vidlink, …)
+                    // son envoltorios: hay que seguirlos hasta el reproductor real.
+                    extractFromEmbedChain(targetUrl, source.serverName, subtitleCallback, sink, depth = 0)
+                    if (collected.isEmpty()) {
+                        loadExtractor(targetUrl, tungReferer, subtitleCallback, sink)
+                    }
+                    if (collected.isEmpty()) {
+                        CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -349,18 +442,39 @@ class Cuevana3vProvider : MainAPI() {
         } catch (_: Exception) {
         }
 
-        // Último recurso: muchos embeds nuevos usan el mismo empaquetado que VidHide aunque el host
-        // no esté en la lista. Solo se intenta cuando la vía normal no devolvió nada.
-        if (collected.isEmpty() && !tokenPlayer && lowerSrv != "hyper" && lowerSrv != "nebula") {
-            try {
-                CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-
         return synchronized(collected) { collected.toList() }
+    }
+
+    private suspend fun keepReachableLinks(links: List<ExtractorLink>): List<ExtractorLink> {
+        if (links.isEmpty()) return links
+        return coroutineScope {
+            links.map { link ->
+                async(Dispatchers.IO) {
+                    linkGate.withPermit { link to isReachable(link) }
+                }
+            }.awaitAll().filter { it.second }.map { it.first }
+        }
+    }
+
+    private suspend fun isReachable(link: ExtractorLink): Boolean {
+        if (!link.url.startsWith("http", ignoreCase = true)) return true
+        val headers = link.headers.toMutableMap()
+        if (link.referer.isNotBlank() && headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            headers["Referer"] = link.referer
+        }
+        if (headers.keys.none { it.equals("Range", ignoreCase = true) }) {
+            headers["Range"] = "bytes=0-2048"
+        }
+        return try {
+            val response = app.get(link.url, headers = headers, timeout = 10)
+            // 403/404/410 ⇒ muerto; cualquier otro código (incluido 416 por Range) sirve.
+            response.code in 200..399 || response.code == 416
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Si no se puede comprobar (red, timeout), se conserva: mejor intentarlo que ocultarlo.
+            true
+        }
     }
 
     override suspend fun loadLinks(
@@ -417,11 +531,14 @@ class Cuevana3vProvider : MainAPI() {
             }
         }
 
+        val ordered = collectedResults.sortedBy { it.first }.map { it.second }.distinctBy { it.url }
+        // Muchos embeds "Multilenguaje" devuelven URLs ya caducadas (403/404). Si el enlace no
+        // responde se descarta, en vez de aparecer en la lista y fallar con ERROR_CODE_IO_BAD_HTTP_STATUS.
+        val reachable = withTimeoutOrNull(20_000L) { keepReachableLinks(ordered) } ?: ordered
         val seenUrls = hashSetOf<String>()
         var emitted = false
-        for ((_, link) in collectedResults.sortedBy { it.first }) {
-            val key = "${link.name}|${link.url}"
-            if (seenUrls.add(key)) {
+        for (link in reachable) {
+            if (seenUrls.add(link.url)) {
                 callback(link)
                 emitted = true
             }
