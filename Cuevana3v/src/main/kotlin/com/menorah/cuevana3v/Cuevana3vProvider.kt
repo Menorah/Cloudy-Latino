@@ -347,12 +347,13 @@ class Cuevana3vProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         sink: (ExtractorLink) -> Unit,
         depth: Int,
+        referer: String = "${Cuevana3vMarkup.TUNG_URL}/",
     ): Boolean {
         if (depth > 2) return false
         val response = try {
             app.get(
                 url,
-                referer = "${Cuevana3vMarkup.TUNG_URL}/",
+                referer = referer,
                 headers = siteHeaders,
                 timeout = 18,
             )
@@ -391,7 +392,14 @@ class Cuevana3vProvider : MainAPI() {
                 ?.let { runCatching { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }.getOrNull() }
                 ?.takeIf { it.startsWith("http") }
             if (src != null) {
-                return extractFromEmbedChain(src, sourceName, subtitleCallback, sink, depth + 1) ||
+                return extractFromEmbedChain(
+                    src,
+                    sourceName,
+                    subtitleCallback,
+                    sink,
+                    depth + 1,
+                    referer = response.url,
+                ) ||
                     CuevanaVidHideExtractor.extract(src, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
             }
         }
@@ -402,7 +410,14 @@ class Cuevana3vProvider : MainAPI() {
             ?: return false
         val next = Cuevana3vMarkup.resolveSiteUrl(iframeUrl, response.url) ?: return false
         if (next == url) return false
-        return extractFromEmbedChain(next, sourceName, subtitleCallback, sink, depth + 1) ||
+        return extractFromEmbedChain(
+            next,
+            sourceName,
+            subtitleCallback,
+            sink,
+            depth + 1,
+            referer = response.url,
+        ) ||
             CuevanaVidHideExtractor.extract(next, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
     }
 

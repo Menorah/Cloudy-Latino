@@ -126,6 +126,25 @@ object PlaybackProbe {
                         Triple("movie matrix", matrixLoad.dataUrl, null),
                     )
 
+                    // Inventario de la pestaña "Multilenguaje [CC]" (hosts con anti-bot): solo se
+                    // informa, no se exige, porque desde el runner suelen responder 403.
+                    runCatching {
+                        val multilangLoad = provider.load("https://cuevana3v.pro/pelicula/encontrando-la-navidad")
+                            as? MovieLoadResponse
+                        if (multilangLoad != null) {
+                            val multi = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                            withContext(Dispatchers.IO) {
+                                provider.loadLinks(multilangLoad.dataUrl, false, {}, { multi.add(it) })
+                            }
+                            val snapshot = synchronized(multi) { multi.toList() }
+                            Log.i(
+                                "CSPlaybackProbe",
+                                "multilenguaje links=${snapshot.size} " +
+                                    snapshot.joinToString(", ") { "${it.name}[q=${it.quality}]" },
+                            )
+                        }
+                    }
+
                     val errors = mutableListOf<String>()
                     for ((label, data, requiredServer) in targets) {
                         try {

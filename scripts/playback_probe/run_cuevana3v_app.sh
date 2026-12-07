@@ -40,7 +40,7 @@ for i in $(seq 1 145); do
   log=$(adb logcat -d -s CSPlaybackProbe:I '*:S')
   if echo "$log" | grep -q 'PASS all'; then
     echo "$log"
-    summary=$(echo "$log" | grep -E 'home sections=|PASS coil posters=|PASS .* frame|PASS all' | sed -e 's/.*CSPlaybackProbe: //' | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
+    summary=$(echo "$log" | grep -E 'home sections=|PASS coil posters=|extracted=|multilenguaje|PASS .* frame|PASS all' | sed -e 's/.*CSPlaybackProbe: //' | cut -c1-320 | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
     echo "::notice::$summary"
     echo '::notice::CloudStream comprobó Cuevana3v y reprodujo las muestras con Media3'
     exit 0
