@@ -271,10 +271,21 @@ object PlaybackProbe {
                     timeout = 20,
                 )
             }.getOrNull()
+            val identity = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    first.url,
+                    referer = first.referer,
+                    headers = first.headers + mapOf("Accept-Encoding" to "identity", "Accept" to "*/*"),
+                    timeout = 20,
+                )
+            }.getOrNull()
+            val noHeaders = runCatching {
+                com.lagradost.cloudstream3.app.get(first.url, timeout = 20)
+            }.getOrNull()
             Log.i(
                 tag,
-                "diag2 matrix plain=${plain?.code}/${plain?.text?.trimStart()?.startsWith("#EXTM3U")} " +
-                    "ranged=${ranged?.code}/${ranged?.text?.trimStart()?.startsWith("#EXTM3U")}",
+                "diag2 matrix plain=${plain?.code} identity=${identity?.code} bare=${noHeaders?.code} " +
+                    "playlist=${identity?.text?.trimStart()?.startsWith("#EXTM3U")}",
             )
         }
 
@@ -298,10 +309,12 @@ object PlaybackProbe {
                     com.lagradost.cloudstream3.app.get(it.url, referer = "${parsed.finalOrigin}/", headers = headers, timeout = 20)
                 }.getOrNull()
             }
+            val body = player?.text.orEmpty()
             Log.i(
                 tag,
-                "diag2 gold player=${player?.code} streams=${parsed?.streams?.size} first=${stream?.url?.take(70)} " +
-                    "http=${streamResp?.code} playlist=${streamResp?.text?.trimStart()?.startsWith("#EXTM3U")}",
+                "diag2 gold player=${player?.code} len=${body.length} packer=${body.contains("eval(function(p,a,c,k,e")} " +
+                    "sources=${body.contains("sources")} links=${body.contains("links")} m3u8=${body.contains(".m3u8")} " +
+                    "iframe=${body.contains("<iframe")} streams=${parsed?.streams?.size} http=${streamResp?.code}",
             )
         }
     }
