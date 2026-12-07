@@ -58,7 +58,10 @@ abstract class BaseCloudyHubProvider(
     override val searchTimeoutMs: Long? = 25_000L
     override val quickSearchTimeoutMs: Long? = 15_000L
     override val loadTimeoutMs: Long? = 30_000L
-    override val loadLinksTimeoutMs: Long? = 45_000L
+    // Presupuesto global del agregado: debe superar lo que declaran los complementos internos
+    // (PelisJuanita pide hasta 60 s para `loadLinks`) para que el watchdog de CloudStream no corte
+    // el agregado antes de que terminen sus proveedores.
+    override val loadLinksTimeoutMs: Long? = 180_000L
 
     protected fun encodeFeedSpec(spec: CloudyHubFeedSpec): MainPageData =
         mainPage(CloudyHubJson.mapper.writeValueAsString(spec), spec.title)
