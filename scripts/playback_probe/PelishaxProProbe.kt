@@ -60,6 +60,12 @@ object PlaybackProbe {
 
                     testPlayback(context, provider, "movie", movie)
                     testPlayback(context, provider, "episode", episode)
+                    testPlayback(context, provider, "movie Misión bolsa mágica", "https://pelishaxpro.com/movies/1137888")
+                    val vision = provider.load("https://pelishaxpro.com/series/213375") as? TvSeriesLoadResponse
+                    val firstVision = vision?.episodes?.firstOrNull()
+                    if (firstVision != null) {
+                        testPlayback(context, provider, "episode VisionQuest", firstVision.data)
+                    }
 
                     Log.i("CSPlaybackProbe", "PASS all")
                 }
