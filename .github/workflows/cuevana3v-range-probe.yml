@@ -57,8 +57,19 @@ jobs:
               return servers.get(token[0], "") + text
 
           _, page = get("https://cuevana3v.pro/pelicula/secretos", {**base, "Referer": "https://cuevana3v.pro/"})
-          token = re.search(r"\?token=(0[0-9A-Za-z_-]+)", page)
-          embed = token_decode(token.group(1)) if token else None
+          embed = None
+          for tab in re.finditer(r'<li class="tab-video-item".*?(?=<li class="tab-video-item"|</ul>)', page, re.S):
+              chunk = tab.group(0)
+              label = re.sub(r"<[^>]+>", " ", chunk[:400]).lower()
+              for m in re.finditer(r'data-server="([^"]+)"', chunk):
+                  tok = re.search(r"[?&]token=([^&]+)", m.group(1))
+                  if not tok:
+                      continue
+                  resolved = token_decode(tok.group(1))
+                  span = re.sub(r"<[^>]+>", " ", chunk[m.end():m.end() + 90]).strip().split("\n")[0].lower()
+                  if "matrix" in span or "lplaygo" in (resolved or ""):
+                      embed = resolved
+          print(f"::notice::page len={len(page)} embed={embed}")
           print(f"::notice::embed={embed}")
           _, html = get(embed, {**base, "Referer": "https://tungtungsahur.cuevana3v.pro/"})
           m = PACKER.search(html)
