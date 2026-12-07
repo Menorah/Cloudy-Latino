@@ -211,9 +211,23 @@ object PlaybackProbe {
                 "user $slug $expected url=${target.url.take(90)} http=${head?.code} " +
                     "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
             )
+            val javaStatus = runCatching {
+                val conn = java.net.URL(target.url).openConnection() as java.net.HttpURLConnection
+                conn.setRequestProperty("Referer", target.referer)
+                conn.setRequestProperty("Origin", "https://lplaygo.com")
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 15_000
+                val code = conn.responseCode
+                conn.disconnect()
+                code
+            }.getOrElse { -1 }
             val playResult = runCatching { play(context, target) }
-                .fold({ "ok" }, { "fail:" + it.message })
-            Log.i(tag, "user $slug $expected play=$playResult")
+                .fold({ "ok" }, { e ->
+                    "fail:" + generateSequence(e) { it.cause }.take(4)
+                        .joinToString(" -> ") { "${it.javaClass.simpleName}: ${it.message?.take(90)}" }
+                })
+            Log.i(tag, "user $slug $expected javaHttp=$javaStatus play=$playResult")
         }
     }
 
