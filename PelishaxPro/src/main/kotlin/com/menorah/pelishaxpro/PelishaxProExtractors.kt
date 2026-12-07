@@ -80,6 +80,33 @@ internal object PelishaxHlsParser {
             .maxOrNull()
 }
 
+/**
+ * Filtro de candidatos: las páginas de estos players meten scripts de analítica
+ * (`https://static.cloudflareinsights.com/beacon.min.js/...`) y el parser los tomaba por streams,
+ * lo que acababa en «ERROR_CODE_IO_NETWORK_CONNECTION_FAILED» al reproducir.
+ */
+internal object PelishaxMediaUrl {
+    private val JUNK_HOSTS = listOf(
+        "cloudflareinsights.com", "googletagmanager.com", "google-analytics.com", "gstatic.com",
+        "google.com", "hcaptcha.com", "yandex.ru", "mc.yandex", "doubleclick.net", "histats.com",
+        "facebook.net", "jquery.com",
+    )
+    private val JUNK_EXTENSIONS = listOf(
+        ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".woff",
+        ".woff2", ".ttf", ".json", ".html", ".htm", ".xml",
+    )
+
+    fun isJunk(url: String): Boolean {
+        val lower = url.lowercase(Locale.ROOT)
+        if (JUNK_HOSTS.any { it in lower }) return true
+        val path = lower.substringBefore('?')
+        return JUNK_EXTENSIONS.any { path.endsWith(it) || "$it/" in path }
+    }
+
+    fun looksLikeMedia(url: String): Boolean =
+        url.contains(".m3u8", ignoreCase = true) || url.contains(".mp4", ignoreCase = true)
+}
+
 internal object PelishaxHlsHelper {
     suspend fun emitHlsSafely(
         sourceName: String,
@@ -98,7 +125,13 @@ internal object PelishaxHlsHelper {
             }.getOrNull()
         }
 
-        if (!playlistText.isNullOrBlank() && playlistText.contains("#EXTM3U")) {
+        if (PelishaxMediaUrl.isJunk(masterUrl)) return false
+        val verified = !playlistText.isNullOrBlank() && playlistText.contains("#EXTM3U")
+        // Un candidato que no es playlist y ni siquiera parece vídeo (p. ej. un .js de analítica)
+        // se descarta aquí: antes se entregaba a ExoPlayer y fallaba con error de red.
+        if (!verified && !PelishaxMediaUrl.looksLikeMedia(masterUrl)) return false
+
+        if (verified) {
             val maxHeight = PelishaxHlsParser.parseMaxResolutionHeight(playlistText) ?: fallbackQuality
             if (PelishaxHlsParser.hasDemuxedAudio(playlistText)) {
                 callback(
@@ -315,7 +348,8 @@ internal object PelishaxPackedParser {
         val ordered = mutableListOf<PelishaxParsedStream>()
         val seenUrls = mutableSetOf<String>()
         fun addStream(key: String, u: String?) {
-            if (u != null && seenUrls.add(u)) ordered += PelishaxParsedStream(key, u)
+            if (u == null || PelishaxMediaUrl.isJunk(u)) return
+            if (seenUrls.add(u)) ordered += PelishaxParsedStream(key, u)
         }
         addStream("hls2", linksMap["hls2"])
         addStream("hls", linksMap["hls"])
@@ -429,13 +463,16 @@ open class PelishaxStreamWishExtractor : ExtractorApi() {
     }
 
     companion object {
+        // `streamwish.to` responde hoy un shell de 819 B («Loading…» + main.js). Estos espejos
+        // devuelven el player empaquetado real (comprobado con la sonda de extracción).
         private val REDIRECT_HOSTS = listOf(
+            "https://streamwish.fun",
             "https://medixiru.com",
-            "https://hglink.to",
-            "https://flaswish.com",
-            "https://hlswish.com",
-            "https://streamwish.site",
             "https://playerwish.com",
+            "https://hglink.to",
+            "https://hlswish.com",
+            "https://flaswish.com",
+            "https://streamwish.site",
         )
         private val JS_ASSET_REGEX = Regex("""src=["']((?:https?://[^"']+|/?assets/[^"']+)\.js)["']""")
 
@@ -501,8 +538,14 @@ open class PelishaxStreamWishExtractor : ExtractorApi() {
             var fallbackOk = false
             runCatching {
                 StreamWishExtractor().getUrl(url, effReferer, subtitleCallback) { link ->
-                    fallbackOk = true
-                    callback(link)
+                    // El extractor genérico de CloudStream también puede colar un script del player;
+                    // solo se aceptan URLs que parezcan vídeo.
+                    if (!PelishaxMediaUrl.isJunk(link.url) &&
+                        (PelishaxMediaUrl.looksLikeMedia(link.url) || link.type != ExtractorLinkType.M3U8)
+                    ) {
+                        fallbackOk = true
+                        callback(link)
+                    }
                 }
             }
             return fallbackOk
@@ -676,12 +719,12 @@ open class PelishaxVidHideExtractor : ExtractorApi() {
 
     companion object {
         private val MIRROR_ORIGINS = listOf(
+            "https://vidhidepre.com",
             "https://callistanise.com",
             "https://vidhidevip.com",
             "https://peytonepre.com",
             "https://smoothpre.com",
             "https://ryderjet.com",
-            "https://vidhidepre.com",
             "https://morencius.com",
             "https://minochinos.com",
         )
@@ -727,7 +770,8 @@ open class PelishaxVidHideExtractor : ExtractorApi() {
                 } catch (_: Exception) {
                     null
                 } ?: continue
-                if (res.code == 404 || res.code == 410) break
+                // 404/410 en un espejo solo descarta ese espejo: el host del sitio suele estar muerto
+                // (vidhidevip.com devuelve 404) y el player real vive en vidhidepre/callistanise.
                 if (!res.isSuccessful) continue
 
                 val parsed = PelishaxPackedParser.parse(res.text, res.url)

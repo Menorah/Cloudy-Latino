@@ -311,4 +311,31 @@ class PelishaxProMarkupTest {
         assertTrue(PelishaxHlsParser.hasDemuxedAudio("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a1\""))
         assertEquals(1080, PelishaxHlsParser.parseMaxResolutionHeight("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=1920x1080\nv.m3u8"))
     }
+
+    @Test
+    fun rejectsAnalyticsScriptsAndKeepsRealStreams() {
+        // El player de streamwish/vsembed incluye el beacon de Cloudflare; antes se entregaba a
+        // ExoPlayer como si fuera un stream y fallaba con ERROR_CODE_IO_NETWORK_CONNECTION_FAILED.
+        val beacon = "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+        assertTrue(PelishaxMediaUrl.isJunk(beacon))
+        assertFalse(PelishaxMediaUrl.looksLikeMedia(beacon))
+        assertTrue(PelishaxMediaUrl.isJunk("https://cdn.example.com/app.js"))
+        assertTrue(PelishaxMediaUrl.isJunk("https://www.hcaptcha.com/1/api.js"))
+        assertFalse(PelishaxMediaUrl.isJunk("https://hgplaycdn.com/hls/abc/master.m3u8"))
+        assertTrue(PelishaxMediaUrl.looksLikeMedia("https://hgplaycdn.com/hls/abc/master.m3u8"))
+        assertTrue(PelishaxMediaUrl.looksLikeMedia("https://cdn.example.com/video.mp4?token=1"))
+
+        val html = """
+            <html><body><script type="text/javascript">
+              var player = jwplayer("v").setup({
+                sources: [{"file": "$beacon"}, {"file": "https://hgplaycdn.com/hls/master.m3u8?token=1"}]
+              });
+            </script></body></html>
+        """.trimIndent()
+        val parsed = PelishaxPackedParser.parse(html, "https://vsembed.example/e/abc")
+        assertEquals(
+            listOf("https://hgplaycdn.com/hls/master.m3u8?token=1"),
+            parsed.streams.map { it.url },
+        )
+    }
 }

@@ -1,0 +1,101 @@
+##### espejos por servidor /movies/1255833
+  --- Español Latino: https://streamwish.to/e/n5zxu0pjg14o
+      directo http=200 bytes=819 final=https://streamwish.to/e/n5zxu0pjg14o markers=[main.js]
+      https://streamwish.fun -> http=200 bytes=15925 final=https://streamwish.fun/e/n5zxu0pjg14o markers=[jwplayer,eval(function,sources]
+      https://streamwish.bj -> http=0 bytes=62
+      https://streamwish.li -> http=0 bytes=62
+      https://strwish.com -> http=200 bytes=819
+      https://awish.pro -> http=401 bytes=9
+      https://vsembed.com -> http=200 bytes=3735
+      https://playerwish.com -> http=200 bytes=3735
+      https://hlswish.com -> http=200 bytes=27659 final=http://ww19.hlswish.com/ markers=[]
+      https://flaswish.com -> http=404 bytes=564
+      https://hglink.to -> http=200 bytes=819
+      https://streamwish.site -> http=0 bytes=62
+      https://medixiru.com -> http=200 bytes=3735
+      https://sfastwish.com -> http=0 bytes=138
+      https://wishfast.top -> http=403 bytes=5523
+      MEJOR https://streamwish.fun bytes=15925 media=[] file:=[]
+  --- Español Castellano: https://streamwish.to/e/z90uts2nj2r3
+      directo http=200 bytes=819 final=https://streamwish.to/e/z90uts2nj2r3 markers=[main.js]
+      https://streamwish.fun -> http=200 bytes=15945 final=https://streamwish.fun/e/z90uts2nj2r3 markers=[jwplayer,eval(function,sources]
+      https://streamwish.bj -> http=0 bytes=62
+      https://streamwish.li -> http=0 bytes=62
+      https://strwish.com -> http=200 bytes=819
+      https://awish.pro -> http=200 bytes=485
+      https://vsembed.com -> http=200 bytes=3735
+      https://playerwish.com -> http=200 bytes=3735
+      https://hlswish.com -> http=200 bytes=487
+      https://flaswish.com -> http=404 bytes=564
+      https://hglink.to -> http=200 bytes=819
+      https://streamwish.site -> http=0 bytes=62
+      https://medixiru.com -> http=200 bytes=3735
+      https://sfastwish.com -> http=0 bytes=138
+      https://wishfast.top -> http=403 bytes=5518
+      MEJOR https://streamwish.fun bytes=15945 media=[] file:=[]
+##### espejos por servidor /tv/213375/1/4
+  --- Español Latino: https://streamwish.to/e/t54nsexgaa39
+      directo http=200 bytes=819 final=https://streamwish.to/e/t54nsexgaa39 markers=[main.js]
+      https://streamwish.fun -> http=200 bytes=16089 final=https://streamwish.fun/e/t54nsexgaa39 markers=[jwplayer,eval(function,sources]
+      https://streamwish.bj -> http=0 bytes=62
+      https://streamwish.li -> http=0 bytes=62
+      https://strwish.com -> http=200 bytes=819
+      https://awish.pro -> http=200 bytes=485
+      https://vsembed.com -> http=200 bytes=3735
+      https://playerwish.com -> http=200 bytes=16099 final=https://playerwish.com/e/t54nsexgaa39 markers=[jwplayer,eval(function,sources]
+      https://hlswish.com -> http=200 bytes=487
+      https://flaswish.com -> http=404 bytes=564
+      https://hglink.to -> http=200 bytes=819
+      https://streamwish.site -> http=0 bytes=62
+      https://medixiru.com -> http=200 bytes=16086 final=https://medixiru.com/e/t54nsexgaa39 markers=[jwplayer,eval(function,sources]
+      https://sfastwish.com -> http=0 bytes=138
+      https://wishfast.top -> http=403 bytes=5517
+      MEJOR https://streamwish.fun bytes=16089 media=[] file:=[]
+  --- Español Latino: https://vidhidevip.com/v/2xfs2rs9yelp
+      directo http=404 bytes=555 final=https://vidhidevip.com/v/2xfs2rs9yelp markers=[]
+      https://vidhidepro.com -> http=404 bytes=564
+      https://vidhidepre.com -> http=200 bytes=16962 final=https://callistanise.com/v/2xfs2rs9yelp markers=[jwplayer,eval(function,sources]
+      https://vidhide.com -> http=522 bytes=7224
+      https://vidhide.to -> http=0 bytes=62
+      https://lulu.st -> http=200 bytes=28000 final=https://lulu.st/v/2xfs2rs9yelp markers=[]
+      https://callistanise.com -> http=200 bytes=16965 final=https://callistanise.com/v/2xfs2rs9yelp markers=[jwplayer,eval(function,sources]
+      https://peytonepre.com -> http=200 bytes=16960 final=https://peytonepre.com/v/2xfs2rs9yelp markers=[jwplayer,eval(function,sources]
+      https://smoothpre.com -> http=200 bytes=16964 final=https://smoothpre.com/v/2xfs2rs9yelp markers=[jwplayer,eval(function,sources]
+      https://ryderjet.com -> http=200 bytes=16961 final=https://ryderjet.com/v/2xfs2rs9yelp markers=[jwplayer,eval(function,sources]
+      https://dhtpre.com -> http=404 bytes=564
+      https://mdfury.com -> http=0 bytes=62
+      https://earnvids.com -> http=522 bytes=7230
+      https://vhide.pro -> http=0 bytes=62
+      https://vidhidevip.net -> http=0 bytes=62
+      MEJOR https://vidhidepre.com bytes=16962 media=[] file:=[]
+===== /movies/1255833 http=200 bytes=58723 final=https://pelishaxpro.com/movies/1255833
+  servidores: 2
+  --- Español Latino: https://streamwish.to/e/n5zxu0pjg14o
+      http=200 bytes=819 host=streamwish.to markers=['main.js']
+      links=[]
+      sources=[]
+      file:=[]
+      direct-media=[]
+      AVISO basura=['https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092']
+  --- Español Castellano: https://streamwish.to/e/z90uts2nj2r3
+      http=200 bytes=819 host=streamwish.to markers=['main.js']
+      links=[]
+      sources=[]
+      file:=[]
+      direct-media=[]
+      AVISO basura=['https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092']
+===== /tv/213375/1/4 http=200 bytes=55136 final=https://pelishaxpro.com/tv/213375/1/4
+  servidores: 2
+  --- Español Latino: https://streamwish.to/e/t54nsexgaa39
+      http=200 bytes=819 host=streamwish.to markers=['main.js']
+      links=[]
+      sources=[]
+      file:=[]
+      direct-media=[]
+      AVISO basura=['https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092']
+  --- Español Latino: https://vidhidevip.com/v/2xfs2rs9yelp
+      http=404 bytes=555 host=vidhidevip.com markers=[]
+      links=[]
+      sources=[]
+      file:=[]
+      direct-media=[]
