@@ -1,6 +1,12 @@
 name: Reproducción real PelishaxPro
 on:
   workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'scripts/playback_probe/PelishaxProProbe.kt'
+      - 'scripts/playback_probe/run_pelishaxpro_app.sh'
+      - '.github/workflows/pelishaxpro-playback.yml'
 permissions:
   contents: read
 jobs:
