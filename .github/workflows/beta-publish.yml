@@ -71,6 +71,10 @@ jobs:
                           error('Prueba unitaria fallida ' + text)
 
           log = pathlib.Path('build-log.txt').read_text(errors='replace')
+          failed_tasks = [s for s in log.splitlines() if s.startswith('> Task :') and s.endswith('FAILED')]
+          if failed_tasks:
+              fatal = 1
+              error('Tareas fallidas: ' + ' | '.join(failed_tasks[:6]))
           compile_errors = [s for s in log.splitlines() if s.startswith('e: ')]
           if compile_errors:
               fatal = 1
@@ -87,26 +91,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p output
-          cp AnimeOnlineNinja/build/AnimeOnlineNinja.cs3 output/
-          cp VerAni/build/VerAni.cs3 output/
-          cp Latanime/build/Latanime.cs3 output/
-          cp Repelis24CZ/build/Repelis24CZ.cs3 output/
-          cp CinecalidadAM/build/CinecalidadAM.cs3 output/
-          cp CinecalidadMY/build/CinecalidadMY.cs3 output/
-          cp RePelisHD/build/RePelisHD.cs3 output/
-          cp PoseidonHD2/build/PoseidonHD2.cs3 output/
-          cp RePelis24Shop/build/RePelis24Shop.cs3 output/
-          cp PeliCineHD/build/PeliCineHD.cs3 output/
-          cp CinecalidadOrg/build/CinecalidadOrg.cs3 output/
-          cp Cuevana3v/build/Cuevana3v.cs3 output/
-          cp PelisJuanita/build/PelisJuanita.cs3 output/
-          cp GnulaHD/build/GnulaHD.cs3 output/
-          cp Pelis182/build/Pelis182.cs3 output/
-          cp CineHDPlus/build/CineHDPlus.cs3 output/
-          cp HDFull/build/HDFull.cs3 output/
-          cp PelishaxPro/build/PelishaxPro.cs3 output/
-          cp CloudyHub/build/CloudyHub.cs3 output/
-          cp AllCalidad/build/AllCalidad.cs3 output/
+          missing=""
+          for m in AnimeOnlineNinja VerAni Latanime Repelis24CZ CinecalidadAM CinecalidadMY RePelisHD PoseidonHD2 RePelis24Shop PeliCineHD CinecalidadOrg Cuevana3v PelisJuanita GnulaHD Pelis182 CineHDPlus HDFull PelishaxPro CloudyHub AllCalidad; do
+            if [ -s "$m/build/$m.cs3" ]; then cp "$m/build/$m.cs3" output/; else missing="$missing $m"; fi
+          done
+          if [ -n "$missing" ]; then echo "::error::Sin .cs3:$missing"; ls -1 */build/*.cs3 2>/dev/null | head -20; exit 1; fi
           cp assets/repo-icon.png output/repo-icon.png
           python3 - <<'PY'
           import json, pathlib
