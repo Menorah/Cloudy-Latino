@@ -195,9 +195,14 @@ internal object CuevanaVidHideParser {
             }
         }
 
+        // Los masters `master.txt` (hls3) suelen responder 403 o traer prefijos binarios; si hay una
+        // variante `.m3u8` se prefiere esa y se descarta el texto plano.
+        val m3u8First = ordered.filter { it.url.contains(".m3u8", ignoreCase = true) } +
+            ordered.filter { !it.url.contains(".m3u8", ignoreCase = true) && !it.url.contains(".txt", ignoreCase = true) }
+
         return CuevanaVidHideParsed(
             finalOrigin = origin,
-            streams = ordered,
+            streams = if (m3u8First.isEmpty()) ordered else m3u8First,
             subtitles = subtitles.distinctBy { it.url },
         )
     }
