@@ -1,3 +1,41 @@
+===== shell https://streamwish.to/e/n5zxu0pjg14o
+  http=200 bytes=819
+  body: "<!DOCTYPE html>\n\n<head>\n    <title>Loading...</title>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <link href=\"/style.css\" rel=\"stylesheet\" type=\"text/css\" />\n</head>\n\n<body>\n    <div class=\"loading-container\">\n        <div class=\"spinner\"></div>\n        <div class=\"loading-text\">Page is loading, please wait...</div>\n    </div>\n    <script src=\"/main.js?v=1.1.9\"></script>\n<script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092\" integrity=\"sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==\" data-cf-beacon='{\"version\":\"2024.11.0\",\"token\":\"e265417d76f2475eb0557f852d3dc178\",\"r\":1,\"spa\":2}' crossorigin=\"anonymous\"></scrip"
+  --- espejos streamwish para /e/n5zxu0pjg14o
+    https://streamwish.to -> http=200 bytes=819 final=https://streamwish.to/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://streamwish.fun -> http=200 bytes=15920 final=https://streamwish.fun/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://streamwish.bj -> http=0 bytes=62 final=https://streamwish.bj/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://streamwish.li -> http=0 bytes=62 final=https://streamwish.li/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://strwish.com -> http=200 bytes=819 final=https://strwish.com/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://awish.pro -> http=401 bytes=9 final=https://awish.pro/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://vsembed.com -> http=200 bytes=3735 final=https://vsembed.com/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://playerwish.com -> http=200 bytes=1420 final=https://playerwish.com/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://hlswish.com -> http=200 bytes=27742 final=http://ww19.hlswish.com/ hcaptcha=False m3u8=False
+    https://flaswish.com -> http=404 bytes=564 final=https://flaswish.com/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://hglink.to -> http=200 bytes=819 final=https://hglink.to/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://streamwish.site -> http=0 bytes=62 final=https://streamwish.site/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://medixiru.com -> http=200 bytes=3735 final=https://vsembed.com/5ivxa hcaptcha=False m3u8=False
+    https://sfastwish.com -> http=0 bytes=138 final=https://sfastwish.com/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+    https://wishfast.top -> http=403 bytes=5525 final=https://wishfast.top/e/n5zxu0pjg14o hcaptcha=False m3u8=False
+===== shell https://streamwish.to/e/t54nsexgaa39
+  http=200 bytes=819
+  body: "<!DOCTYPE html>\n\n<head>\n    <title>Loading...</title>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <link href=\"/style.css\" rel=\"stylesheet\" type=\"text/css\" />\n</head>\n\n<body>\n    <div class=\"loading-container\">\n        <div class=\"spinner\"></div>\n        <div class=\"loading-text\">Page is loading, please wait...</div>\n    </div>\n    <script src=\"/main.js?v=1.1.9\"></script>\n<script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092\" integrity=\"sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==\" data-cf-beacon='{\"version\":\"2024.11.0\",\"token\":\"e265417d76f2475eb0557f852d3dc178\",\"r\":1,\"spa\":2}' crossorigin=\"anonymous\"></scrip"
+  --- espejos streamwish para /e/t54nsexgaa39
+    https://streamwish.to -> http=200 bytes=819 final=https://streamwish.to/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://streamwish.fun -> http=200 bytes=16098 final=https://streamwish.fun/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://streamwish.bj -> http=0 bytes=62 final=https://streamwish.bj/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://streamwish.li -> http=0 bytes=62 final=https://streamwish.li/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://strwish.com -> http=200 bytes=819 final=https://strwish.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://awish.pro -> http=200 bytes=485 final=https://awish.pro/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://vsembed.com -> http=200 bytes=3735 final=https://vsembed.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://playerwish.com -> http=200 bytes=1420 final=https://playerwish.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://hlswish.com -> http=200 bytes=487 final=https://hlswish.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://flaswish.com -> http=404 bytes=564 final=https://flaswish.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://hglink.to -> http=200 bytes=819 final=https://hglink.to/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://streamwish.site -> http=0 bytes=62 final=https://streamwish.site/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://medixiru.com -> http=200 bytes=16078 final=https://medixiru.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://sfastwish.com -> http=0 bytes=138 final=https://sfastwish.com/e/t54nsexgaa39 hcaptcha=False m3u8=False
+    https://wishfast.top -> http=403 bytes=5523 final=https://wishfast.top/e/t54nsexgaa39 hcaptcha=False m3u8=False
 ===== /movies/1255833 http=200 bytes=58723 final=https://pelishaxpro.com/movies/1255833
   servidores: 2
   --- Español Latino: https://streamwish.to/e/n5zxu0pjg14o
@@ -24,7 +62,7 @@
       direct-media=[]
       AVISO basura=['https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092']
   --- Español Latino: https://vidhidevip.com/v/2xfs2rs9yelp
-      http=404 bytes=564 host=vidhidevip.com markers=[]
+      http=404 bytes=555 host=vidhidevip.com markers=[]
       links=[]
       sources=[]
       file:=[]
