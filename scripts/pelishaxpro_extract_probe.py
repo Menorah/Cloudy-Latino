@@ -113,6 +113,40 @@ MIRRORS_VH = [
 ]
 
 
+def markers(body: str) -> str:
+    keys = ("hcaptcha", "jwplayer", "main.js", "eval(function", "#EXTM3U", "keyChars", "saltChars", "api/stream", "sources")
+    return ",".join(k for k in keys if k in body)
+
+
+def probe_server(server_url: str, lang: str, referer: str) -> None:
+    """Prueba el servidor y sus espejos, informando cuál devuelve un player real."""
+    code = server_url.rstrip("/").split("/")[-1]
+    host = urllib.parse.urlparse(server_url).hostname or ""
+    path = urllib.parse.urlparse(server_url).path or f"/e/{code}"
+    print(f"  --- {lang or '?'}: {server_url}")
+    status, final, body = request(server_url, referer=referer)
+    print(f"      directo http={status} bytes={len(body)} final={final[:70]} markers=[{markers(body)}]")
+    family = "vidhide" if "vidhide" in host or "/v/" in path else "streamwish"
+    mirrors = MIRRORS_VH if family == "vidhide" else MIRRORS_SW
+    prefix = "/v/" if family == "vidhide" else "/e/"
+    best = None
+    for mirror in mirrors:
+        if (urllib.parse.urlparse(mirror).hostname or "") == host:
+            continue
+        m_status, m_final, m_body = request(f"{mirror}{prefix}{code}", referer=referer)
+        if m_status == 200 and len(m_body) > 5_000:
+            print(f"      {mirror} -> http={m_status} bytes={len(m_body)} final={m_final[:60]} markers=[{markers(m_body)}]")
+            if best is None and ("eval(function" in m_body or "sources" in m_body or ".m3u8" in m_body):
+                best = (mirror, m_final, m_body)
+        else:
+            print(f"      {mirror} -> http={m_status} bytes={len(m_body)}")
+    if best is not None:
+        mirror, m_final, m_body = best
+        media = [m.group(1) for m in DIRECT_MEDIA.finditer(m_body) if ".m3u8" in m.group(1).lower()]
+        files = [m.group(1) for m in JS_FILE_STREAM.finditer(m_body)]
+        print(f"      MEJOR {mirror} bytes={len(m_body)} media={[x[:100] for x in media[:3]]} file:={[x[:100] for x in files[:3]]}")
+
+
 def dump_shell(path: str) -> None:
     status, final, html = request(BASE + path)
     server = re.search(r'data-link="([^"]+)"', html)
@@ -146,10 +180,16 @@ def dump_shell(path: str) -> None:
 
 def main() -> int:
     for path in PAGES:
+        print(f"##### espejos por servidor {path}")
         try:
-            dump_shell(path)
+            _, _, html = request(BASE + path)
+            servers = re.findall(r'class="server-item"[^>]*data-link="([^"]+)"[^>]*data-lang="([^"]*)"', html)
+            if not servers:
+                servers = [(u, "") for u in re.findall(r'data-link="([^"]+)"', html)]
+            for server_url, lang in servers:
+                probe_server(server_url, lang, BASE + path)
         except Exception as error:  # noqa: BLE001
-            print(f"  error shell {path}: {type(error).__name__}: {error}")
+            print(f"  error {path}: {type(error).__name__}: {error}")
     for path in PAGES:
         try:
             probe_page(path)
