@@ -25,7 +25,7 @@
  },
  "vidlink-page": {
   "http": 200,
-  "bytes": 16914,
+  "bytes": 16178,
   "m3u8": 0,
   "file:": 0,
   "packer": false,
@@ -50,7 +50,7 @@
  },
  "vidlink-api:movie/1578488": {
   "http": 403,
-  "bytes": 4546,
+  "bytes": 4548,
   "m3u8": 0,
   "file:": 0,
   "packer": false,
@@ -101,5 +101,21 @@
   "encryptBlock",
   "encryptBlockRaw",
   "encrypted"
- ]
+ ],
+ "vidapi-frame": {
+  "http": 404,
+  "bytes": 25,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi-swish-js": {
+  "http": 200,
+  "bytes": 357,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ }
 }
