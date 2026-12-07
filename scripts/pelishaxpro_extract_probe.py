@@ -97,7 +97,59 @@ def probe_page(path: str) -> None:
             )
 
 
+MIRRORS_SW = [
+    "https://streamwish.to", "https://streamwish.fun", "https://streamwish.bj",
+    "https://streamwish.li", "https://strwish.com", "https://awish.pro",
+    "https://vsembed.com", "https://playerwish.com", "https://hlswish.com",
+    "https://flaswish.com", "https://hglink.to", "https://streamwish.site",
+    "https://medixiru.com", "https://sfastwish.com", "https://wishfast.top",
+]
+MIRRORS_VH = [
+    "https://vidhidevip.com", "https://vidhidepro.com", "https://vidhidepre.com",
+    "https://vidhide.com", "https://vidhide.to", "https://lulu.st",
+    "https://callistanise.com", "https://peytonepre.com", "https://smoothpre.com",
+    "https://ryderjet.com", "https://dhtpre.com", "https://mdfury.com",
+    "https://earnvids.com", "https://vhide.pro", "https://vidhidevip.net",
+]
+
+
+def dump_shell(path: str) -> None:
+    status, final, html = request(BASE + path)
+    server = re.search(r'data-link="([^"]+)"', html)
+    if not server:
+        return
+    url = server.group(1)
+    code = url.rstrip("/").split("/")[-1]
+    print(f"===== shell {url}")
+    status, final, body = request(url, referer=BASE + path)
+    print(f"  http={status} bytes={len(body)}")
+    print("  body:", json.dumps(body[:800], ensure_ascii=False))
+    asset = JS_ASSET.search(body)
+    if asset:
+        asset_url = urllib.parse.urljoin(final, asset.group(1))
+        code_a, _, a_body = request(asset_url, referer=final)
+        print(f"  asset {asset_url} http={code_a} bytes={len(a_body)}")
+        print("  asset head:", json.dumps(a_body[:400], ensure_ascii=False))
+        for kw in ("vsembed", "location", "api/stream", "keyChars", "/e/"):
+            print(f"    asset contiene {kw}: {kw in a_body}")
+    print(f"  --- espejos streamwish para /e/{code}")
+    for mirror in MIRRORS_SW:
+        c, f, b = request(f"{mirror}/e/{code}", referer=BASE + path)
+        print(f"    {mirror} -> http={c} bytes={len(b)} final={f[:60]} hcaptcha={'hcaptcha' in b} m3u8={'.m3u8' in b}")
+    if "vidhide" in url:
+        vh_code = url.rstrip("/").split("/")[-1]
+        print(f"  --- espejos vidhide para /v/{vh_code}")
+        for mirror in MIRRORS_VH:
+            c, f, b = request(f"{mirror}/v/{vh_code}", referer=BASE + path)
+            print(f"    {mirror} -> http={c} bytes={len(b)} final={f[:60]}")
+
+
 def main() -> int:
+    for path in PAGES:
+        try:
+            dump_shell(path)
+        except Exception as error:  # noqa: BLE001
+            print(f"  error shell {path}: {type(error).__name__}: {error}")
     for path in PAGES:
         try:
             probe_page(path)
