@@ -148,6 +148,18 @@ jobs:
           print("::notice::vidlink chunk hits=" + json.dumps(sorted(hits)[:40]).replace("%", "%25"))
           out["vidlink-chunk-hits"] = sorted(hits)[:40]
 
+          # --- 6. Cadena de vidapi: iframe relativo + swish.js ---
+          for tag, url in (
+              ("vidapi-frame", "https://stream.vidapi.site/2td7ipsb0grs"),
+              ("vidapi-swish-js", "https://stream.vidapi.site/swish.js"),
+          ):
+              st7, body7 = fetch(url, referer="https://stream.vidapi.site/swish?id=2td7ipsb0grs",
+                                 origin="https://stream.vidapi.site")
+              report(tag, st7, body7, f"{tag}.txt")
+              if tag == "vidapi-swish-js" and st7 == 200:
+                  for hit in re.findall(r'["\']([^"\']{3,80}\.(?:php|json))["\']', body7)[:10]:
+                      print("::notice::swish.js endpoint=" + hit)
+
           pathlib.Path("Cuevana3v/probe/hosts-report.json").write_text(
               json.dumps(out, indent=1, ensure_ascii=False)
           )
