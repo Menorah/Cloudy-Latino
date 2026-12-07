@@ -136,7 +136,7 @@ class CloudyHubAggregator(
             index = index,
         )
 
-    private suspend fun searchBestCandidate(
+    internal suspend fun searchBestCandidate(
         api: MainAPI,
         payload: CloudyHubPlayPayload,
     ): SourceSearchCandidate? {
@@ -347,8 +347,14 @@ class CloudyHubAggregator(
                             }
                         } catch (ce: CancellationException) {
                             throw ce
-                        } catch (_: Throwable) {
+                        } catch (t: Throwable) {
                             // Isolate misbehaving external plugins so other providers still deliver links
+                            runCatching {
+                                android.util.Log.w(
+                                    "CloudyHub",
+                                    "loadLinks de ${info.name} falló: ${t.javaClass.simpleName}: ${t.message}",
+                                )
+                            }
                         }
                     }
                 }
@@ -391,7 +397,7 @@ class CloudyHubAggregator(
          * PelisJuanita necesita hasta 60 s para resolver sus fuentes y con el ajuste por defecto
          * (10 s) se quedaba sin enlaces.
          */
-        private fun stageTimeoutMs(defaultMs: Long, vararg declaredMs: Long?): Long {
+        internal fun stageTimeoutMs(defaultMs: Long, vararg declaredMs: Long?): Long {
             val declared = declaredMs.filterNotNull().maxOrNull() ?: 0L
             return maxOf(defaultMs, declared).coerceIn(4_000L, MAX_STAGE_TIMEOUT_MS)
         }
