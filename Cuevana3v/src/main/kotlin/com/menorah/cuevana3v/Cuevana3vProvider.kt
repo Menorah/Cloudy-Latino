@@ -478,24 +478,29 @@ class Cuevana3vProvider : MainAPI() {
 
     private suspend fun isReachable(link: ExtractorLink): Boolean {
         if (!link.url.startsWith("http", ignoreCase = true)) return true
-        val headers = link.headers.toMutableMap()
-        if (link.referer.isNotBlank() && headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
-            headers["Referer"] = link.referer
+        val baseHeaders = link.headers.toMutableMap()
+        if (link.referer.isNotBlank() && baseHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            baseHeaders["Referer"] = link.referer
         }
-        if (headers.keys.none { it.equals("Range", ignoreCase = true) }) {
-            headers["Range"] = "bytes=0-2048"
-        }
+        val isManifest = link.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8
+        // Un manifiesto se pide entero (son unos pocos KB) y se exige #EXTM3U: así no llegan al
+        // reproductor URLs que solo devuelven HTML y provocan ERROR_CODE_PARSING_MANIFEST_MALFORMED.
+        val headers = if (isManifest) baseHeaders else baseHeaders + ("Range" to "bytes=0-1")
         return try {
             val response = app.get(link.url, headers = headers, timeout = 10)
-            if (response.code !in 200..399 && response.code != 416) {
-                false
-            } else if (link.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8) {
-                // Un manifiesto tiene que empezar por #EXTM3U; si no, el reproductor fallaría con
-                // ERROR_CODE_PARSING_MANIFEST_MALFORMED (3002).
-                val head = response.text.trimStart()
-                head.isEmpty() || head.startsWith("#EXTM3U")
-            } else {
-                true
+            when {
+                response.code in 200..399 || response.code == 416 -> {
+                    if (!isManifest) {
+                        true
+                    } else {
+                        val head = response.text.trimStart()
+                        head.isEmpty() || head.startsWith("#EXTM3U")
+                    }
+                }
+                // 404/410 ⇒ muerto. Un 403 en un vídeo suele depender de cabeceras que el
+                // reproductor añade por su cuenta, así que se conserva.
+                response.code == 403 && !isManifest -> true
+                else -> false
             }
         } catch (e: CancellationException) {
             throw e

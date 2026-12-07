@@ -258,19 +258,50 @@ object PlaybackProbe {
             "diag2 matrix resolved=${resolved?.take(70)} ok=$extracted links=${direct.size} " +
                 direct.joinToString(", ") { "${it.name}[q=${it.quality}]" },
         )
-        for (link in direct.take(1)) {
-            val head = runCatching {
+        val first = direct.firstOrNull()
+        if (first != null) {
+            val plain = runCatching {
+                com.lagradost.cloudstream3.app.get(first.url, referer = first.referer, headers = first.headers, timeout = 20)
+            }.getOrNull()
+            val ranged = runCatching {
                 com.lagradost.cloudstream3.app.get(
-                    link.url,
-                    referer = link.referer,
-                    headers = link.headers + mapOf("Range" to "bytes=0-2048"),
+                    first.url,
+                    referer = first.referer,
+                    headers = first.headers + mapOf("Range" to "bytes=0-2048"),
                     timeout = 20,
                 )
             }.getOrNull()
             Log.i(
                 tag,
-                "diag2 matrix url=${link.url.take(80)} http=${head?.code} " +
-                    "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
+                "diag2 matrix plain=${plain?.code}/${plain?.text?.trimStart()?.startsWith("#EXTM3U")} " +
+                    "ranged=${ranged?.code}/${ranged?.text?.trimStart()?.startsWith("#EXTM3U")}",
+            )
+        }
+
+        // Cadena de Goldmember: qué devuelve cada salto y si el stream es un manifiesto.
+        val goldTab = tabs.firstOrNull { it.serverName.contains("Goldmember", ignoreCase = true) }
+        val goldUrl = goldTab?.let { Cuevana3vMarkup.decodeTungUrl(it.rawServerUrl, cfg) }
+        if (goldUrl != null) {
+            val vsPage = com.lagradost.cloudstream3.app.get(goldUrl, referer = "https://tungtungsahur.cuevana3v.pro/", headers = headers, timeout = 20)
+            val apiPath = org.jsoup.Jsoup.parse(vsPage.text, vsPage.url).selectFirst("iframe[data-api]")?.attr("data-api")
+            val json = apiPath?.let {
+                com.lagradost.cloudstream3.app.get("https://vsembed.ru$it", referer = vsPage.url, headers = headers, timeout = 20).text
+            }
+            val src = json?.let { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }
+            val player = src?.let {
+                com.lagradost.cloudstream3.app.get(it, referer = vsPage.url, headers = headers, timeout = 20)
+            }
+            val parsed = player?.let { CuevanaVidHideParser.parse(it.text, it.url) }
+            val stream = parsed?.streams?.firstOrNull()
+            val streamResp = stream?.let {
+                runCatching {
+                    com.lagradost.cloudstream3.app.get(it.url, referer = "${parsed.finalOrigin}/", headers = headers, timeout = 20)
+                }.getOrNull()
+            }
+            Log.i(
+                tag,
+                "diag2 gold player=${player?.code} streams=${parsed?.streams?.size} first=${stream?.url?.take(70)} " +
+                    "http=${streamResp?.code} playlist=${streamResp?.text?.trimStart()?.startsWith("#EXTM3U")}",
             )
         }
     }
