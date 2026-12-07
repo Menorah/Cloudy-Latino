@@ -1,0 +1,146 @@
+name: Sondeo servidores Cuevana3v
+# Recorre las pestañas del reproductor (#player) de una película y un episodio, resuelve cada
+# `data-server` (token del router o embed base64) y describe qué devuelve cada host: estado HTTP,
+# tamaño y pistas de extracción (m3u8, sources, iframes, packer).
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/cuevana3v-servers-probe.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolver pestañas y hosts
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYPROBE'
+          import base64, json, pathlib, re, urllib.error, urllib.request
+
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          MAIN = "https://cuevana3v.pro"
+          TUNG = "https://tungtungsahur.cuevana3v.pro/"
+
+          def fetch(url, referer=MAIN + "/", timeout=25):
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": UA,
+                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                  "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+                  "Referer": referer,
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      return r.status, r.read().decode("utf-8", "replace"), r.geturl()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")[:4000], url
+              except Exception as e:  # noqa: BLE001
+                  return 0, f"EXC {e}", url
+
+          status, tung_html, _ = fetch(TUNG)
+          print(f"::notice::router tung http={status} len={len(tung_html)}")
+          servers = {}
+          block = re.search(r"const\s+servers\s*=\s*\{([^}]+)\}", tung_html)
+          if block:
+              for key, prefix in re.findall(r"['\"]?([0-9A-Za-z])['\"]?\s*:\s*['\"]([^'\"]+)['\"]", block.group(1)):
+                  servers[key] = prefix.replace("\\/", "/")
+          key_expr = re.search(r"const\s+key\s*=\s*([^;\n]+)", tung_html)
+          xor_key = "".join(re.findall(r"['\"]([^'\"]*)['\"]", key_expr.group(1))) if key_expr else ""
+          print(f"::notice::servers={servers} key={xor_key[:8]}… len={len(xor_key)}")
+
+          def token_decode(token):
+              raw = token[1:]
+              padded = raw + "=" * ((4 - len(raw) % 4) % 4)
+              try:
+                  data = base64.b64decode(padded.replace("-", "+").replace("_", "/"))
+              except Exception:
+                  return None
+              out = "".join(chr(b ^ ord(xor_key[i % len(xor_key)])) for i, b in enumerate(data)) if xor_key else ""
+              prefix = servers.get(token[0])
+              return (prefix + out) if prefix and out else None
+
+          def v_decode(param):
+              padded = param + "=" * ((4 - len(param) % 4) % 4)
+              try:
+                  return base64.b64decode(padded.replace("-", "+").replace("_", "/")).decode("utf-8", "replace")
+              except Exception:
+                  return None
+
+          pages = {
+              "episodio": "https://cuevana3v.pro/serie/los-altruistas/temporada-1/episodio-1x4",
+              "pelicula": "https://cuevana3v.pro/pelicula/encontrando-la-navidad",
+              "serie": "https://cuevana3v.pro/serie/euphoria",
+          }
+
+          def tabs(html):
+              from html.parser import HTMLParser
+              out = []
+              for tab in re.finditer(r'<li class="tab-video-item".*?(?=<li class="tab-video-item"|</ul>)', html, re.S):
+                  chunk = tab.group(0)
+                  name = re.search(r'class="tab-item-name">(.*?)</div>', chunk, re.S)
+                  label = re.sub(r"<[^>]+>", " ", name.group(1)).strip() if name else ""
+                  for m in re.finditer(r'data-server="([^"]+)"', chunk):
+                      span = chunk[m.end():m.end() + 160]
+                      srv = re.sub(r"<[^>]+>", " ", span).strip().split("\n")[0][:40]
+                      out.append((re.sub(r"\s+", " ", label), re.sub(r"\s+", " ", srv), m.group(1)))
+              return out
+
+          report = {}
+          for label, url in pages.items():
+              status, html, final = fetch(url)
+              entries = tabs(html)
+              print(f"::notice::{label} http={status} final={final} tabs={len(entries)}")
+              rows = []
+              for lang, srv, raw in entries:
+                  token = re.search(r"[?&]token=([^&]+)", raw)
+                  vparam = re.search(r"[?&]v=([^&]+)", raw)
+                  if token:
+                      resolved = token_decode(token.group(1))
+                      kind = "token"
+                  elif vparam:
+                      resolved = v_decode(vparam.group(1))
+                      kind = "v"
+                  else:
+                      resolved = raw
+                      kind = "raw"
+                  row = {"lang": lang, "server": srv, "kind": kind, "raw": raw[:120], "resolved": resolved}
+                  if resolved:
+                      st, body, got = fetch(resolved, referer=TUNG)
+                      hints = {
+                          "http": st,
+                          "final": got,
+                          "bytes": len(body),
+                          "m3u8": body.count(".m3u8"),
+                          "sources": "sources" in body,
+                          "packer": "eval(function(p,a,c,k,e" in body,
+                          "iframe": len(re.findall(r"<iframe", body)),
+                          "file:": len(re.findall(r"file\s*:", body)),
+                      }
+                      m = re.search(r'["\'](https?://[^"\'\s]+\.m3u8[^"\'\s]*)', body)
+                      if m:
+                          hints["first_m3u8"] = m.group(1)[:160]
+                      row["probe"] = hints
+                  rows.append(row)
+                  print("::notice::" + json.dumps(row, ensure_ascii=False)[:900].replace("%", "%25"))
+              report[label] = {"url": url, "http": status, "rows": rows}
+
+          pathlib.Path("Cuevana3v/probe").mkdir(parents=True, exist_ok=True)
+          pathlib.Path("Cuevana3v/probe/servers-report.json").write_text(
+              json.dumps(report, indent=1, ensure_ascii=False)
+          )
+          PYPROBE
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add Cuevana3v/probe/servers-report.json
+          git commit -m "Add Cuevana3v servers report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"
