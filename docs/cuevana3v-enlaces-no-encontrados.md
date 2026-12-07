@@ -104,3 +104,56 @@ scrapear los enlaces de vídeo primero; los enlaces suelen ser la parte más pro
 la API siguen el orden `search` → `load` → `loadLinks`, y un `loadLinks` que devuelve `false` o no
 emite nada se traduce en el mensaje «Enlaces no encontrados» del reproductor, sin más detalle. Por
 eso la comprobación útil es la emisión real de `ExtractorLink` y su reproducción, no el parseo.
+
+## Segunda iteración (v5–v7): fuentes faltantes, enlaces muertos y filas repetidas
+
+Tras la primera beta el usuario reportó tres cosas: faltaban las fuentes de la pestaña
+**«Multilenguaje [CC]»**, aparecían enlaces que al abrirlos fallaban con
+`ERROR_CODE_IO_BAD_HTTP_STATUS (2004)`, y los servidores **Hyper/Nebula** se repetían varias veces
+(«hyper 720p», «hyper 480p», «hyper»).
+
+### Qué era cada cosa
+
+1. **Las filas repetidas no eran servidores duplicados**: cada servidor sirve un master HLS con
+   varias resoluciones y `M3u8Helper.generateM3u8` lo partía en un enlace por variante (480p, 720p…).
+   Ahora se emite **el master completo** (`ExtractorLinkType.M3U8`) y ExoPlayer elige la variante:
+   una sola fila por servidor e idioma, con calidad adaptativa.
+2. **Enlaces que aparecían y fallaban**: los embeds devuelven URLs caducadas o con token de un solo
+   uso. Antes se emitían sin comprobarlas. Ahora, antes de entregarlas, se hace una petición
+   `Range: bytes=0-2048` con su `Referer`/cabeceras y se descartan las que responden 403/404/410
+   (`keepReachableLinks`). Si no se puede comprobar (timeout, red), el enlace **se conserva**.
+3. **«Multilenguaje [CC]»**: sus hosts son envoltorios, no reproductores. Se añadió
+   `extractFromEmbedChain`, que sigue la cadena con el `Referer` correcto:
+   `vsembed.ru` → `data-api="/vs_src.php…"` (JSON con `src`) → reproductor VidHide →
+   `CuevanaVidHideExtractor`. Con eso **Goldmember** ya aparece y reproduce.
+
+### Estado real de cada host (sondeo `cuevana3v-hosts-probe.yml` + sonda de emulador)
+
+| Pestaña | Servidor | Host | Estado |
+| --- | --- | --- | --- |
+| Multilenguaje [CC] | Goldmember | `vsembed.ru` → `stellarconductornexus.com` | ✅ recuperado por la cadena de embeds (necesita el `Referer` de vsembed; sin él responde 403) |
+| Multilenguaje [CC] | Vimes | `vimeus.net` | ❌ el propio sitio publica un embed que responde **404** |
+| Multilenguaje [CC] | Death Star | `vidlink.pro` | ❌ app Next.js con API cifrada (`/api/b/…` devuelve `null`, usa `encryptBlock`) |
+| Multilenguaje [CC] | Trinity | `player.videasy.net` | ⚠️ no conecta desde el runner; se intenta por la cadena genérica |
+| Multilenguaje [CC] | Mahoutokoro | `vidapi.xyz` → `stream.vidapi.site` | ⚠️ su iframe responde 404 desde el runner; queda la cadena genérica |
+
+### Verificación real
+
+Run `47897947675` de `cuevana3v-playback.yml` → **`PASS all`**, con una sola fila por servidor y el
+nuevo servidor Multilenguaje:
+
+```
+home sections=15 empty=[] elapsedMs=1097
+PASS coil posters=14
+multilenguaje links=3 [Latino] Hyper, [Latino] Nebula, [Multilenguaje] Goldmember
+latest ep extracted=3 [Latino] Hyper, [Latino] Nebula, [Multilenguaje] Goldmember
+PASS latest ep ([Latino] Hyper) frame and playback
+dexter s2e4 extracted=3 … PASS frame and playback
+movie hunger (Hyper) extracted=5 Hyper, Nebula, Subtitulado×2, Multilenguaje Goldmember … PASS
+movie hunger (Nebula) extracted=5 … PASS
+movie matrix extracted=3 … PASS
+PASS all
+```
+
+Antes de esta iteración el mismo objetivo devolvía 7 filas con `Hyper 720p / Hyper 400p / …` y ningún
+enlace de Multilenguaje.
