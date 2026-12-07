@@ -355,6 +355,10 @@ class Cuevana3vProvider : MainAPI() {
         referer: String = "${Cuevana3vMarkup.TUNG_URL}/",
     ): Boolean {
         if (depth > 2) return false
+        // Primero se lo damos a los extractores de la app (los mantiene CloudStream, no nosotros).
+        if (Cuevana3vMarkup.APP_EXTRACTOR_HOSTS.any { url.contains(it, ignoreCase = true) }) {
+            if (tryAppExtractors(url, referer, subtitleCallback, sink)) return true
+        }
         val response = try {
             app.get(
                 url,
@@ -424,6 +428,31 @@ class Cuevana3vProvider : MainAPI() {
             referer = response.url,
         ) ||
             CuevanaVidHideExtractor.extract(next, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
+    }
+
+    /**
+     * Delegación en el registro de extractores de CloudStream (`loadExtractor`). Si la app reconoce
+     * el embed devuelve los enlaces ya normalizados; si no, devuelve `false` y seguimos con la cadena
+     * propia. Se ejecuta con `runCatching` porque la firma cambia entre versiones de la API.
+     */
+    private suspend fun tryAppExtractors(
+        url: String,
+        referer: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        sink: (ExtractorLink) -> Unit,
+    ): Boolean {
+        var found = 0
+        val ok = runCatching {
+            com.lagradost.cloudstream3.utils.loadExtractor(
+                url,
+                referer,
+                subtitleCallback,
+            ) { link ->
+                found++
+                sink(link)
+            }
+        }.getOrDefault(false)
+        return ok && found > 0
     }
 
     private suspend fun resolveSingleSource(

@@ -103,6 +103,21 @@ internal object Cuevana3vMarkup {
         xorKey = "a45f04ce-2394-47c3-b718-0ecd97ce51d6",
     )
 
+    /**
+     * Embeds que conviene dejar a los extractores que trae la propia app: CloudStream los actualiza
+     * con cada versión y sabe resolver hosts como VidLink o Videasy mejor que nosotros.
+     */
+    val APP_EXTRACTOR_HOSTS = setOf(
+        "vidlink.pro",
+        "player.videasy.net",
+        "vidapi.xyz",
+        "vimeus.net",
+        "vsembed.ru",
+        "stellarconductornexus.com",
+        "embed.su",
+        "vidsrc",
+    )
+
     /** Nombres de servidor de los reproductores por token (no requieren validación previa). */
     val TOKEN_PLAYER_SOURCE_NAMES = setOf("Matrix", "Hyper", "Nebula", "FileMoon")
 
