@@ -149,6 +149,8 @@ object PlaybackProbe {
                     // devuelve cada envoltorio y si el stream final es un manifiesto válido.
                     runCatching { probeUserMovies(context, provider) }
                         .onFailure { Log.i("CSPlaybackProbe", "user probe error: ${it.message}") }
+                    runCatching { diagnoseExtraction(provider) }
+                        .onFailure { Log.i("CSPlaybackProbe", "diag2 error: ${it.message}") }
 
                     val errors = mutableListOf<String>()
                     for ((label, data, requiredServer) in targets) {
@@ -212,6 +214,64 @@ object PlaybackProbe {
             val playResult = runCatching { play(context, target) }
                 .fold({ "ok" }, { "fail:" + it.message })
             Log.i(tag, "user $slug $expected play=$playResult")
+        }
+    }
+
+    /** Separa si el fallo de Matrix está al descifrar el token o al extraer el reproductor. */
+    private suspend fun diagnoseExtraction(provider: Cuevana3vProvider) = withContext(Dispatchers.IO) {
+        val tag = "CSPlaybackProbe"
+        val headers = mapOf("User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT)
+        val page = com.lagradost.cloudstream3.app.get(
+            "https://cuevana3v.pro/pelicula/secretos",
+            referer = "https://cuevana3v.pro/",
+            headers = headers,
+            timeout = 20,
+        ).text
+        val tabs = Cuevana3vMarkup.parsePlayerTabs(page)
+        val matrix = tabs.firstOrNull { it.serverName.contains("Matrix", ignoreCase = true) }
+        if (matrix == null) {
+            Log.i(tag, "diag2 matrix tab ausente")
+            return@withContext
+        }
+        val cfgHtml = com.lagradost.cloudstream3.app.get(
+            "${Cuevana3vMarkup.TUNG_URL}/",
+            referer = "https://cuevana3v.pro/",
+            headers = headers,
+            timeout = 20,
+        ).text
+        val cfg = Cuevana3vMarkup.parseTungConfig(cfgHtml) ?: Cuevana3vMarkup.defaultTungConfig
+        val resolved = Cuevana3vMarkup.decodeTungUrl(matrix.rawServerUrl, cfg)
+        val direct = mutableListOf<ExtractorLink>()
+        val extracted = resolved?.let { url ->
+            runCatching {
+                CuevanaVidHideExtractor.extract(
+                    url,
+                    "${Cuevana3vMarkup.TUNG_URL}/",
+                    "Matrix",
+                    {},
+                    { direct.add(it) },
+                )
+            }.getOrElse { e -> Log.i(tag, "diag2 extract throw ${e.javaClass.simpleName}: ${e.message}"); false }
+        }
+        Log.i(
+            tag,
+            "diag2 matrix resolved=${resolved?.take(70)} ok=$extracted links=${direct.size} " +
+                direct.joinToString(", ") { "${it.name}[q=${it.quality}]" },
+        )
+        for (link in direct.take(1)) {
+            val head = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    link.url,
+                    referer = link.referer,
+                    headers = link.headers + mapOf("Range" to "bytes=0-2048"),
+                    timeout = 20,
+                )
+            }.getOrNull()
+            Log.i(
+                tag,
+                "diag2 matrix url=${link.url.take(80)} http=${head?.code} " +
+                    "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
+            )
         }
     }
 
