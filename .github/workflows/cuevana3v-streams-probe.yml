@@ -43,11 +43,12 @@ jobs:
               try:
                   with urllib.request.urlopen(req, timeout=timeout) as r:
                       body = r.read()
-                      return r.status, (body if want_bytes else body.decode("utf-8", "replace"))
+                      payload = body if want_bytes else body.decode("utf-8", "replace")
+                      return r.status, payload, r.geturl()
               except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode("utf-8", "replace")[:2000]
+                  return e.code, e.read().decode("utf-8", "replace")[:2000], url
               except Exception as e:  # noqa: BLE001
-                  return 0, f"EXC {e}"
+                  return 0, f"EXC {e}", url
 
           def unpack(text):
               outs = []
@@ -133,7 +134,7 @@ jobs:
                           cands = streams_of(body)
                           row["streams"] = []
                           for kind, url in cands[:4]:
-                              st3, head = fetch(
+                              st3, head, _ = fetch(
                                   url,
                                   referer=resolved,
                                   extra={"Range": "bytes=0-512", "Origin": re.match(r"https?://[^/]+", resolved).group(0)},
