@@ -279,6 +279,8 @@ open class CuevanaVidHideExtractor : ExtractorApi() {
                 "Referer" to ref,
                 "User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT,
                 "Accept" to "*/*",
+                "Accept-Encoding" to "identity",
+                "Connection" to "keep-alive",
             )
 
             for (stream in parsed.streams) {
