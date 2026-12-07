@@ -136,19 +136,19 @@ class CloudyHubAggregator(
             index = index,
         )
 
-    private suspend fun searchBestCandidate(
+    internal suspend fun searchBestCandidate(
         api: MainAPI,
         payload: CloudyHubPlayPayload,
     ): SourceSearchCandidate? {
         val queries = payload.candidateTitles().distinct().take(3)
         for (q in queries) {
-            val results = try {
-                api.search(q) ?: emptyList()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            // `MainAPI.search(String)` está obsoleto y lanza NotImplementedError en los plugins que
+            // solo implementan `search(String, Int)` (PelisJuanita): se usa la versión paginada y,
+            // si no devuelve nada, se reintenta con la antigua por compatibilidad.
+            val results = CloudyHubSearch.results(
+                paged = { api.search(q, 1)?.items },
+                legacy = { api.search(q) },
+            )
             if (results.isEmpty()) continue
             val best = CloudyHubMatcher.pickBestCandidate(
                 payload = payload,
@@ -297,7 +297,7 @@ class CloudyHubAggregator(
         val (providers, orderedNames) = selectedOrderedProviders(payload, settings)
         if (providers.isEmpty()) return false
 
-        val timeoutMs = settings.normalizedTimeoutSec() * 1000L
+        val baseTimeoutMs = settings.normalizedTimeoutSec() * 1000L
         val capturedLinks = Collections.synchronizedList(mutableListOf<CapturedLink>())
         val seenSubUrls = Collections.synchronizedSet(HashSet<String>())
 
@@ -310,15 +310,23 @@ class CloudyHubAggregator(
         coroutineScope {
             providers.map { info ->
                 async {
-                    withTimeoutOrNull(timeoutMs) {
-                        val loaded = loadMatchedProviderResponse(info, payload) ?: return@withTimeoutOrNull
-                        val targetDatas = resolveTargetDataUrls(
-                            loaded = loaded,
-                            payload = payload,
-                            preferredAudio = settings.preferredAudioEnum(),
-                        )
-                        for (epData in targetDatas) {
-                            try {
+                    val discoveryTimeout = CloudyHubBudget.stageTimeoutMs(
+                        baseTimeoutMs,
+                        info.api.searchTimeoutMs,
+                        info.api.loadTimeoutMs,
+                    )
+                    val loaded = withTimeoutOrNull(discoveryTimeout) {
+                        loadMatchedProviderResponse(info, payload)
+                    } ?: return@async
+                    val targetDatas = resolveTargetDataUrls(
+                        loaded = loaded,
+                        payload = payload,
+                        preferredAudio = settings.preferredAudioEnum(),
+                    )
+                    val linksTimeout = CloudyHubBudget.stageTimeoutMs(baseTimeoutMs, info.api.loadLinksTimeoutMs)
+                    for (epData in targetDatas) {
+                        try {
+                            withTimeoutOrNull(linksTimeout) {
                                 info.api.loadLinks(
                                     data = epData,
                                     isCasting = isCasting,
@@ -336,10 +344,16 @@ class CloudyHubAggregator(
                                         }
                                     },
                                 )
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Throwable) {
-                                // Isolate misbehaving external plugins so other providers still deliver links
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            // Isolate misbehaving external plugins so other providers still deliver links
+                            runCatching {
+                                android.util.Log.w(
+                                    "CloudyHub",
+                                    "loadLinks de ${info.name} falló: ${t.javaClass.simpleName}: ${t.message}",
+                                )
                             }
                         }
                     }

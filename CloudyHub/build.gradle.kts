@@ -1,4 +1,4 @@
-version = 5
+version = 7
 
 android {
     namespace = "com.menorah.cloudyhub"

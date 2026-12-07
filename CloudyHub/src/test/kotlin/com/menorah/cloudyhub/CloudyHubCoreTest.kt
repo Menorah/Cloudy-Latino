@@ -1,5 +1,6 @@
 package com.menorah.cloudyhub
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -561,5 +562,62 @@ class CloudyHubCoreTest {
             assertEquals(0x47.toByte(), header[3])
             assertTrue("${pngFile.name} unexpectedly small", pngFile.length() > 1_000L)
         }
+    }
+
+    /**
+     * Regresión: CloudyHub llamaba a `MainAPI.search(String)`, obsoleto y con `NotImplementedError`
+     * en los complementos que solo implementan `search(String, Int)` (PelisJuanita). Como el
+     * agregador capturaba la excepción, el proveedor se quedaba sin candidato y por eso no aparecía
+     * ninguna de sus fuentes al reproducir desde CloudyHub.
+     */
+    @Test
+    fun `search prefers the paged api and falls back to the legacy one`() = runBlocking {
+        var pagedCalls = 0
+        var legacyCalls = 0
+
+        val paged = CloudyHubSearch.results<String>(
+            paged = {
+                pagedCalls++
+                listOf("Intensamente 2")
+            },
+            legacy = {
+                legacyCalls++
+                error("no debe llamarse")
+            },
+        )
+        assertEquals(listOf("Intensamente 2"), paged)
+        assertEquals(1, pagedCalls)
+        assertEquals(0, legacyCalls)
+
+        val legacy = CloudyHubSearch.results<String>(
+            paged = {
+                pagedCalls++
+                throw NotImplementedError("An operation is not implemented.")
+            },
+            legacy = {
+                legacyCalls++
+                listOf("Intensamente 2")
+            },
+        )
+        assertEquals(listOf("Intensamente 2"), legacy)
+
+        val empty = CloudyHubSearch.results<String>(
+            paged = { emptyList() },
+            legacy = { null },
+        )
+        assertTrue(empty.isEmpty())
+    }
+
+    /**
+     * Regresión: el presupuesto por proveedor (10 s por defecto) cortaba a PelisJuanita, que declara
+     * 60 s para `loadLinks`. Ahora se respeta lo declarado por el complemento, con tope de 180 s.
+     */
+    @Test
+    fun `stage timeout honours provider budgets and keeps a hard cap`() {
+        assertEquals(60_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, null, 60_000L))
+        assertEquals(45_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, 45_000L, null))
+        assertEquals(30_000L, CloudyHubBudget.stageTimeoutMs(30_000L, null, null, null))
+        assertEquals(4_000L, CloudyHubBudget.stageTimeoutMs(1_000L, null, null, null))
+        assertEquals(180_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, null, 600_000L))
     }
 }
