@@ -396,9 +396,9 @@ class Cuevana3vProvider : MainAPI() {
             }
         }
 
-        val iframeUrl = doc.selectFirst("iframe")
-            ?.let { frame -> frame.attr("data-src").ifBlank { frame.attr("src") } }
-            ?.takeIf { it.isNotBlank() && !it.startsWith("about:", ignoreCase = true) }
+        val frame: org.jsoup.nodes.Element? = doc.selectFirst("iframe")
+        val frameAttr: String = frame?.attr("data-src").orEmpty().ifBlank { frame?.attr("src").orEmpty() }
+        val iframeUrl = frameAttr.takeIf { it.isNotBlank() && !it.startsWith("about:", ignoreCase = true) }
             ?: return false
         val next = Cuevana3vMarkup.resolveSiteUrl(iframeUrl, response.url) ?: return false
         if (next == url) return false
