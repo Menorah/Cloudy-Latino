@@ -145,10 +145,10 @@ class CloudyHubAggregator(
             // `MainAPI.search(String)` está obsoleto y lanza NotImplementedError en los plugins que
             // solo implementan `search(String, Int)` (PelisJuanita): se usa la versión paginada y,
             // si no devuelve nada, se reintenta con la antigua por compatibilidad.
-            val results = runCatching { api.search(q, 1)?.items }
-                .getOrNull()
-                .orEmpty()
-                .ifEmpty { runCatching { api.search(q) }.getOrNull().orEmpty() }
+            val results = CloudyHubSearch.results(
+                paged = { api.search(q, 1)?.items },
+                legacy = { api.search(q) },
+            )
             if (results.isEmpty()) continue
             val best = CloudyHubMatcher.pickBestCandidate(
                 payload = payload,
@@ -310,7 +310,7 @@ class CloudyHubAggregator(
         coroutineScope {
             providers.map { info ->
                 async {
-                    val discoveryTimeout = stageTimeoutMs(
+                    val discoveryTimeout = CloudyHubBudget.stageTimeoutMs(
                         baseTimeoutMs,
                         info.api.searchTimeoutMs,
                         info.api.loadTimeoutMs,
@@ -323,7 +323,7 @@ class CloudyHubAggregator(
                         payload = payload,
                         preferredAudio = settings.preferredAudioEnum(),
                     )
-                    val linksTimeout = stageTimeoutMs(baseTimeoutMs, info.api.loadLinksTimeoutMs)
+                    val linksTimeout = CloudyHubBudget.stageTimeoutMs(baseTimeoutMs, info.api.loadLinksTimeoutMs)
                     for (epData in targetDatas) {
                         try {
                             withTimeoutOrNull(linksTimeout) {
@@ -387,19 +387,5 @@ class CloudyHubAggregator(
 
     companion object {
         private const val MATCH_CACHE_TTL_MS = 30 * 60 * 1000L
-
-        /** Tope duro por etapa: ningún plugin puede colgar el agregado. */
-        private const val MAX_STAGE_TIMEOUT_MS = 180_000L
-
-        /**
-         * Los plugins declaran sus propios tiempos (`searchTimeoutMs`, `loadTimeoutMs`,
-         * `loadLinksTimeoutMs`). Se usa el mayor entre el ajuste del usuario y lo declarado:
-         * PelisJuanita necesita hasta 60 s para resolver sus fuentes y con el ajuste por defecto
-         * (10 s) se quedaba sin enlaces.
-         */
-        internal fun stageTimeoutMs(defaultMs: Long, vararg declaredMs: Long?): Long {
-            val declared = declaredMs.filterNotNull().maxOrNull() ?: 0L
-            return maxOf(defaultMs, declared).coerceIn(4_000L, MAX_STAGE_TIMEOUT_MS)
-        }
     }
 }

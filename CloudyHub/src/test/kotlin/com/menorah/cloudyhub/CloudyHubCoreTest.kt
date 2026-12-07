@@ -1,12 +1,5 @@
 package com.menorah.cloudyhub
 
-import com.lagradost.cloudstream3.MainAPI
-import com.lagradost.cloudstream3.ProviderType
-import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.SearchResponseList
-import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.newMovieSearchResponse
-import com.lagradost.cloudstream3.newSearchResponseList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -572,99 +565,59 @@ class CloudyHubCoreTest {
     }
 
     /**
-     * Regresión: CloudyHub llamaba a `MainAPI.search(String)`, que es obsoleto y lanza
-     * `NotImplementedError` en los complementos que solo implementan `search(String, Int)`
-     * (PelisJuanita). Como el agregador capturaba la excepción, el proveedor quedaba sin
-     * candidato y por eso no aparecía ninguna de sus fuentes. Ahora se usa la búsqueda paginada
-     * con la antigua como respaldo.
+     * Regresión: CloudyHub llamaba a `MainAPI.search(String)`, obsoleto y con `NotImplementedError`
+     * en los complementos que solo implementan `search(String, Int)` (PelisJuanita). Como el
+     * agregador capturaba la excepción, el proveedor se quedaba sin candidato y por eso no aparecía
+     * ninguna de sus fuentes al reproducir desde CloudyHub.
      */
     @Test
-    fun `aggregator finds plugins that only implement the paged search`() = runBlocking {
-        val api = StubPagedSearchApi(
-            pagedResults = listOf(
-                newMovieSearchResponse(
-                    name = "Intensamente 2",
-                    url = "https://stub.test/movies/intensamente-2",
-                    year = 2024,
-                ),
-            ),
+    fun `search prefers the paged api and falls back to the legacy one`() = runBlocking {
+        var pagedCalls = 0
+        var legacyCalls = 0
+
+        val paged = CloudyHubSearch.results<String>(
+            paged = {
+                pagedCalls++
+                listOf("Intensamente 2")
+            },
+            legacy = {
+                legacyCalls++
+                error("no debe llamarse")
+            },
         )
-        val aggregator = CloudyHubAggregator(InMemoryCloudyHubConfigStore())
-        val payload = CloudyHubPlayPayload(
-            tmdbId = 1022789,
-            mediaType = "movie",
-            title = "Intensamente 2",
-            year = 2024,
+        assertEquals(listOf("Intensamente 2"), paged)
+        assertEquals(1, pagedCalls)
+        assertEquals(0, legacyCalls)
+
+        val legacy = CloudyHubSearch.results<String>(
+            paged = {
+                pagedCalls++
+                throw NotImplementedError("An operation is not implemented.")
+            },
+            legacy = {
+                legacyCalls++
+                listOf("Intensamente 2")
+            },
         )
+        assertEquals(listOf("Intensamente 2"), legacy)
 
-        val candidate = aggregator.searchBestCandidate(api, payload)
-
-        assertNotNull("El agregador debe encontrar el candidato paginado", candidate)
-        assertEquals("https://stub.test/movies/intensamente-2", candidate!!.url)
-        assertEquals(1, api.pagedCalls)
-        assertEquals(0, api.legacyCalls)
-    }
-
-    @Test
-    fun `aggregator still falls back to the legacy search when paged returns nothing`() = runBlocking {
-        val api = StubPagedSearchApi(
-            pagedResults = emptyList(),
-            legacyResults = listOf(
-                newMovieSearchResponse(
-                    name = "Intensamente 2",
-                    url = "https://stub.test/movies/legacy",
-                    year = 2024,
-                ),
-            ),
+        val empty = CloudyHubSearch.results<String>(
+            paged = { emptyList() },
+            legacy = { null },
         )
-        val aggregator = CloudyHubAggregator(InMemoryCloudyHubConfigStore())
-        val payload = CloudyHubPlayPayload(
-            tmdbId = 1022789,
-            mediaType = "movie",
-            title = "Intensamente 2",
-            year = 2024,
-        )
-
-        val candidate = aggregator.searchBestCandidate(api, payload)
-
-        assertNotNull(candidate)
-        assertEquals("https://stub.test/movies/legacy", candidate!!.url)
-        assertEquals(1, api.legacyCalls)
+        assertTrue(empty.isEmpty())
     }
 
     /**
      * Regresión: el presupuesto por proveedor (10 s por defecto) cortaba a PelisJuanita, que declara
-     * 60 s para `loadLinks`. Ahora se respeta lo declarado por el plugin, con un tope duro de 180 s.
+     * 60 s para `loadLinks`. Ahora se respeta lo declarado por el complemento, con tope de 180 s.
      */
     @Test
     fun `stage timeout honours provider budgets and keeps a hard cap`() {
-        assertEquals(60_000L, CloudyHubAggregator.stageTimeoutMs(10_000L, null, null, 60_000L))
-        assertEquals(45_000L, CloudyHubAggregator.stageTimeoutMs(10_000L, null, 45_000L, null))
-        assertEquals(30_000L, CloudyHubAggregator.stageTimeoutMs(30_000L, null, null, null))
-        assertEquals(4_000L, CloudyHubAggregator.stageTimeoutMs(1_000L, null, null, null))
-        assertEquals(180_000L, CloudyHubAggregator.stageTimeoutMs(10_000L, null, null, 600_000L))
-    }
-
-    private class StubPagedSearchApi(
-        private val pagedResults: List<SearchResponse>,
-        private val legacyResults: List<SearchResponse>? = null,
-    ) : MainAPI() {
-        override var mainUrl = "https://stub.test"
-        override var name = "StubPaged"
-        override val supportedTypes = setOf(TvType.Movie)
-        override val providerType = ProviderType.DirectProvider
-
-        var pagedCalls = 0
-        var legacyCalls = 0
-
-        override suspend fun search(query: String): List<SearchResponse>? {
-            legacyCalls++
-            return legacyResults
-        }
-
-        override suspend fun search(query: String, page: Int): SearchResponseList? {
-            pagedCalls++
-            return newSearchResponseList(pagedResults, false)
-        }
+        assertEquals(60_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, null, 60_000L))
+        assertEquals(45_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, 45_000L, null))
+        assertEquals(30_000L, CloudyHubBudget.stageTimeoutMs(30_000L, null, null, null))
+        assertEquals(4_000L, CloudyHubBudget.stageTimeoutMs(1_000L, null, null, null))
+        assertEquals(180_000L, CloudyHubBudget.stageTimeoutMs(10_000L, null, null, 600_000L))
     }
 }
