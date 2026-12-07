@@ -271,11 +271,14 @@ open class CuevanaVidHideExtractor : ExtractorApi() {
                 subtitleCallback(newSubtitleFile(lang = sub.label, url = sub.url))
             }
 
-            val ref = "${parsed.finalOrigin}/"
+            // El CDN de estos reproductores exige como Referer la URL exacta del reproductor (no el
+            // origen): con el origen responde 403 y el vídeo no arranca.
+            val ref = finalUrl
             val streamHeaders = mapOf(
                 "Origin" to parsed.finalOrigin,
                 "Referer" to ref,
                 "User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT,
+                "Accept" to "*/*",
             )
 
             for (stream in parsed.streams) {
