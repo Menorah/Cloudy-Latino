@@ -74,7 +74,7 @@ internal object PelisJuanitaSettings {
 
     fun labelForMode(mode: String): String = when (mode) {
         MODE_APK -> "apk (siempre)"
-        MODE_AUTO -> "auto (APK sin sesión)"
+        MODE_AUTO -> "auto (APK primero)"
         else -> "heredada (web)"
     }
 }

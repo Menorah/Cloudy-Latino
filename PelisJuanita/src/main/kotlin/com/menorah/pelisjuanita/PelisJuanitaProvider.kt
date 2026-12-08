@@ -120,9 +120,13 @@ class PelisJuanitaProvider(
     private fun apiMode(): String =
         appContext?.let { PelisJuanitaSettings.apiMode(it) } ?: PelisJuanitaSettings.MODE_LEGACY
 
+    /**
+     * `auto` y `apk` usan el canal APK; `heredada` va siempre por la web. En `auto` el canal APK
+     * tiene prioridad aunque haya sesión guardada: si el token falla, cada ruta cae al flujo web
+     * (así una sesión caducada ya no obliga a repetir el captcha).
+     */
     private fun apiEligible(): Boolean = when (apiMode()) {
-        PelisJuanitaSettings.MODE_APK -> true
-        PelisJuanitaSettings.MODE_AUTO -> !sessionStore.read().hasPhpSession()
+        PelisJuanitaSettings.MODE_APK, PelisJuanitaSettings.MODE_AUTO -> true
         else -> false
     }
 
