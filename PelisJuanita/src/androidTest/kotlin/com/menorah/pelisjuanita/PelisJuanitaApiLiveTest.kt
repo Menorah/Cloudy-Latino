@@ -83,7 +83,7 @@ class PelisJuanitaApiLiveTest {
 
         // 2. Detalle + servidores de película (los recién agregados pueden no tener).
         var checkedSlug = ""
-        var movieServers = emptyList<PelisJuanitaAppServer>()
+        var movieServers = emptyList<PelisJuanitaStreamSource>()
         for (candidate in catalog.items.take(4)) {
             checkedSlug = candidate.slug
             val detail = api.fetchMovieDetail(candidate.slug)
