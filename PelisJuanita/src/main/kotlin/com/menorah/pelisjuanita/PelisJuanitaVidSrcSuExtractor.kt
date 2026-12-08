@@ -1203,20 +1203,44 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             }
 
             // Gated path (or API fallback): run Turnstile-aware WebView if an Android Context is available.
-            val androidCtx = PelisJuanitaAppContextHolder.getContext() ?: return@withContext false
-            val freshHandshake = performHandshake(client, url, effReferer) ?: handshake
+            val androidCtx = PelisJuanitaAppContextHolder.getContext() ?: run {
+                PelisJuanitaVidsrcDiag.log("sin Context: no se puede abrir el WebView")
+                return@withContext false
+            }
+            PelisJuanitaVidsrcDiag.log("webview start player=${handshake.playerUrl.take(120)}")
             val captured = webViewSlots.withPermit {
                 withTimeoutOrNull(WEBVIEW_TIMEOUT_MS + 2_000L) {
                     resolveViaWebView(
                         context = androidCtx,
-                        playerUrl = freshHandshake.playerUrl,
-                        landingUrl = freshHandshake.landingUrl,
+                        playerUrl = handshake.playerUrl,
+                        landingUrl = handshake.landingUrl,
                     )
                 }
-            } ?: return@withContext false
+            }
+            if (captured == null) {
+                PelisJuanitaVidsrcDiag.log("webview sin resultado (timeout o error)")
+                return@withContext false
+            }
+            PelisJuanitaVidsrcDiag.log("webview capturó ${captured.first.take(140)}")
 
-            val wvOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(freshHandshake.playerUrl) }
+            val wvOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(handshake.playerUrl) }
                 .getOrDefault(playerOrigin)
+
+            // La captura puede ser la API de streams (con api_token ya resuelto por Turnstile).
+            val capturedUrl = captured.first
+            if (capturedUrl.startsWith("api:")) {
+                val apiUrl = capturedUrl.removePrefix("api:")
+                val ok = extractViaApiToken(
+                    client = client,
+                    config = handshake.config.copy(api = apiUrl, apiToken = "", metaApi = ""),
+                    playerOrigin = wvOrigin,
+                    sourceName = sourceName,
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    callback = callback,
+                )
+                PelisJuanitaVidsrcDiag.log("api capturada ok=$ok")
+                return@withContext ok
+            }
             val wvHeaders = mapOf(
                 "Origin" to wvOrigin,
                 "Referer" to "$wvOrigin/",
@@ -1648,6 +1672,16 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             request: WebResourceRequest?,
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString().orEmpty()
+                            // El player pide `.../api.php?...&stream_urls&api_token=<token>` justo
+                            // después de resolver Turnstile; con esa URL ya no hace falta esperar
+                            // a que arranque el vídeo (autoplay suele estar bloqueado).
+                            if (reqUrl.contains("stream_urls", ignoreCase = true) &&
+                                reqUrl.contains("api_token=", ignoreCase = true)
+                            ) {
+                                PelisJuanitaVidsrcDiag.log("capturado api stream_urls: ${reqUrl.take(160)}")
+                                finish("api:$reqUrl" to uaString)
+                                return super.shouldInterceptRequest(view, request)
+                            }
                             val rewritten = PelisJuanitaVidSrcSuParser.rewriteInterceptedPlaylistUrl(reqUrl)
                             if (rewritten != null) {
                                 PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
@@ -1688,7 +1722,8 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         finish(null)
                     }, WEBVIEW_TIMEOUT_MS)
                     wv.loadUrl(playerUrl, mapOf("Referer" to landingUrl))
-                }.onFailure {
+                }.onFailure { t ->
+                    PelisJuanitaVidsrcDiag.log("webview excepción: ${t.message}")
                     finish(null)
                 }
             }
