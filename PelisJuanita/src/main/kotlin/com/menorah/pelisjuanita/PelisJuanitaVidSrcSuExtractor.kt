@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -61,6 +63,7 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 internal object PelisJuanitaAppContextHolder {
@@ -644,6 +647,19 @@ internal object PelisJuanitaWasmChaCha {
             ((b[off + 3].toInt() and 0xFF) shl 24)
 }
 
+/**
+ * Canal de diagnóstico del camino Vidsrc/vsembed (handshake → player → WebView con Turnstile).
+ * En producción no emite nada: solo la sonda de reproducción instala un [sink].
+ */
+internal object PelisJuanitaVidsrcDiag {
+    @Volatile
+    var sink: ((String) -> Unit)? = null
+
+    fun log(message: String) {
+        sink?.invoke(message)
+    }
+}
+
 internal object PelisJuanitaVidSrcSuParser {
     private val VIDSRC_EMBED_HOSTS = setOf(
         "vsembed.su",
@@ -1078,7 +1094,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
     companion object {
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val WEBVIEW_TIMEOUT_MS = 16_000L
+        private const val WEBVIEW_TIMEOUT_MS = 30_000L
 
         private val webViewSlots = Semaphore(1)
 
@@ -1190,20 +1206,44 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             }
 
             // Gated path (or API fallback): run Turnstile-aware WebView if an Android Context is available.
-            val androidCtx = PelisJuanitaAppContextHolder.getContext() ?: return@withContext false
-            val freshHandshake = performHandshake(client, url, effReferer) ?: handshake
+            val androidCtx = PelisJuanitaAppContextHolder.getContext() ?: run {
+                PelisJuanitaVidsrcDiag.log("sin Context: no se puede abrir el WebView")
+                return@withContext false
+            }
+            PelisJuanitaVidsrcDiag.log("webview start player=${handshake.playerUrl.take(120)}")
             val captured = webViewSlots.withPermit {
                 withTimeoutOrNull(WEBVIEW_TIMEOUT_MS + 2_000L) {
                     resolveViaWebView(
                         context = androidCtx,
-                        playerUrl = freshHandshake.playerUrl,
-                        landingUrl = freshHandshake.landingUrl,
+                        playerUrl = handshake.playerUrl,
+                        landingUrl = handshake.landingUrl,
                     )
                 }
-            } ?: return@withContext false
+            }
+            if (captured == null) {
+                PelisJuanitaVidsrcDiag.log("webview sin resultado (timeout o error)")
+                return@withContext false
+            }
+            PelisJuanitaVidsrcDiag.log("webview capturó ${captured.first.take(140)}")
 
-            val wvOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(freshHandshake.playerUrl) }
+            val wvOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(handshake.playerUrl) }
                 .getOrDefault(playerOrigin)
+
+            // La captura puede ser la API de streams (con api_token ya resuelto por Turnstile).
+            val capturedUrl = captured.first
+            if (capturedUrl.startsWith("api:")) {
+                val apiUrl = capturedUrl.removePrefix("api:")
+                val ok = extractViaApiToken(
+                    client = client,
+                    config = handshake.config.copy(api = apiUrl, apiToken = "", metaApi = ""),
+                    playerOrigin = wvOrigin,
+                    sourceName = sourceName,
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    callback = callback,
+                )
+                PelisJuanitaVidsrcDiag.log("api capturada ok=$ok")
+                return@withContext ok
+            }
             val wvHeaders = mapOf(
                 "Origin" to wvOrigin,
                 "Referer" to "$wvOrigin/",
@@ -1229,10 +1269,19 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 url = embedUrl,
                 referer = referer,
                 accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            ) ?: return null
+            )
+            PelisJuanitaVidsrcDiag.log(
+                "embed http=${embedRes?.code} bytes=${embedRes?.body?.length ?: 0} final=${embedRes?.finalUrl}",
+            )
+            if (embedRes == null) return null
             if (embedRes.code !in 200..299 || embedRes.body.isBlank()) return null
 
-            val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl) ?: return null
+            val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl)
+            if (step1 == null) {
+                PelisJuanitaVidsrcDiag.log("step1 null (bytes=${embedRes.body.length})")
+                return null
+            }
+            PelisJuanitaVidsrcDiag.log("step1 api=${step1.apiPath} iframe=${step1.iframeUrl}")
             var landingUrl = step1.iframeUrl
             if (step1.apiPath != null) {
                 val vsSrcRes = httpGetText(
@@ -1243,6 +1292,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 )
                 val parsedSrc = vsSrcRes?.takeIf { it.code in 200..299 }
                     ?.let { PelisJuanitaVidSrcSuParser.parseSrcFromVsSrcJson(it.body, embedRes.finalUrl) }
+                PelisJuanitaVidsrcDiag.log("vs_src http=${vsSrcRes?.code} src=$parsedSrc")
                 if (!parsedSrc.isNullOrBlank()) {
                     landingUrl = parsedSrc
                 }
@@ -1260,6 +1310,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             if (landingRes.code !in 200..299 || landingRes.body.isBlank()) return null
 
             // Landing URL may already render player directly OR embed window.CFG.playerUrl.
+            PelisJuanitaVidsrcDiag.log(
+                "landing url=${landingRes.finalUrl} bytes=${landingRes.body.length} " +
+                    "playerUrl=${PelisJuanitaVidSrcSuParser.parsePlayerUrlFromLanding(landingRes.body, landingRes.finalUrl)}",
+            )
             PelisJuanitaVidSrcSuParser.parsePlayerConfig(landingRes.body, landingRes.finalUrl)?.let { cfg ->
                 return HandshakeResolution(
                     landingUrl = landingRes.finalUrl,
@@ -1279,7 +1333,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             if (playerRes.code !in 200..299 || playerRes.body.isBlank()) return null
 
             val config = PelisJuanitaVidSrcSuParser.parsePlayerConfig(playerRes.body, playerRes.finalUrl)
-                ?: return null
+            PelisJuanitaVidsrcDiag.log(
+                "player http=${playerRes.code} url=${playerRes.finalUrl} bytes=${playerRes.body.length} " +
+                    "cfg=${config != null} api=${config?.api?.take(90)} token=${config?.apiToken?.isNotBlank()} " +
+                    "turnstile=${config?.turnstile} cst=${config?.cstCaptcha}",
+            )
+            if (config == null) return null
             return HandshakeResolution(
                 landingUrl = landingRes.finalUrl,
                 playerUrl = playerRes.finalUrl,
@@ -1515,6 +1574,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             var dialog: Dialog? = null
             var webView: WebView? = null
             var uaString = ""
+            // Contadores de diagnóstico: peticiones totales, retos de Cloudflare y verificaciones.
+            val reqTotal = AtomicInteger(0)
+            val reqCf = AtomicInteger(0)
+            val reqVerify = AtomicInteger(0)
+            val reqSamples = Collections.synchronizedList(mutableListOf<String>())
 
             fun cleanup() {
                 handler.post {
@@ -1588,6 +1652,17 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     }
 
                     wv.webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                            val text = msg?.message().orEmpty()
+                            if (text.contains("turnstile", ignoreCase = true) ||
+                                text.contains("error", ignoreCase = true) ||
+                                text.contains("captcha", ignoreCase = true)
+                            ) {
+                                PelisJuanitaVidsrcDiag.log("console: ${text.take(160)}")
+                            }
+                            return super.onConsoleMessage(msg)
+                        }
+
                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                             result?.confirm()
                             return true
@@ -1616,14 +1691,49 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             request: WebResourceRequest?,
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString().orEmpty()
+                            reqTotal.incrementAndGet()
+                            if (reqUrl.contains("challenges.cloudflare.com")) reqCf.incrementAndGet()
+                            if (reqUrl.contains("verify")) reqVerify.incrementAndGet()
+                            if (reqSamples.size < 12 && !reqUrl.isEmpty()) {
+                                reqSamples.add(reqUrl.substringBefore('?').take(90))
+                            }
+                            // El player pide `.../api.php?...&stream_urls&api_token=<token>` justo
+                            // después de resolver Turnstile; con esa URL ya no hace falta esperar
+                            // a que arranque el vídeo (autoplay suele estar bloqueado).
+                            if (reqUrl.contains("stream_urls", ignoreCase = true) &&
+                                reqUrl.contains("api_token=", ignoreCase = true)
+                            ) {
+                                PelisJuanitaVidsrcDiag.log("capturado api stream_urls: ${reqUrl.take(160)}")
+                                finish("api:$reqUrl" to uaString)
+                                return super.shouldInterceptRequest(view, request)
+                            }
                             val rewritten = PelisJuanitaVidSrcSuParser.rewriteInterceptedPlaylistUrl(reqUrl)
                             if (rewritten != null) {
+                                PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
                                 finish(rewritten to uaString)
+                            } else if (reqUrl.contains("/pl") || reqUrl.contains("m3u8") || reqUrl.contains(".php")) {
+                                PelisJuanitaVidsrcDiag.log("request ${request?.method} ${reqUrl.take(140)}")
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
 
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                PelisJuanitaVidsrcDiag.log(
+                                    "webview error ${request?.url?.toString()?.take(90)}: ${error?.description}",
+                                )
+                            }
+                        }
+
                         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                            PelisJuanitaVidsrcDiag.log(
+                                "webview page finished total=${reqTotal.get()} cf=${reqCf.get()} " +
+                                    "verify=${reqVerify.get()} samples=${reqSamples.joinToString(" , ")}",
+                            )
                             if (finished.get() || view == null) return
                             fun pollDom(attempt: Int) {
                                 if (finished.get()) return
@@ -1636,6 +1746,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                                         txt.contains("failed", ignoreCase = true) ||
                                         txt.contains("unavailable", ignoreCase = true)
                                     if (failed) {
+                                        PelisJuanitaVidsrcDiag.log("webview DOM error: $txt")
                                         finish(null)
                                     } else if (attempt < 24) {
                                         handler.postDelayed({ pollDom(attempt + 1) }, 650L)
@@ -1646,9 +1757,52 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
 
-                    handler.postDelayed({ finish(null) }, WEBVIEW_TIMEOUT_MS)
+                    PelisJuanitaVidsrcDiag.log("webview load $playerUrl")
+                    handler.postDelayed({
+                        PelisJuanitaVidsrcDiag.log(
+                            "webview timeout sin playlist total=${reqTotal.get()} cf=${reqCf.get()} " +
+                                "verify=${reqVerify.get()} samples=${reqSamples.joinToString(" , ")}",
+                        )
+                        finish(null)
+                    }, WEBVIEW_TIMEOUT_MS)
                     wv.loadUrl(playerUrl, mapOf("Referer" to landingUrl))
-                }.onFailure {
+
+                    fun probeJs(tag: String) {
+                        if (finished.get()) return
+                        val js = "(function(){try{return JSON.stringify({" +
+                            "rs:document.readyState," +
+                            "loc:String(location.href).slice(0,90)," +
+                            "ts:(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no')," +
+                            "txt:(document.body?document.body.innerText:'').slice(0,90)" +
+                            "});}catch(e){return 'ERR:'+e}})()"
+                        wv.evaluateJavascript(js) { raw ->
+                            PelisJuanitaVidsrcDiag.log("js $tag -> ${raw.orEmpty().take(300)}")
+                        }
+                    }
+                    handler.postDelayed({ probeJs("5s") }, 5_000L)
+                    // Muchos reproductores sólo ejecutan el reto de Turnstile tras un gesto
+                    // (clic en «play»). Se simula el clic para no depender del autoplay.
+                    handler.postDelayed({
+                        if (finished.get()) return@postDelayed
+                        val clickJs = "(function(){try{var n=0;var sel=['#play','.play','[data-play]'," +
+                            "'button','.sp-root'];for(var i=0;i<sel.length;i++){var e=document.querySelector(sel[i]);" +
+                            "if(e){try{e.click();n++;}catch(_){}}}" +
+                            "return 'clicked='+n+' ts='+(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no');" +
+                            "}catch(e){return 'ERR:'+e}})()"
+                        wv.evaluateJavascript(clickJs) { raw ->
+                            PelisJuanitaVidsrcDiag.log("click -> ${raw.orEmpty().take(200)}")
+                        }
+                    }, 7_000L)
+                    handler.postDelayed({ probeJs("15s") }, 15_000L)
+                    handler.postDelayed({
+                        probeJs("25s")
+                        PelisJuanitaVidsrcDiag.log(
+                            "reqs total=${reqTotal.get()} cf=${reqCf.get()} verify=${reqVerify.get()} " +
+                                "samples=${reqSamples.joinToString(" , ")}",
+                        )
+                    }, 25_000L)
+                }.onFailure { t ->
+                    PelisJuanitaVidsrcDiag.log("webview excepción: ${t.message}")
                     finish(null)
                 }
             }

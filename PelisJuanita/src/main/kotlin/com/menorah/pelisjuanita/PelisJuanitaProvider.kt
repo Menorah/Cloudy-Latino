@@ -134,6 +134,7 @@ class PelisJuanitaProvider internal constructor(
             // El canal de la app es opcional: si falla se usa el flujo web. Se deja traza para
             // poder diagnosticar desde Ajustes > Diagnóstico y desde `adb logcat`.
             android.util.Log.w("PelisJuanita", "canal app: ${t.message}")
+            PelisJuanitaVidsrcDiag.log("canal app falló: ${t.message}")
             null
         }
     }
@@ -1074,6 +1075,10 @@ class PelisJuanitaProvider internal constructor(
                 api.fetchMovieServers(target.slug)
             }
         }
+        PelisJuanitaVidsrcDiag.log(
+            "loadLinks target=${target.slug} serie=${target.isSeries} appSources=${appSources?.size} " +
+                "urls=${appSources?.take(3)?.joinToString(" , ") { it.serverName + ":" + it.url.take(50) }}",
+        )
         if (!appSources.isNullOrEmpty()) {
             return resolveAndEmitSources(appSources, subtitleCallback, callback)
         }
@@ -1216,7 +1221,9 @@ class PelisJuanitaProvider internal constructor(
             orderedSources.map { source ->
                 async(Dispatchers.IO) {
                     linkGate.withPermit {
-                        withTimeoutOrNull(24_000L) {
+                        // Vidsrc/vsembed necesitan WebView + Turnstile (~20-35 s); el resto responde antes.
+                        val budgetMs = if (isVidsrcSource(source)) 36_000L else 24_000L
+                        withTimeoutOrNull(budgetMs) {
                             val links = resolveSingleSource(source, subtitleCallback)
                             for (link in links) {
                                 callback(labelExtractorLink(source.languageLabel, source.serverName, source.qualityLabel, link))
@@ -1229,6 +1236,14 @@ class PelisJuanitaProvider internal constructor(
         }
 
         return emittedCount.get() > 0
+    }
+
+    private fun isVidsrcSource(source: PelisJuanitaStreamSource): Boolean {
+        val url = source.url.lowercase()
+        return source.serverName.equals("vidsrc", ignoreCase = true) ||
+            url.contains("vidsrc") ||
+            url.contains("vsembed") ||
+            url.contains("vsrc.")
     }
 
     private suspend fun resolveSingleSource(

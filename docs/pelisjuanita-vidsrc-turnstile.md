@@ -1,0 +1,99 @@
+# PelisJuanita: «Enlaces no encontrados» en películas servidas solo por Vidsrc
+
+## Síntoma
+
+`https://pelisjuanita.com/movies/pelicula/unholy-night` reproducía en el navegador (después del
+splash «Our servers are under maintenance» y de poder cambiar de servidor), pero en CloudStream la
+extensión respondía **«Enlaces no encontrados»**.
+
+No era un fallo del detalle, del idioma «subtitulada» ni del parser de la ficha: la película tiene
+**un único servidor**, y ese servidor es el que no entrega enlaces por HTTP.
+
+## Qué devuelve la API de la app para esa película
+
+```json
+{ "servidores": "VIDSRC|HD|SUBTITULADA|https://vsembed.su/embed/movie?tmdb=1629109&ds_lang=es&sub_url=…" }
+```
+
+(El campo llega como *string* cifrado, no como lista: es la misma forma que usa `ray-gunn`, cuyos
+servidores VOE/LULUSTREAM/VIDARA/DOOD sí se extraen bien. Por eso la forma del dato no era la
+causa.)
+
+## Cadena real del reproductor (medida, no supuesta)
+
+Sonda `scripts/probe_pelisjuanita_hosts.py`, bloque `vsembed_flow`:
+
+| Paso | URL | Resultado |
+| --- | --- | --- |
+| 1 | `vsembed.su/embed/movie?tmdb=1629109…` | 200, 81 856 B, `data-api="/vs_src.php?…"` |
+| 2 | `vsembed.su/vs_src.php?…` | `{"src":"https://stellarconductornexus.com/embed/movie/1629109?vs=<token>…"}` |
+| 3 | `stellarconductornexus.com/embed/movie/1629109?vs=…` | 200, `CONFIG` con `playerUrl` |
+| 4 | `…/embed/player/movie/1629109?vs=…` | 200, `CONFIG` con `api=https://data.vidsrc.sh/api.php?…&stream_urls`, **`apiToken:""`**, `turnstileSiteKey`, `turnstileVerify=/embed/verify.php`, `gateTicket`/`castTicket` |
+| 5 | `data.vidsrc.sh/api.php?type=movie&tmdb=1629109&stream_urls` | **403 `{"error":"invalid api token"}`** |
+
+El «splash» de mantenimiento es literalmente la página 4 esperando el reto de Cloudflare
+**Turnstile**: solo tras pasar `/embed/verify.php` el player recibe un `api_token` y entonces pide
+los HLS a `data.vidsrc.sh`. Los `gateTicket`/`castTicket` del HTML **no sirven** fuera del navegador:
+van firmados con la IP del cliente y `cap:0` (captcha no resuelto).
+
+Conclusión técnica: **este servidor no se puede resolver por HTTP puro**. Cualquier extensión de
+CloudStream que quiera enlaces de Vidsrc necesita un WebView que ejecute el reto.
+
+## Qué hace la extensión (v14)
+
+`PelisJuanitaVidSrcSuExtractor` ya implementaba ese camino con un WebView oculto. En v14 se corrigió
+lo que lo inutilizaba en la práctica:
+
+1. **Se captura el `api_token`.** Antes se esperaba a que el player pidiera la playlist (`/pl/…`),
+   que solo ocurre si el vídeo arranca (autoplay bloqueado ⇒ nunca). Ahora se intercepta la propia
+   petición `…/api.php?…&stream_urls&api_token=…`, se repite con OkHttp y se parsean los HLS con el
+   descifrador que ya existía.
+2. **Presupuesto propio para Vidsrc**: 36 s por fuente (antes 24 s fijos, que mataban el reto a
+   mitad) y 30 s de WebView.
+3. **Un solo handshake**: se reutiliza el del paso 2–4 en vez de repetirlo antes del WebView.
+4. Diagnóstico mudo en producción (`PelisJuanitaVidsrcDiag`) y líneas `vidsrc:` en la sonda real.
+
+## Veredicto
+
+El código está y el WebView hace su trabajo. Medido en el emulador de CI (`pelisjuanita-playback.yml`,
+run `48135773234`):
+
+```
+vidsrc: page finished total=13 cf=1 verify=0 samples=…/embed/player/movie/1477963, …/player.css, …
+vidsrc: js 15s -> {"rs":"complete","loc":"…/embed/player/movie/1477963?vs=…",
+                   "ts":"_private,execute,getResponse,isExpired,ready,remove,render,reset", …}
+vidsrc: click -> "clicked=2 ts=_private,execute,…"
+vidsrc: console: Uncaught SyntaxError: Unexpected token .
+vidsrc: webview timeout sin playlist total=17 cf=2 verify=0
+```
+
+Es decir: la página carga completa (`readyState=complete`), la API de Turnstile está presente
+(`execute`, `render`, `getResponse`…), se simula el clic que suele dispararla… y aun así **cero**
+peticiones a `/embed/verify.php` en 30 s, con sólo 2 peticiones a `challenges.cloudflare.com` y un
+`SyntaxError: Unexpected token .` en consola.
+
+Ese error es la clave: el `System WebView` de la imagen `google_apis` API 28 del emulador es un
+Chromium viejo (sin Play Store que lo actualice) y no puede parsear el JS moderno del reto
+(*optional chaining* `?.`, `??`). El widget nunca se resuelve, así que nunca hay `api_token`.
+
+* En un móvil real con Android System WebView actualizado (Chromium 80+) el reto debería resolverse
+  solo, igual que en el navegador, y los enlaces aparecerían. **Eso no se puede demostrar en CI**:
+  la imagen del emulador no lo permite.
+* Por eso la sonda reporta `NOTE unholy-night (Vidsrc/vsembed) sin enlaces en emulador` en vez de un
+  fallo: es una limitación del entorno de pruebas, no una regresión de la extensión.
+* No se añadió rascar los mirrors del `multi.html` de Vidsrc (`2embed.stream`, `vidlink.pro`,
+  `111movies.net`, `vidfast.vc`, `vidrift`, `vidnest`, `vidcore`, `nxsha`, `vidrock`): se midieron
+  todos por HTTP y ninguno entrega un `m3u8` sin ejecutar su propia aplicación JS; varios responden
+  403 desde IP de datacenter. Sería una carrera de parches, no una corrección.
+
+## Qué hacer si en un móvil concreto sigue sin salir nada
+
+```bash
+adb logcat -s CSPlaybackProbe:I | grep vidsrc:
+```
+
+* `webview sin resultado (timeout o error)` + `verify=0`: el WebView del móvil tampoco resolvió el
+  reto (System WebView antiguo). Actualizar «Android System WebView» / «Chrome» en el móvil.
+* `capturado api stream_urls` y luego `api capturada ok=false`: el reto se resolvió pero cambió la
+  forma de la respuesta de `data.vidsrc.sh`; ahí sí hay trabajo que hacer en la extensión.
+* `embed http=403` al principio: el `vs_src.php` de vsembed falló de forma transitoria; reintentar.
