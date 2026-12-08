@@ -53,6 +53,30 @@ lo que lo inutilizaba en la práctica:
 3. **Un solo handshake**: se reutiliza el del paso 2–4 en vez de repetirlo antes del WebView.
 4. Diagnóstico mudo en producción (`PelisJuanitaVidsrcDiag`) y líneas `vidsrc:` en la sonda real.
 
+## Intentos de evitar el captcha (medidos, v15)
+
+Antes de depender del WebView se probó todo lo que el propio reproductor de Vidsrc ofrece:
+
+| Vía | Resultado medido |
+| --- | --- |
+| `data.vidsrc.sh` metadatos | 200 (`title`, `imdb_id`) **sin token** |
+| `data.vidsrc.sh` + `stream_urls` | 403 `invalid api token` con token vacío, `null`, `vidsrc`… |
+| `corsproxy.php` del sitio | reenvía la petición, pero con la IP del sitio: mismo 403 |
+| nxsha.space (mirror es) | payload cifrado con esquema CryptoJS; la respuesta ya no descifra con la contraseña publicada |
+| vidrock.net (`/api/movie/<id cifrado AES>`) | 200 con 15 servidores y **todas las `url` vacías** |
+| 19 mirrors del `multi.html` | todos son SPAs; ninguno sirve `.m3u8` por HTTP |
+| **primesrc.me** (`/api/v1/s?type=movie&tmdb=…`) | **200 con `servers`: Filemoon ×2, Voe, Mixdrop** (con su `key`) |
+
+Ese último sí es aprovechable y desde v15 se usa **antes** del WebView:
+`PelisJuanitaPrimesrcFallback` pide la lista, traduce cada `key` a la URL del host
+(`filemoon.sx/e/…`, `voe.sx/e/…`, `mixdrop.top/e/…`, `streamwish.to/e/…`, `bysekoze.com/e/…`,
+`luluvdo.com/e/…`, `vidhidepro.com/v/…`) y la resuelve con los extractores que ya tiene la
+extensión. Si eso da enlaces, no se abre ningún WebView y los subtítulos del embed se emiten igual.
+
+En CI esos hosts devuelven 404/timeout para estas `key` (bloqueo a IPs de datacenter), así que la
+sonda sigue anotando `unholy-night links=0`; en una conexión doméstica es el primer camino que se
+prueba y tarda unos segundos.
+
 ## Veredicto
 
 El código está y el WebView hace su trabajo. Medido en el emulador de CI (`pelisjuanita-playback.yml`,
