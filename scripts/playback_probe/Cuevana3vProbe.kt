@@ -359,11 +359,15 @@ object PlaybackProbe {
                 }.getOrNull()
             }
             val body = player?.text.orEmpty()
+            val snippet = body.substring(
+                (body.indexOf("sources").let { if (it < 0) 0 else it }).coerceIn(0, maxOf(0, body.length - 1)),
+                minOf(body.length, (body.indexOf("sources").let { if (it < 0) 0 else it } + 320).coerceAtLeast(0)),
+            ).replace("\n", " ").replace("\r", " ")
             Log.i(
                 tag,
                 "diag2 gold player=${player?.code} len=${body.length} packer=${body.contains("eval(function(p,a,c,k,e")} " +
                     "sources=${body.contains("sources")} links=${body.contains("links")} m3u8=${body.contains(".m3u8")} " +
-                    "iframe=${body.contains("<iframe")} streams=${parsed?.streams?.size} http=${streamResp?.code}",
+                    "iframe=${body.contains("<iframe")} streams=${parsed?.streams?.size} snip=$snippet",
             )
         }
     }

@@ -119,7 +119,7 @@ internal object Cuevana3vMarkup {
     )
 
     /** Nombres de servidor de los reproductores por token (no requieren validación previa). */
-    val TOKEN_PLAYER_SOURCE_NAMES = setOf("Matrix", "Hyper", "Nebula", "FileMoon")
+    val TOKEN_PLAYER_SOURCE_NAMES = setOf("Hyper", "Nebula", "FileMoon")
 
     /** Prefijos de los reproductores resueltos por token (VidHide y parientes). */
     val TOKEN_PLAYER_HOSTS = setOf(
