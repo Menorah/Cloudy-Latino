@@ -13,7 +13,7 @@ import javax.crypto.spec.SecretKeySpec
  * Acceso al canal privado del APK oficial (com.pelisjuanita.app v1.9).
  *
  * Mecanismo (reconstruido por ingeniería inversa con REA/JADX + smali):
- *  - La APK usa Capacitor y habla con https://pelisjuanita.com/tv/app/*.php
+ *  - La APK usa Capacitor y habla con https://pelisjuanita.com/tv/app/<endpoint>.php
  *  - Cada petición lleva `app_version` y `pj_token`
  *  - pj_token = sha256("cert:paquete:path:seed:minuto").hex + "." + minuto  (regla r1)
  *  - cert = sha256 del certificado X.509 (DER) con que está firmada la APK
