@@ -179,6 +179,44 @@ internal object PelisJuanitaApi {
 
     fun versionUrl(): String = "$BASE_URL/version.php?app_version=$APP_VERSION"
 
+    // ------------------------------------------------------------------ requests
+
+    data class ApiResponse(val code: Int, val text: String) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    /** Cabeceras del canal APK: el backend rechaza (403) cualquier user-agent que no sea de navegador. */
+    fun requestHeaders(): Map<String, String> = mapOf(
+        "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
+        "Accept" to "application/json",
+        "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
+        "Referer" to "${PelisJuanitaMarkup.MAIN_URL}/",
+    )
+
+    /** GET a una URL del canal APK, sin token (version.php). */
+    suspend fun fetchRaw(url: String): ApiResponse? = runCatching {
+        val res = com.lagradost.cloudstream3.app.get(url, headers = requestHeaders(), timeout = 20L)
+        ApiResponse(res.code, res.text)
+    }.getOrNull()
+
+    /** GET a un endpoint /tv/app con el token calculado para `config`. */
+    suspend fun fetch(
+        endpoint: String,
+        query: Map<String, String> = emptyMap(),
+        config: TokenConfig,
+    ): ApiResponse? = fetchRaw(buildUrl(endpoint, query, config))
+
+    /** Configuración efectiva: overrides manuales de Ajustes + seed/regla vigentes de version.php. */
+    fun resolveConfig(manual: TokenConfig, seedInfo: SeedInfo?): TokenConfig {
+        val seed = manual.seed.takeUnless { it.isBlank() || it.equals(AUTO, true) }
+            ?: seedInfo?.secSeed?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_SEED
+        val rule = manual.rule.takeUnless { it.isBlank() || it.equals(AUTO, true) }
+            ?: seedInfo?.secRule?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_RULE
+        return manual.copy(seed = seed, rule = rule)
+    }
+
     // --------------------------------------------------------------------- JSON
 
     /** Extrae una propiedad de string de un objeto JSON plano sin depender de un parser concreto. */
@@ -574,14 +612,14 @@ internal object PelisJuanitaApi {
 
     /** Configura las preferencias del complemento (las guarda Cloudstream). */
     fun tokenConfig(context: Context): TokenConfig {
-        val cert = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_CERT)
-            .trim().takeUnless { it.isEmpty() || it.equals(AUTO, true) } ?: DEFAULT_CERT_SHA256
-        val pkg = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_PACKAGE)
-            .trim().takeUnless { it.isEmpty() || it.equals(AUTO, true) } ?: DEFAULT_PACKAGE
-        val rule = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_RULE)
-            .trim().takeUnless { it.isEmpty() || it.equals(AUTO, true) } ?: DEFAULT_RULE
-        val seed = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_SEED)
-            .trim().takeUnless { it.isEmpty() || it.equals(AUTO, true) } ?: DEFAULT_SEED
-        return TokenConfig(certSha256 = cert, packageName = pkg, rule = rule, seed = seed)
+        fun read(key: String): String = PelisJuanitaSettings.readString(context, key)
+            .trim().takeUnless { it.isEmpty() || it.equals(AUTO, true) }.orEmpty()
+        return TokenConfig(
+            certSha256 = read(PelisJuanitaSettings.KEY_CERT).ifEmpty { DEFAULT_CERT_SHA256 },
+            packageName = read(PelisJuanitaSettings.KEY_PACKAGE).ifEmpty { DEFAULT_PACKAGE },
+            // Vacío = "auto": resolveConfig() adopta la regla/seed que publique version.php.
+            rule = read(PelisJuanitaSettings.KEY_RULE),
+            seed = read(PelisJuanitaSettings.KEY_SEED),
+        )
     }
 }

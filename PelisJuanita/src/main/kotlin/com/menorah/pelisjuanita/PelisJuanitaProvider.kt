@@ -149,16 +149,8 @@ class PelisJuanitaProvider(
      * Configuración efectiva: lo guardado en Ajustes, con seed/regla del servidor.
      * Si el usuario dejó seed/regla en blanco, se adoptan los de version.php.
      */
-    private suspend fun effectiveTokenConfig(): PelisJuanitaApi.TokenConfig {
-        val base = tokenConfig()
-        val info = ensureSeedInfo() ?: return base
-        val ctx = appContext ?: return base
-        val manualSeed = PelisJuanitaSettings.readString(ctx, PelisJuanitaSettings.KEY_SEED).trim()
-        val manualRule = PelisJuanitaSettings.readString(ctx, PelisJuanitaSettings.KEY_RULE).trim()
-        val seed = manualSeed.takeUnless { it.isEmpty() || it.equals(PelisJuanitaApi.AUTO, true) } ?: info.secSeed
-        val rule = manualRule.takeUnless { it.isEmpty() || it.equals(PelisJuanitaApi.AUTO, true) } ?: info.secRule
-        return base.copy(seed = seed, rule = rule)
-    }
+    private suspend fun effectiveTokenConfig(): PelisJuanitaApi.TokenConfig =
+        PelisJuanitaApi.resolveConfig(tokenConfig(), ensureSeedInfo())
 
     /** Serializa y espacia las llamadas al canal APK: el backend limita ráfagas con HTTP 429. */
     private val apkGate = Semaphore(2)

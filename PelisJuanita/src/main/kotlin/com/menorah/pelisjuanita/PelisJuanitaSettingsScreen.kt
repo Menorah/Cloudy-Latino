@@ -266,7 +266,7 @@ internal object PelisJuanitaSettingsScreen {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             val top = dp(appCtx, 6)
             setPadding(0, top, 0, 0)
-            text = "pj_token del minuto: ${PelisJuanitaApi.makeToken(PelisJuanitaApi.tokenConfig(appCtx))}"
+            text = "pj_token del minuto: (pulsa «Guardar y probar»)"
         }
         container.addView(tokenText)
 
@@ -348,67 +348,70 @@ internal object PelisJuanitaSettingsScreen {
             PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_ADULT, adultCheck.isChecked)
             onChanged?.invoke()
 
-            val config = PelisJuanitaApi.tokenConfig(appCtx)
-            tokenText.text = "Token: ${PelisJuanitaApi.makeToken(config)}"
+            tokenText.text = "Token: calculando…"
             statusText.text = "Probando version.php y movies.php…"
             statusText.setTextColor(Color.parseColor("#FACC15"))
             diagText.text = ""
 
             executor.execute {
                 val lines = mutableListOf<String>()
-                val ver = kotlinx.coroutines.runBlocking {
-                    runCatching {
-                        PelisJuanitaWebTransport.get(
-                            appCtx,
-                            PelisJuanitaApi.versionUrl(),
-                            "${PelisJuanitaMarkup.MAIN_URL}/",
-                            userAgent = PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-                            seedCookieHeader = null,
-                            testResponse = null,
-                        )
-                    }.getOrNull()
-                }
-                if (ver == null || ver.code !in 200..299) {
+
+                // 1. version.php (sin token): de aquí salen sec_rule y sec_seed vigentes.
+                val ver = kotlinx.coroutines.runBlocking { PelisJuanitaApi.fetchRaw(PelisJuanitaApi.versionUrl()) }
+                var seedInfo: PelisJuanitaApi.SeedInfo? = null
+                if (ver == null || !ver.ok) {
                     lines += "version.php: ERROR ${ver?.code ?: "red"}"
                 } else {
-                    val seedInfo = PelisJuanitaApi.parseSeedInfo(ver.text)
-                    lines += "version.php: OK · v${seedInfo.versionCode} ${seedInfo.versionName}"
+                    seedInfo = PelisJuanitaApi.parseSeedInfo(ver.text)
+                    lines += "version.php: OK · v${seedInfo.versionCode} ${seedInfo.versionName}".trim()
                     lines += "sec_rule=${seedInfo.secRule}  sec_seed=${seedInfo.secSeed}"
                     lines += "en línea: ${seedInfo.onlineUsers}"
-                    if (PelisJuanitaSettings.readString(appCtx, PelisJuanitaSettings.KEY_SEED).isBlank()) {
-                        // Sin seed manual: adopta la del servidor para el token
-                        PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_SEED, seedInfo.secSeed)
-                        PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_RULE, seedInfo.secRule)
+                }
+
+                // 2. movies.php con el token calculado igual que en el provider.
+                val manual = PelisJuanitaApi.tokenConfig(appCtx)
+                var effective = PelisJuanitaApi.resolveConfig(manual, seedInfo)
+                var probe = kotlinx.coroutines.runBlocking {
+                    PelisJuanitaApi.fetch("movies.php", mapOf("pagina" to "1"), effective)
+                }
+                // Si el token guardado a mano ya no vale, se reintenta con la seed del servidor y,
+                // si esa sí responde, se borra el valor manual para volver al modo automático.
+                if ((probe == null || !probe.ok) && manual.seed.isNotBlank() && seedInfo != null) {
+                    val fromServer = PelisJuanitaApi.resolveConfig(manual.copy(seed = "", rule = ""), seedInfo)
+                    val retry = kotlinx.coroutines.runBlocking {
+                        PelisJuanitaApi.fetch("movies.php", mapOf("pagina" to "1"), fromServer)
+                    }
+                    if (retry != null && retry.ok) {
+                        PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_SEED, "")
+                        PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_RULE, "")
+                        effective = fromServer
+                        probe = retry
+                        lines += "seed guardada obsoleta: se usó la de version.php"
                     }
                 }
 
-                val effective = PelisJuanitaApi.tokenConfig(appCtx)
-                val probe = kotlinx.coroutines.runBlocking {
-                    runCatching {
-                        PelisJuanitaWebTransport.get(
-                            appCtx,
-                            PelisJuanitaApi.buildUrl("movies.php", mapOf("pagina" to "1"), effective),
-                            "${PelisJuanitaMarkup.MAIN_URL}/",
-                            userAgent = PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-                            seedCookieHeader = null,
-                            testResponse = null,
-                        )
-                    }.getOrNull()
-                }
-                val ok = probe != null && probe.code in 200..299
+                val ok = probe != null && probe.ok
                 if (ok) {
                     val page = runCatching { PelisJuanitaApi.parseCatalog(probe!!.text) }.getOrNull()
-                    lines += "movies.php: OK · ${page?.items?.size ?: 0} títulos${if (page?.hasNext == true) " (hay más páginas)" else ""}"
+                    lines += "movies.php: OK · ${page?.items?.size ?: 0} títulos" +
+                        if (page?.hasNext == true) " (hay más páginas)" else ""
                 } else {
                     lines += "movies.php: ERROR ${probe?.code ?: "red"}"
+                    val snippet = probe?.text?.replace(Regex("\\s+"), " ")?.take(160)
+                    if (!snippet.isNullOrBlank()) lines += "respuesta: $snippet"
                     lines += PelisJuanitaApi.AUTH_HINT
                 }
+                lines += "regla=${effective.rule} seed=${effective.seed}"
                 lines += "token minuto actual: ${PelisJuanitaApi.makeToken(effective)}"
 
                 mainHandler.post {
-                    tokenText.text = "pj_token del minuto: ${PelisJuanitaApi.makeToken(PelisJuanitaApi.tokenConfig(appCtx))}"
+                    tokenText.text = "pj_token del minuto: ${PelisJuanitaApi.makeToken(effective)}"
                     diagText.text = lines.joinToString("\n")
-                    statusText.text = if (ok) "✅ Canal APK operativo" else "❌ El canal APK rechazó el token"
+                    statusText.text = when {
+                        ok -> "✅ Canal APK operativo"
+                        probe != null -> "❌ El canal APK rechazó el token (HTTP ${probe.code})"
+                        else -> "❌ No hubo respuesta del canal APK (red)"
+                    }
                     statusText.setTextColor(
                         Color.parseColor(if (ok) "#86EFAC" else "#FCA5A5"),
                     )
