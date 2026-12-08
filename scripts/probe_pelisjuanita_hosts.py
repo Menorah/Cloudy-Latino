@@ -300,6 +300,14 @@ def main() -> int:
             ("sin-cabeceras", {}),
             ("referer-origin", {"Referer": "https://vimeos.net/"}),
             ("referer-embed", {"Referer": embed_url if embeds else "https://vimeos.net/", "Origin": "https://vimeos.net"}),
+            (
+                "xvs-playback",
+                {
+                    "Referer": embed_url if embeds else "https://vimeos.net/",
+                    "Origin": "https://vimeos.net",
+                    "X-XVS-Playback": (re.search(r'"credential"\s*:\s*"([0-9a-f]{64})"', posted) or [None, ""])[1],
+                },
+            ),
         ):
             req = urllib.request.Request(
                 master_url,

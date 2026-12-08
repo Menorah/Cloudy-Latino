@@ -500,7 +500,8 @@ open class PelisJuanitaVimeosExtractor : ExtractorApi() {
 
             var parsed = PelisJuanitaVidHideParser.parse(pageHtml, pageUrl)
             if (parsed.streams.isEmpty()) {
-                // El player nuevo de Vimeos publica `window.xvsPlayback = {... "url": "<master.m3u8>"}`.
+                // El player nuevo de Vimeos publica `window.xvsPlayback = {... "url": "<master.m3u8>"}`;
+                // el master exige la cabecera X-XVS-Playback con el `credential` del mismo objeto.
                 val master = Regex("""(?s)["']url["']\s*:\s*["'](https?://[^"']+\.m3u8[^"']*)["']""")
                     .find(pageHtml)
                     ?.groupValues
@@ -527,11 +528,18 @@ open class PelisJuanitaVimeosExtractor : ExtractorApi() {
                 subtitleCallback(newSubtitleFile(sub.label, sub.url))
             }
 
-            val streamHeaders = mapOf(
-                "Origin" to parsed.origin,
-                "Referer" to "${parsed.origin}/",
-                "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-            )
+            // El guard del player (xvs-playback-guard) valida la cabecera X-XVS-Playback en cada
+            // petición del HLS; sin ella el CDN responde 403.
+            val xvsCredential = Regex("""["']credential["']\s*:\s*["']([0-9a-f]{64})["']""")
+                .find(pageHtml)
+                ?.groupValues
+                ?.getOrNull(1)
+            val streamHeaders = buildMap {
+                put("Origin", parsed.origin)
+                put("Referer", "$pageUrl".takeIf { it.startsWith("http") } ?: "${parsed.origin}/")
+                put("user-agent", PelisJuanitaSessionHelper.DEFAULT_USER_AGENT)
+                if (xvsCredential != null) put("X-XVS-Playback", xvsCredential)
+            }
 
             var emitted = false
             for (stream in parsed.streams) {
