@@ -33,12 +33,40 @@ import kotlin.coroutines.resume
 
 // Added to a temporary build only; never part of the published plugin.
 object PlaybackProbe {
+    /** Diagnóstico del canal APK: modo, version.php y movies.php con el token, vía `app`. */
+    private suspend fun probeApkChannel(context: Context) {
+        val mode = PelisJuanitaSettings.apiMode(context)
+        val config = PelisJuanitaApi.tokenConfig(context)
+        val headers = mapOf(
+            "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
+            "Accept" to "application/json",
+            "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
+            "Referer" to "${PelisJuanitaMarkup.MAIN_URL}/",
+        )
+        val version = runCatching { com.lagradost.cloudstream3.app.get(PelisJuanitaApi.versionUrl(), headers = headers) }
+            .getOrNull()
+        val info = version?.let { PelisJuanitaApi.parseSeedInfo(it.text) }
+        val movieUrl = PelisJuanitaApi.buildUrl(
+            "movies.php",
+            mapOf("slug" to "dreamquil"),
+            config.copy(seed = info?.secSeed ?: config.seed, rule = info?.secRule ?: config.rule),
+        )
+        val movie = runCatching { com.lagradost.cloudstream3.app.get(movieUrl, headers = headers) }.getOrNull()
+        val servers = movie?.let { PelisJuanitaApi.parseServers(it.text) }.orEmpty()
+        Log.i(
+            "CSPlaybackProbe",
+            "apk mode=$mode version=${version?.code} rule=${info?.secRule} seedLen=${info?.secSeed?.length} " +
+                "movie=${movie?.code} servers=${servers.size} names=${servers.joinToString(",") { it.serverName }}",
+        )
+    }
+
     fun start(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             try {
                 delay(4000)
                 withTimeout(660_000) {
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore())
+                    probeApkChannel(context)
                     val started = android.os.SystemClock.elapsedRealtime()
                     val homePages = withContext(Dispatchers.IO) {
                         coroutineScope {
