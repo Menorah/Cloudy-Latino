@@ -312,8 +312,9 @@ internal object SoloLatinoMarkup {
             if ("/serie/" in href && !isEpisodeUrl(href)) return href
         }
         // Respaldo: enlace «Todos los episodios».
-        doc.selectFirst("a[href*='/serie/']")?.let { link ->
-            val href = link.absolutizedAttr("href")
+        val fallbackLink = doc.selectFirst("a[href*='/serie/']")
+        if (fallbackLink != null) {
+            val href = fallbackLink.absolutizedAttr("href")
             if ("/serie/" in href && !isEpisodeUrl(href)) return href
         }
         return seriesUrlFromEpisodeUrl(episodeUrl).takeIf { it != episodeUrl }
