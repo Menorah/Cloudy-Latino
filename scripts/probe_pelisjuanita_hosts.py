@@ -540,6 +540,33 @@ def main() -> int:
                     if not raw.startswith("http"):
                         raw = urllib.parse.urljoin(pfinal, raw)
                     bcode, bfinal, bbody = fetch(raw, referer=pfinal)
+                    if bkey == "backupPlayer":
+                        vs["multi_body"] = bbody[:20000]
+                        providers = sorted(set(re.findall(r"https?://[A-Za-z0-9.-]+/(?:embed/)?(?:movie|tv)/?", bbody)))
+                        vs["multi_providers"] = providers
+                        tested = []
+                        for base in providers[:6]:
+                            target = base if base.endswith("/") else base + "/"
+                            target = target + "1629109"
+                            tcode, tfinal, tbody = fetch(target, referer=raw)
+                            tested.append(
+                                {
+                                    "url": target,
+                                    "http": tcode,
+                                    "bytes": len(tbody),
+                                    "m3u8": tbody.count(".m3u8"),
+                                    "iframe": len(re.findall(r"<iframe", tbody, re.I)),
+                                    "config": "CONFIG" in tbody,
+                                    "ts": "turnstile" in tbody.lower(),
+                                    "preview": re.sub(r"\s+", " ", tbody)[:260],
+                                }
+                            )
+                            notice(
+                                f"multi {target[:70]} http={tcode} bytes={len(tbody)} "
+                                f"m3u8={tbody.count('.m3u8')} iframe={len(re.findall(chr(60)+'iframe', tbody, re.I))}",
+                            )
+                            time.sleep(0.3)
+                        vs["multi_tested"] = tested
                     vs[f"{bkey}_probe"] = {
                         "url": raw[:250],
                         "http": bcode,
