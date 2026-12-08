@@ -524,9 +524,30 @@ def main() -> int:
                     pcfg = {}
                 vs["player_config_keys"] = sorted(pcfg.keys())
                 vs["player_config"] = {
-                    k: (v if isinstance(v, (int, float, bool)) else str(v)[:300])
+                    k: (v if isinstance(v, (int, float, bool)) else str(v)[:400])
                     for k, v in pcfg.items()
                 }
+                # Los «backup*» pueden ser reproductores alternativos sin Turnstile.
+                vs["backup_candidates"] = {
+                    k: str(pcfg.get(k))[:300]
+                    for k in ("backupPlayer", "backupPrimary", "backupMulti", "spinnerSrc", "landing")
+                    if pcfg.get(k)
+                }
+                for bkey in ("backupPlayer", "backupPrimary"):
+                    raw = pcfg.get(bkey)
+                    if not isinstance(raw, str) or not raw.startswith("http"):
+                        continue
+                    bcode, bfinal, bbody = fetch(raw, referer=pfinal)
+                    vs[f"{bkey}_probe"] = {
+                        "url": raw[:200],
+                        "http": bcode,
+                        "bytes": len(bbody),
+                        "turnstile": "turnstile" in bbody.lower(),
+                        "m3u8": bbody.count(".m3u8"),
+                        "config": "CONFIG" in bbody,
+                        "preview": re.sub(r"\s+", " ", bbody)[:300],
+                    }
+                    notice(f"vsembed {bkey} http={bcode} bytes={len(bbody)} ts={'turnstile' in bbody.lower()}")
                 notice(
                     "vsembed player config="
                     + json.dumps(vs.get("player_config"), ensure_ascii=False)[:700]
