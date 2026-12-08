@@ -1766,6 +1766,28 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         finish(null)
                     }, WEBVIEW_TIMEOUT_MS)
                     wv.loadUrl(playerUrl, mapOf("Referer" to landingUrl))
+
+                    fun probeJs(tag: String) {
+                        if (finished.get()) return
+                        val js = "(function(){try{return JSON.stringify({" +
+                            "rs:document.readyState," +
+                            "loc:String(location.href).slice(0,90)," +
+                            "ts:typeof window.turnstile," +
+                            "txt:(document.body?document.body.innerText:'').slice(0,90)" +
+                            "});}catch(e){return 'ERR:'+e}})()"
+                        wv.evaluateJavascript(js) { raw ->
+                            PelisJuanitaVidsrcDiag.log("js $tag -> ${raw.orEmpty().take(300)}")
+                        }
+                    }
+                    handler.postDelayed({ probeJs("5s") }, 5_000L)
+                    handler.postDelayed({ probeJs("15s") }, 15_000L)
+                    handler.postDelayed({
+                        probeJs("25s")
+                        PelisJuanitaVidsrcDiag.log(
+                            "reqs total=${reqTotal.get()} cf=${reqCf.get()} verify=${reqVerify.get()} " +
+                                "samples=${reqSamples.joinToString(" , ")}",
+                        )
+                    }, 25_000L)
                 }.onFailure { t ->
                     PelisJuanitaVidsrcDiag.log("webview excepción: ${t.message}")
                     finish(null)
