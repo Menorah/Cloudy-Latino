@@ -1614,7 +1614,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             return true
         }
 
-        private fun emitDirectPli(
+        private suspend fun emitDirectPli(
             pliUrl: String,
             referer: String,
             streamHeaders: Map<String, String>,
