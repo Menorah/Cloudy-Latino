@@ -486,6 +486,67 @@ def main() -> int:
                 scode, sfinal, sbody = fetch(full, referer=lfinal)
                 vs["stream_api"] = {"url": full[:200], "http": scode, "bytes": len(sbody), "body": sbody[:600]}
                 notice(f"vsembed stream-api http={scode} bytes={len(sbody)}")
+    # 2h) Cadena completa: landing (CFG) → player (CONFIG) → API de streams.
+    if landing:
+        cfg2_raw = assigned_object(lbody, "CONFIG") or assigned_object(lbody, "CFG")
+        player_path = None
+        if cfg2_raw:
+            try:
+                cfg2 = json.loads(cfg2_raw)
+                vs["landing_config_keys"] = sorted(cfg2.keys())
+                player_path = cfg2.get("playerUrl")
+            except Exception:  # noqa: BLE001
+                pass
+        if not player_path:
+            m2 = re.search(r"""(/embed/player/[^"'\s<>]+)""", lbody)
+            player_path = m2.group(1) if m2 else None
+        vs["player_path"] = str(player_path)[:200]
+        if player_path:
+            player_full = urllib.parse.urljoin(lfinal, player_path)
+            pcode, pfinal, pbody = fetch(player_full, referer=lfinal)
+            vs["player_http"] = pcode
+            vs["player_final"] = pfinal
+            vs["player_bytes"] = len(pbody)
+            vs["player_flags"] = {
+                "cfg": "CFG" in pbody,
+                "config": "CONFIG" in pbody,
+                "turnstile": "turnstile" in pbody.lower(),
+                "m3u8": pbody.count(".m3u8"),
+                "pl": "/pl/" in pbody,
+                "wasm": ".wasm" in pbody,
+            }
+            notice(f"vsembed player http={pcode} bytes={len(pbody)} flags={vs['player_flags']}")
+            pcfg_raw = assigned_object(pbody, "CONFIG") or assigned_object(pbody, "CFG")
+            if pcfg_raw:
+                try:
+                    pcfg = json.loads(pcfg_raw)
+                except Exception:  # noqa: BLE001
+                    pcfg = {}
+                vs["player_config_keys"] = sorted(pcfg.keys())
+                vs["player_config"] = {
+                    k: (v if isinstance(v, (int, float, bool)) else str(v)[:300])
+                    for k, v in pcfg.items()
+                }
+                notice(
+                    "vsembed player config="
+                    + json.dumps(vs.get("player_config"), ensure_ascii=False)[:700]
+                )
+                api_url2 = pcfg.get("api") or pcfg.get("streamBase")
+                token2 = pcfg.get("apiToken") or ""
+                if isinstance(api_url2, str) and api_url2.startswith("http"):
+                    full2 = api_url2
+                    if token2 and "api_token=" not in full2:
+                        full2 += ("&" if "?" in full2 else "?") + "api_token=" + urllib.parse.quote(str(token2))
+                    scode2, sfinal2, sbody2 = fetch(full2, referer=pfinal)
+                    vs["stream_api2"] = {
+                        "url": full2[:220],
+                        "http": scode2,
+                        "bytes": len(sbody2),
+                        "m3u8": sbody2.count(".m3u8"),
+                        "body": sbody2[:900],
+                    }
+                    notice(f"vsembed stream-api2 http={scode2} bytes={len(sbody2)} m3u8={sbody2.count('.m3u8')}")
+
     REPORT["vsembed_flow"] = vs
 
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
