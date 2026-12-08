@@ -1,0 +1,32 @@
+name: Sonda hosts PelisJuanita (Vimeus/Savefiles)
+# Inspecciona las respuestas reales de los "servidores" que no entregan enlaces
+# (Vimeus película/serie y Savefiles): estado, redirecciones, embeds y m3u8.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['scripts/probe_pelisjuanita_hosts.py', '.github/workflows/pelisjuanita-hosts-probe.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sondear hosts
+        shell: bash
+        run: |
+          set -uo pipefail
+          pip install --quiet cryptography
+          python3 scripts/probe_pelisjuanita_hosts.py | tee hosts-probe.log
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add PelisJuanita/probe/hosts-report.json 2>/dev/null || true
+          git commit -m "Add PelisJuanita hosts probe report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"

@@ -76,6 +76,69 @@ object PlaybackProbe {
                     check(emptySections.isEmpty()) { "empty home sections: $emptySections" }
                     check(elapsed < 60_000) { "home too slow: $elapsed ms" }
 
+                    // Filas temáticas (géneros, audio, plataformas, populares, estrenos) no deben
+                    // repetir el mismo primer título: era el síntoma de "todas las filas iguales".
+                    val thematic = setOf(
+                        "Acción", "Animación", "Anime (Películas)", "Anime (Series)", "Doramas", "Aventura",
+                        "Ciencia Ficción", "Comedia", "Crimen", "Drama", "Fantasía", "Suspenso", "Terror",
+                        "Audio Latino", "Audio Español", "Subtituladas",
+                        "Netflix (Series)", "HBO+ (Series)", "Disney+ (Series)", "Prime Video (Series)",
+                        "Películas Populares", "Series Populares", "Películas Estrenos", "Series Estrenos",
+                    )
+                    val thematicRows = homePages.filter { it.first in thematic }
+                    val firstBySection = thematicRows
+                        .mapNotNull { (name, list) -> list.firstOrNull()?.name?.let { name to it } }
+                    val distinctFirst = firstBySection.map { it.second }.distinct().size
+                    val needDistinct = (firstBySection.size * 6 + 9) / 10 // 60 % como mínimo
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "home filas temáticas=${firstBySection.size} primeros distintos=$distinctFirst " +
+                            firstBySection.joinToString(", ") { "${it.first}→${it.second}" },
+                    )
+                    check(distinctFirst >= needDistinct) {
+                        "filas temáticas demasiado parecidas ($distinctFirst/$needDistinct distintos): " +
+                            firstBySection.joinToString("; ") { "${it.first}→${it.second}" }
+                    }
+
+                    // Dos filas de género no pueden compartir casi el mismo contenido.
+                    val genreRows = homePages
+                        .filter {
+                            it.first !in setOf(
+                                "Películas Estrenos", "Series Estrenos", "Películas Populares", "Series Populares",
+                            )
+                        }
+                        .filter { it.second.size >= 5 }
+                    val overlaps = mutableListOf<String>()
+                    for (i in genreRows.indices) {
+                        for (j in i + 1 until genreRows.size) {
+                            val a = genreRows[i].second.take(6).map { it.url }.toSet()
+                            val b = genreRows[j].second.take(6).map { it.url }.toSet()
+                            val union = (a + b).size
+                            val same = if (union == 0) 0.0 else (a intersect b).size.toDouble() / union
+                            if (same >= 0.8) overlaps += "${genreRows[i].first}≈${genreRows[j].first}(%.2f)".format(same)
+                        }
+                    }
+                    check(overlaps.isEmpty()) { "filas con el mismo contenido: ${overlaps.joinToString("; ")}" }
+
+                    // Coherencia del filtro: el primer título de cada fila de género debe tener
+                    // ese género en su detalle (lo informa `genero` de la API).
+                    // «Anime» no es un género en la API (`genero=anime` filtra por la marca
+                    // `anime=1`), así que solo se comprueban los géneros reales.
+                    val genreChecks = listOf("Acción" to "Acci", "Terror" to "Terror", "Comedia" to "Comedia")
+                    for ((rowName, token) in genreChecks) {
+                        val card = homePages.firstOrNull { it.first == rowName }?.second?.firstOrNull() ?: continue
+                        val detail = runCatching { provider.load(card.url) }.getOrNull()
+                        val tags = when (detail) {
+                            is MovieLoadResponse -> detail.tags
+                            is TvSeriesLoadResponse -> detail.tags
+                            else -> null
+                        }.orEmpty()
+                        Log.i("CSPlaybackProbe", "género fila=$rowName título=${card.name} tags=$tags")
+                        check(tags.any { it.contains(token, ignoreCase = true) }) {
+                            "la fila $rowName muestra «${card.name}» con géneros $tags"
+                        }
+                    }
+
                     // Check page 2 on movie and series tabs
                     for (secName in listOf("Películas Estrenos", "Series Estrenos")) {
                         val section = provider.mainPage.first { it.name == secName }

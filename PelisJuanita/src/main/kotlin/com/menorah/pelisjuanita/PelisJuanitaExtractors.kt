@@ -80,6 +80,83 @@ internal data class PelisJuanitaParsedEmbed(
     val subtitles: List<PelisJuanitaParsedSubtitle>,
 )
 
+/**
+ * Resuelve el challenge «pg» de los reproductores (formulario `pg_challenge` + `pg_credential`
+ * que se autoenvía por POST). Varios hosts de la familia VidHide/Vimeos dejaron de renderizar el
+ * player en el primer GET: ahora responden «Loading video…» con ese formulario. Al enviarlo se
+ * obtiene el HTML real (packer/`sources`/`file`) que ya sabe leer [PelisJuanitaVidHideParser].
+ */
+internal object PelisJuanitaPlayGate {
+
+    fun hasChallenge(html: String): Boolean =
+        html.contains("pg_challenge", ignoreCase = true) ||
+            html.contains("pg_credential", ignoreCase = true)
+
+    private fun parseForm(html: String, baseUrl: String): Pair<String, Map<String, String>>? {
+        val doc = runCatching { Jsoup.parse(html, baseUrl) }.getOrNull() ?: return null
+        val form = doc.selectFirst("form#playback")
+            ?: doc.selectFirst("form")
+            ?: return null
+        val fields = linkedMapOf<String, String>()
+        for (input in form.select("input[name]")) {
+            val name = input.attr("name").trim()
+            if (name.isEmpty()) continue
+            fields[name] = input.attr("value")
+        }
+        if (!fields.containsKey("pg_challenge")) return null
+        val action = form.attr("abs:action").ifBlank { baseUrl }
+        return action to fields
+    }
+
+    /**
+     * Envía el formulario del challenge (hasta [maxSteps] veces: algunos hosts encadenan dos) y
+     * devuelve el par URL/HTML finales, o `null` si no había challenge o no se pudo resolver.
+     */
+    suspend fun solve(
+        pageUrl: String,
+        html: String,
+        referer: String,
+        headers: Map<String, String>,
+        maxSteps: Int = 2,
+    ): Pair<String, String>? {
+        if (!hasChallenge(html)) return null
+        var currentUrl = pageUrl
+        var body = html
+        var stepReferer = referer
+        var solved: Pair<String, String>? = null
+        repeat(maxSteps) {
+            val form = parseForm(body, currentUrl) ?: return solved
+            // El origin del formulario debe viajar en Origin; el Referer es la página que
+            // incrusta el player (Vimeus), no la del propio embed.
+            val formOrigin = runCatching {
+                val uri = URI(form.first)
+                "${uri.scheme}://${uri.authority}"
+            }.getOrNull()
+            val postHeaders = if (formOrigin.isNullOrBlank()) headers else headers + ("Origin" to formOrigin)
+            val res = try {
+                app.post(
+                    form.first,
+                    referer = stepReferer,
+                    headers = postHeaders,
+                    data = form.second,
+                    timeout = 12L,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return solved
+            if (!res.isSuccessful) return solved
+            currentUrl = res.url
+            body = res.text
+            stepReferer = form.first
+            solved = currentUrl to body
+            if (!hasChallenge(body)) return solved
+        }
+        return solved
+    }
+}
+
 internal object PelisJuanitaVimeusParser {
     fun parseEmbeds(html: String): List<PelisJuanitaVimeusEmbed> {
         val doc = Jsoup.parse(html)
@@ -326,7 +403,9 @@ class PelisJuanitaVimeusExtractor : ExtractorApi() {
         val effReferer = referer?.takeIf { it.isNotBlank() } ?: "${PelisJuanitaMarkup.MAIN_URL}/"
         val res = app.get(url, referer = effReferer, headers = headers, timeout = 12L)
         if (!res.isSuccessful) return
-        val embeds = PelisJuanitaVimeusParser.parseEmbeds(res.text)
+        val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, headers)
+        val pageHtml = gate?.second ?: res.text
+        val embeds = PelisJuanitaVimeusParser.parseEmbeds(pageHtml)
         for (embed in embeds) {
             val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val sink: (ExtractorLink) -> Unit = { collected.add(it) }
@@ -413,18 +492,54 @@ open class PelisJuanitaVimeosExtractor : ExtractorApi() {
             val res = app.get(url, referer = effReferer, headers = headers, timeout = 12L)
             if (!res.isSuccessful) return false
 
-            val parsed = PelisJuanitaVidHideParser.parse(res.text, res.url)
-            if (parsed.streams.isEmpty()) return false
+            // Vimeos/Vimeus entregan «Loading video…» con un formulario pg_challenge: hay que
+            // enviarlo por POST para recibir el HTML del reproductor.
+            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, headers)
+            val pageUrl = gate?.first ?: res.url
+            val pageHtml = gate?.second ?: res.text
+
+            var parsed = PelisJuanitaVidHideParser.parse(pageHtml, pageUrl)
+            if (parsed.streams.isEmpty()) {
+                // El player nuevo de Vimeos publica `window.xvsPlayback = {... "url": "<master.m3u8>"}`;
+                // el master exige la cabecera X-XVS-Playback con el `credential` del mismo objeto.
+                val master = Regex("""(?s)["']url["']\s*:\s*["'](https?://[^"']+\.m3u8[^"']*)["']""")
+                    .find(pageHtml)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.replace("\\/", "/")
+                if (master != null) {
+                    parsed = PelisJuanitaParsedEmbed(
+                        origin = PelisJuanitaVidHideParser.originOf(pageUrl),
+                        streams = listOf(PelisJuanitaParsedStream("master", master)),
+                        subtitles = emptyList(),
+                    )
+                }
+            }
+            if (parsed.streams.isEmpty()) {
+                android.util.Log.w(
+                    "PelisJuanita",
+                    "vimeos sin streams: gate=${gate != null} challenge=${PelisJuanitaPlayGate.hasChallenge(pageHtml)} " +
+                        "bytes=${pageHtml.length} url=$pageUrl",
+                )
+                return false
+            }
 
             for (sub in parsed.subtitles) {
                 subtitleCallback(newSubtitleFile(sub.label, sub.url))
             }
 
-            val streamHeaders = mapOf(
-                "Origin" to parsed.origin,
-                "Referer" to "${parsed.origin}/",
-                "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-            )
+            // El guard del player (xvs-playback-guard) valida la cabecera X-XVS-Playback en cada
+            // petición del HLS; sin ella el CDN responde 403.
+            val xvsCredential = Regex("""["']credential["']\s*:\s*["']([0-9a-f]{64})["']""")
+                .find(pageHtml)
+                ?.groupValues
+                ?.getOrNull(1)
+            val streamHeaders = buildMap {
+                put("Origin", parsed.origin)
+                put("Referer", "$pageUrl".takeIf { it.startsWith("http") } ?: "${parsed.origin}/")
+                put("user-agent", PelisJuanitaSessionHelper.DEFAULT_USER_AGENT)
+                if (xvsCredential != null) put("X-XVS-Playback", xvsCredential)
+            }
 
             var emitted = false
             for (stream in parsed.streams) {
@@ -659,7 +774,12 @@ open class PelisJuanitaSavefilesExtractor : LuluStream() {
 
         val getRes = runCatching { app.get(url, referer = effReferer, headers = headers, timeout = 8L) }.getOrNull()
         if (getRes != null && getRes.isSuccessful) {
-            val parsedGet = PelisJuanitaVidHideParser.parse(getRes.text, getRes.url)
+            val gate = PelisJuanitaPlayGate.solve(getRes.url, getRes.text, effReferer, headers)
+            val parsedGet = if (gate != null) {
+                PelisJuanitaVidHideParser.parse(gate.second, gate.first)
+            } else {
+                PelisJuanitaVidHideParser.parse(getRes.text, getRes.url)
+            }
             if (emitParsed(parsedGet)) return
         }
 
@@ -2222,6 +2342,16 @@ open class PelisJuanitaStreamWishExtractor : ExtractorApi() {
                 return PelisJuanitaVidSrcSuExtractor.extract(res.url, referer, "Vidsrc", subtitleCallback, callback)
             }
 
+            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, baseHeaders)
+            if (gate != null) {
+                val gateParsed = PelisJuanitaVidHideParser.parse(gate.second, gate.first)
+                if (gateParsed.streams.isNotEmpty() &&
+                    emitParsedStreams(gateParsed, sourceName, subtitleCallback, callback)
+                ) {
+                    return true
+                }
+            }
+
             val unpacked = PelisJuanitaVidHideParser.parse(res.text, res.url)
             if (unpacked.streams.isNotEmpty() && emitParsedStreams(unpacked, sourceName, subtitleCallback, callback)) {
                 return true
@@ -2542,7 +2672,10 @@ open class PelisJuanitaVidHideExtractor : ExtractorApi() {
                 if (res.code == 404 || res.code == 410) break
                 if (!res.isSuccessful) continue
 
-                val attempt = PelisJuanitaVidHideParser.parse(res.text, res.url)
+                val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, reqHeaders)
+                val candidateUrl = gate?.first ?: res.url
+                val candidateHtml = gate?.second ?: res.text
+                val attempt = PelisJuanitaVidHideParser.parse(candidateHtml, candidateUrl)
                 if (attempt.streams.isEmpty()) {
                     if (res.text.contains("File was deleted", ignoreCase = true) ||
                         res.text.contains("File not found", ignoreCase = true) ||

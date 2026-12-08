@@ -14,12 +14,12 @@
  "servers_shape": {
   "movie": {
    "shape": "string",
-   "len": 888,
+   "len": 1484,
    "prefix": "QzA4aTBoN3NLWlY1bndNaFBKUGxLbWluNHNDN1hXUXVnak81N054Z1FTVnVER1gybnh3UDJNZ3h5TStU",
    "html_escaped": false,
    "single_base64": true,
    "single_preview": "[{\"id\":324720,\"slug\":\"ray-gunn\",\"url\":\"https:\\/\\/voe.sx\\/e\\/utlkca4pdgtl\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"CAM\",\"server-name\":\"VOE\",\"ServerName\":\"VOE\"},{\"id\":3",
-   "servers_single": 3
+   "servers_single": 5
   },
   "episode": {
    "shape": "array",
@@ -49,9 +49,21 @@
     "audio": "SUBTITULADA",
     "quality": "CAM",
     "url": "https://vidara.to/e/SjCql3hxQr7i7"
+   },
+   {
+    "server": "DOOD",
+    "audio": "SUBTITULADA",
+    "quality": "CAM",
+    "url": "https://playmogo.com/e/c5seszj2ncfi"
+   },
+   {
+    "server": "UNKNOWN",
+    "audio": "SUBTITULADA",
+    "quality": "CAM",
+    "url": "https://savefiles.com/e/i8alzi6pvf3t"
    }
   ],
-  "raw_len": 1923
+  "raw_len": 2520
  },
  "series": {
   "http": 200,
@@ -247,6 +259,792 @@
    "items": 30,
    "first": "ray-gunn",
    "total": "5171"
+  }
+ },
+ "home_parsed_keys": [
+  "sections",
+  "status"
+ ],
+ "home_sections": [
+  {
+   "name": "Canales en Vivo",
+   "items": 21,
+   "slugs": [
+    "espn",
+    "telefe",
+    "tnt-sports"
+   ]
+  },
+  {
+   "name": "Películas Estrenos",
+   "items": 20,
+   "slugs": [
+    "persiguiendo-a-michael",
+    "the-perfect-christmas-date",
+    "las-cinco-calaveras"
+   ]
+  },
+  {
+   "name": "Top Series",
+   "items": 16,
+   "slugs": [
+    "trinity",
+    "blade-runner-2099",
+    "joya-sagrada"
+   ]
+  },
+  {
+   "name": "Películas más vistas esta semana",
+   "items": 20,
+   "slugs": [
+    "en-busca-del-saco-magico",
+    "las-cinco-calaveras",
+    "pacifico"
+   ]
+  },
+  {
+   "name": "Destacadas por Pelisjuanita",
+   "items": 20,
+   "slugs": [
+    "klara-and-the-sun",
+    "marshals-una-historia-de-yellowstone",
+    "--17"
+   ]
+  },
+  {
+   "name": "Series Favoritas",
+   "items": 20,
+   "slugs": [
+    "bridgerton",
+    "stranger-things",
+    "spartacus-house-of-ashur"
+   ]
+  },
+  {
+   "name": "Últimas Películas Agregadas",
+   "items": 20,
+   "slugs": [
+    "ray-gunn",
+    "dreamquil",
+    "maserati-the-brothers"
+   ]
+  },
+  {
+   "name": "Últimas Series Agregadas",
+   "items": 20,
+   "slugs": [
+    "bluey",
+    "el-don",
+    "andrew-tate-toxic-empire"
+   ]
+  }
+ ],
+ "item_fields": {
+  "movie": [
+   "TMDbId",
+   "actualizada",
+   "anime",
+   "averageRating",
+   "año",
+   "calidad",
+   "direccion",
+   "duracion",
+   "es_adulto",
+   "genero",
+   "id",
+   "ignorarVimeos",
+   "imdb_id",
+   "img_fondo",
+   "img_frente",
+   "img_logo",
+   "isTop",
+   "numVotes",
+   "nvotos",
+   "origin_country",
+   "plataformas",
+   "production_companies",
+   "reparto",
+   "saga",
+   "sinopsis",
+   "slug",
+   "temp",
+   "titulo",
+   "titulo2",
+   "titulo_original",
+   "trailer",
+   "visitas",
+   "votos"
+  ],
+  "series": [
+   "Id",
+   "TMDbId",
+   "actualizada",
+   "anime",
+   "averageRating",
+   "año",
+   "direccion",
+   "entransmision",
+   "genero",
+   "imdb_id",
+   "img_fondo",
+   "img_frente",
+   "img_logo",
+   "isTop",
+   "nombre",
+   "nota",
+   "numVotes",
+   "nvotos",
+   "origin_country",
+   "plataformas",
+   "production_companies",
+   "reparto",
+   "sinopsis",
+   "slug",
+   "temp",
+   "temporadas",
+   "temporal",
+   "titulo_original",
+   "trailer",
+   "visitas",
+   "votos"
+  ]
+ },
+ "item_genero": {
+  "movie": "Animación, Ciencia ficción, Crimen, Misterio",
+  "series": "Sci-Fi & Fantasy, Drama"
+ },
+ "section_variants": {
+  "movies.php": {
+   "genero-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "noche-de-paz-2",
+     "en-busca-del-saco-magico",
+     "los-juegos-del-hambre-amanecer-en-la-cosecha"
+    ],
+    "total": 4256,
+    "same_as_baseline": false
+   },
+   "genero-accion-tilde": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "noche-de-paz-2",
+     "en-busca-del-saco-magico",
+     "los-juegos-del-hambre-amanecer-en-la-cosecha"
+    ],
+    "total": 4256,
+    "same_as_baseline": false
+   },
+   "categoria-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "ray-gunn",
+     "dreamquil",
+     "maserati-the-brothers"
+    ],
+    "total": 5171,
+    "same_as_baseline": true
+   },
+   "genre-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "ray-gunn",
+     "dreamquil",
+     "maserati-the-brothers"
+    ],
+    "total": 5171,
+    "same_as_baseline": true
+   },
+   "genero-id28": {
+    "http": 200,
+    "items": 0,
+    "first": [],
+    "total": 0,
+    "same_as_baseline": false
+   },
+   "orden-populares": {
+    "http": 200,
+    "items": 15,
+    "first": [
+     "spider-man-un-nuevo-dia",
+     "los-juegos-del-hambre-amanecer-en-la-cosecha",
+     "clayface"
+    ],
+    "total": 20001,
+    "same_as_baseline": false
+   },
+   "orden-estrenos": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "persiguiendo-a-michael",
+     "the-perfect-christmas-date",
+     "las-cinco-calaveras"
+    ],
+    "total": 22651,
+    "same_as_baseline": false
+   },
+   "orden-recientes": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "ray-gunn",
+     "dreamquil",
+     "maserati-the-brothers"
+    ],
+    "total": 5171,
+    "same_as_baseline": true
+   }
+  },
+  "series.php": {
+   "genero-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "la-frontera-del-este",
+     "pesadillas-la-desaparicion",
+     "secret-level"
+    ],
+    "total": 834,
+    "same_as_baseline": false
+   },
+   "genero-accion-tilde": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "la-frontera-del-este",
+     "pesadillas-la-desaparicion",
+     "secret-level"
+    ],
+    "total": 834,
+    "same_as_baseline": false
+   },
+   "categoria-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "el-don",
+     "andrew-tate-toxic-empire",
+     "los-segelstrom-el-arte-del-engano"
+    ],
+    "total": 1852,
+    "same_as_baseline": true
+   },
+   "genre-accion": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "el-don",
+     "andrew-tate-toxic-empire",
+     "los-segelstrom-el-arte-del-engano"
+    ],
+    "total": 1852,
+    "same_as_baseline": true
+   },
+   "genero-id28": {
+    "http": 200,
+    "items": 0,
+    "first": [],
+    "total": 0,
+    "same_as_baseline": false
+   },
+   "orden-populares": {
+    "http": 200,
+    "items": 17,
+    "first": [
+     "los-simpson",
+     "mentes-criminales",
+     "el-senor-de-los-anillos-los-anillos-de-poder"
+    ],
+    "total": 20001,
+    "same_as_baseline": false
+   },
+   "orden-estrenos": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "el-don",
+     "joya-sagrada",
+     "seveso-il-disastro-della-diossina"
+    ],
+    "total": 5395,
+    "same_as_baseline": false
+   },
+   "orden-recientes": {
+    "http": 200,
+    "items": 30,
+    "first": [
+     "el-don",
+     "andrew-tate-toxic-empire",
+     "los-segelstrom-el-arte-del-engano"
+    ],
+    "total": 1852,
+    "same_as_baseline": true
+   }
+  }
+ },
+ "genre_probe": {
+  "accion": {
+   "http": 200,
+   "items": 30,
+   "total": 4256,
+   "first": [
+    "noche-de-paz-2",
+    "en-busca-del-saco-magico"
+   ],
+   "generos": [
+    "Acción, Comedia",
+    "Fantasía, Comedia, Familia, Acción"
+   ]
+  },
+  "animacion": {
+   "http": 200,
+   "items": 30,
+   "total": 1830,
+   "first": [
+    "diary-of-a-wimpy-kid-christmas-the-getaway",
+    "ray-gunn"
+   ],
+   "generos": [
+    "Animación, Comedia, Familia",
+    "Animación, Ciencia ficción, Crimen, Misterio"
+   ]
+  },
+  "anime": {
+   "http": 200,
+   "items": 30,
+   "total": 386,
+   "first": [
+    "puella-magi-madoka-magica-the-movie--walpurgisnacht-rising",
+    "la-heroina-del-lazo"
+   ],
+   "generos": [
+    "Animación, Drama, Misterio, Fantasía",
+    "Animación, Fantasía, Drama, Acción"
+   ]
+  },
+  "aventura": {
+   "http": 200,
+   "items": 30,
+   "total": 2541,
+   "first": [
+    "dasher",
+    "hermanastras"
+   ],
+   "generos": [
+    "Animación, Aventura, Comedia, Familia, Fantasía",
+    "Animación, Fantasía, Comedia, Familia, Aventura"
+   ]
+  },
+  "ciencia ficcion": {
+   "http": 200,
+   "items": 30,
+   "total": 2016,
+   "first": [
+    "ray-gunn",
+    "amphibi-man"
+   ],
+   "generos": [
+    "Animación, Ciencia ficción, Crimen, Misterio",
+    "Terror, Ciencia ficción"
+   ]
+  },
+  "comedia": {
+   "http": 200,
+   "items": 30,
+   "total": 6497,
+   "first": [
+    "persiguiendo-a-michael",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ],
+   "generos": [
+    "Drama, Comedia, Música",
+    "Animación, Comedia, Familia"
+   ]
+  },
+  "crimen": {
+   "http": 200,
+   "items": 30,
+   "total": 2537,
+   "first": [
+    "quien-mato-a-la-viuda-del-banquero",
+    "ray-gunn"
+   ],
+   "generos": [
+    "Documental, Crimen",
+    "Animación, Ciencia ficción, Crimen, Misterio"
+   ]
+  },
+  "drama": {
+   "http": 200,
+   "items": 30,
+   "total": 9122,
+   "first": [
+    "persiguiendo-a-michael",
+    "las-cinco-calaveras"
+   ],
+   "generos": [
+    "Drama, Comedia, Música",
+    "Misterio, Drama"
+   ]
+  },
+  "fantasia": {
+   "http": 200,
+   "items": 30,
+   "total": 1965,
+   "first": [
+    "in-a-holidaze",
+    "en-busca-del-saco-magico"
+   ],
+   "generos": [
+    "Romance, Comedia, Fantasía",
+    "Fantasía, Comedia, Familia, Acción"
+   ]
+  },
+  "suspense": {
+   "http": 200,
+   "items": 30,
+   "total": 5857,
+   "first": [
+    "secretos",
+    "las-nuevas-desventuras-de-cliff-booth"
+   ],
+   "generos": [
+    "Suspense, Drama",
+    "Suspense, Crimen"
+   ]
+  },
+  "terror": {
+   "http": 200,
+   "items": 30,
+   "total": 3887,
+   "first": [
+    "unholy-night",
+    "santaphobia"
+   ],
+   "generos": [
+    "Terror, Comedia",
+    "Terror"
+   ]
+  },
+  "dorama": {
+   "http": 200,
+   "items": 0,
+   "total": 0,
+   "first": [],
+   "generos": []
+  }
+ },
+ "series_genre_probe": {
+  "accion": {
+   "http": 200,
+   "items": 30,
+   "total": 834,
+   "generos": [
+    "Guerra, Acción, Aventura, Misterio",
+    "Acción, Aventura, Ciencia ficción, Fantasía, Comedia"
+   ]
+  },
+  "anime": {
+   "http": 200,
+   "items": 30,
+   "total": 676,
+   "generos": [
+    "Animación, Drama, Sci-Fi & Fantasy, Misterio",
+    "Action & Adventure, Sci-Fi & Fantasy, Animación"
+   ]
+  },
+  "dorama": {
+   "http": 200,
+   "items": 30,
+   "total": 250,
+   "generos": [
+    "Drama, Action & Adventure",
+    "Drama"
+   ]
+  }
+ },
+ "extra_filters": {
+  "audio-latino": {
+   "http": 200,
+   "items": 30,
+   "total": 16311,
+   "first": [
+    "the-perfect-christmas-date",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ]
+  },
+  "idioma-latino": {
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  },
+  "plataforma-netflix": {
+   "http": 200,
+   "items": 30,
+   "total": 6336,
+   "first": [
+    "the-perfect-christmas-date",
+    "quien-mato-a-la-viuda-del-banquero"
+   ]
+  },
+  "tipo-anime": {
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  }
+ },
+ "populares_page2": {
+  "movies.php": {
+   "http": 200,
+   "items": 19,
+   "first": [
+    "duna-parte-dos",
+    "hechizo-bienvenidos-a-hexe"
+   ],
+   "total_paginas": "1001"
+  },
+  "series.php": {
+   "http": 200,
+   "items": 9,
+   "first": [
+    "los-vigilantes",
+    "ozark"
+   ],
+   "total_paginas": "1001"
+  }
+ },
+ "home_filters": {
+  "pelis-audio-latino": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "latino",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 16311,
+   "first": [
+    "the-perfect-christmas-date",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ]
+  },
+  "pelis-audio-espanol": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "espanol",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 761,
+   "first": [
+    "las-cinco-calaveras",
+    "quien-mato-a-la-viuda-del-banquero"
+   ]
+  },
+  "pelis-audio-castellano": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "castellano",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 9962,
+   "first": [
+    "persiguiendo-a-michael",
+    "las-cinco-calaveras"
+   ]
+  },
+  "pelis-audio-subtitulado": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "subtitulado",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 12854,
+   "first": [
+    "the-gallerist",
+    "unholy-night"
+   ]
+  },
+  "series-audio-latino": {
+   "endpoint": "series.php",
+   "query": {
+    "audio": "latino",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 3792,
+   "first": [
+    "el-don",
+    "joya-sagrada"
+   ]
+  },
+  "series-plataforma-netflix": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "netflix",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2134,
+   "first": [
+    "todo-el-amor-que-guardamos",
+    "amada-mia-la-esencia-del-deseo"
+   ]
+  },
+  "series-plataforma-hbo": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "hbo max",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 727,
+   "first": [
+    "seveso-il-disastro-della-diossina",
+    "los-segelstrom-el-arte-del-engano"
+   ]
+  },
+  "series-plataforma-disney": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "disney plus",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 778,
+   "first": [
+    "vienna-game",
+    "get-huge-looksmaxxing-to-death"
+   ]
+  },
+  "series-plataforma-amazon": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "amazon video",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2390,
+   "first": [
+    "el-chico-que-robo-miles-de-millones",
+    "de-nueve-a-seis"
+   ]
+  },
+  "series-plataforma-prime": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "prime video",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 0,
+   "total": 0,
+   "first": []
+  },
+  "series-orden-ultimos-episodios": {
+   "endpoint": "series.php",
+   "query": {
+    "orden": "ultimos-episodios",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 5395,
+   "first": [
+    "bluey",
+    "el-don"
+   ]
+  },
+  "series-orden-recientes": {
+   "endpoint": "series.php",
+   "query": {
+    "orden": "recientes",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 1852,
+   "first": [
+    "el-don",
+    "andrew-tate-toxic-empire"
+   ]
+  },
+  "pelis-orden-recientes": {
+   "endpoint": "movies.php",
+   "query": {
+    "orden": "recientes",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  },
+  "pelis-genero-ciencia-ficcion": {
+   "endpoint": "movies.php",
+   "query": {
+    "genero": "ciencia ficcion",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2016,
+   "first": [
+    "ray-gunn",
+    "amphibi-man"
+   ]
+  },
+  "pelis-genero-animacion-p2": {
+   "endpoint": "movies.php",
+   "query": {
+    "genero": "animacion",
+    "pagina": "2"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 1830,
+   "first": [
+    "storm-on-sesame-street",
+    "snoopy-presents-theres-no-place-like-home-snoopy"
+   ]
+  }
+ },
+ "search_filters": {
+  "buscar-genero": {
+   "http": 400,
+   "items": 0,
+   "first": []
+  },
+  "buscar-vacio": {
+   "http": 400,
+   "items": 0,
+   "first": []
   }
  },
  "negative": {

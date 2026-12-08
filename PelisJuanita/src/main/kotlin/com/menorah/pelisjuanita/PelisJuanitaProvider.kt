@@ -160,21 +160,78 @@ class PelisJuanitaProvider internal constructor(
         }
     }
 
-    /** Mapea las secciones del home a los filtros de la API de la app (endpoints /tv/app). */
-    private suspend fun fetchAppCatalogSection(sectionData: String, page: Int): PelisJuanitaAppCatalogPage? {
+    /**
+     * Plan de una fila del home: qué parámetros entiende el backend para esa sección.
+     * `filtered = true` significa que la fila es temática (género, audio, plataforma, populares,
+     * estrenos): si la API y la web fallan NO se debe rellenar con el catálogo genérico, porque
+     * mostraría títulos que no corresponden (era el fallo de las filas «siempre iguales»).
+     */
+    private data class HomeSectionPlan(
+        val apiParams: Map<String, String>,
+        val series: Boolean,
+        val filtered: Boolean,
+        val genreToken: String? = null,
+    )
+
+    /**
+     * Valores aceptados por el backend, verificados en vivo:
+     * `movies.php?genero=accion|animacion|anime|aventura|ciencia ficcion|comedia|crimen|drama|
+     * fantasia|suspense|terror` (4 256 películas en acción frente a 5 171 del catálogo total) y
+     * `series.php?genero=accion|anime|dorama`; `orden=recientes|estrenos|populares` en ambos.
+     */
+    private fun normalizeFilterValue(raw: String): String {
+        val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+        val plain = java.text.Normalizer.normalize(decoded, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+        return plain.trim().lowercase().replace(Regex("\\s+"), " ")
+    }
+
+    private fun homeSectionPlan(sectionData: String): HomeSectionPlan? {
         val parts = sectionData.split(':', limit = 3)
         val kind = parts.getOrNull(0).orEmpty()
         val tipo = parts.getOrNull(1).orEmpty()
-        return when {
-            kind == "pelis" && tipo == "estrenos" -> withAppApi { it.fetchMoviesCatalog("estrenos", page) }
-            kind == "pelis" && tipo == "ultimas-agregadas" -> withAppApi { it.fetchMoviesCatalog("recientes", page) }
-            kind == "pelis" && tipo == "populares" -> withAppApi { it.fetchMoviesCatalog("populares", page) }
-            // series.php ignora el filtro (devuelve el catálogo completo por antigüedad),
-            // así que solo alimentamos la sección de últimas series con la API.
-            kind == "series" && tipo == "ultimas-agregadas" -> withAppApi { it.fetchSeriesCatalog(page) }
+        val rawParam = parts.getOrNull(2).orEmpty()
+        val param = normalizeFilterValue(rawParam)
+        val series = kind == "series"
+        return when (tipo) {
+            "genero" -> if (param.isBlank()) null else HomeSectionPlan(
+                apiParams = mapOf("genero" to param),
+                series = series,
+                filtered = true,
+                genreToken = param,
+            )
+            "audio" -> if (param.isBlank()) null else HomeSectionPlan(
+                apiParams = mapOf("audio" to param),
+                series = series,
+                filtered = true,
+            )
+            // Verificado en vivo: `netflix`, `hbo max`, `disney plus` y `amazon video` sí filtran
+            // (2 134 / 727 / 778 / 2 390 series); `prime video` devuelve 0.
+            "plataforma" -> if (param.isBlank()) null else HomeSectionPlan(
+                apiParams = mapOf("plataforma" to param.replace('-', ' ')),
+                series = true,
+                filtered = true,
+            )
+            "populares" -> HomeSectionPlan(mapOf("orden" to "populares"), series, filtered = true)
+            "estrenos" -> HomeSectionPlan(mapOf("orden" to "estrenos"), series, filtered = true)
+            "ultimas-agregadas" -> HomeSectionPlan(mapOf("orden" to "recientes"), series, filtered = false)
+            // `series.php?orden=ultimos-episodios` devuelve otra página que `orden=recientes`
+            // (6 395 frente a 1 852 registros), así que la fila no repite «Últimas Series».
+            "ultimos-episodios" ->
+                HomeSectionPlan(mapOf("orden" to "ultimos-episodios"), true, filtered = false)
             else -> null
         }
     }
+
+    /** Mapea las secciones del home a los filtros de la API de la app (endpoints /tv/app). */
+    private suspend fun fetchAppCatalogSection(plan: HomeSectionPlan, page: Int): PelisJuanitaAppCatalogPage? =
+        withAppApi { api ->
+            if (plan.series) {
+                api.fetchSeriesCatalogBy(plan.apiParams, page)
+            } else {
+                api.fetchMoviesCatalogBy(plan.apiParams, page)
+            }
+        }
 
     private fun appCatalogItemToSearchResponse(item: PelisJuanitaAppCatalogItem): SearchResponse =
         toSearchResponse(item)
@@ -406,8 +463,10 @@ class PelisJuanitaProvider internal constructor(
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
+        val plan = homeSectionPlan(request.data)
+
         // 1) API de la app con pj_token (sin verificación humana)
-        val appPage = fetchAppCatalogSection(request.data, page)
+        val appPage = plan?.let { fetchAppCatalogSection(it, page) }
         if (appPage != null && appPage.items.isNotEmpty()) {
             return newHomePageResponse(
                 list = HomePageList(
@@ -446,15 +505,27 @@ class PelisJuanitaProvider internal constructor(
             }
         }
 
-        // Public catalog fallback via /tv/app/buscar.php before human verification
+        // Respaldo público (/tv/app/buscar.php). Solo vale para las filas generales: en las
+        // temáticas el catálogo público no respeta el filtro pedido (serían «los mismos títulos
+        // de siempre»), así que se descartan los que no coincidan con el género y se oculta la
+        // fila si no queda nada.
         val publicPage = fetchPublicCatalogPage(page) ?: return null
         val wantSeries = !req.isMovies
-        val filtered = if (wantSeries) {
+        val base = if (wantSeries) {
             fetchPublicSeriesItems(page, publicPage)
         } else {
             val movies = publicPage.items.filter { it.kind == PelisJuanitaItemKind.Movie }
             movies.ifEmpty { publicPage.items }
         }
+        val matchesPlan: (PelisJuanitaSearchRecord) -> Boolean = { record ->
+            when {
+                plan == null || !plan.filtered -> true
+                plan.genreToken == null -> false
+                else -> record.genres.any { normalizeFilterValue(it).contains(plan.genreToken) }
+            }
+        }
+        val filtered = base.filter(matchesPlan)
+        if (filtered.isEmpty() && plan?.filtered == true) return null
 
         return newHomePageResponse(
             list = HomePageList(

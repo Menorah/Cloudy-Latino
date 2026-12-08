@@ -305,6 +305,200 @@ def main() -> int:
         )
     REPORT["param_variants"] = variants
 
+    # ---------------------------------------------------------------- secciones del home
+    # ¿De dónde salen las filas de la portada (géneros, populares…)? `home.php` es la portada
+    # de la app; `movies.php`/`series.php` podrían aceptar filtros por género. Se comparan
+    # primeras posiciones con la línea base (`orden=recientes`) para detectar filtros ignorados.
+    home_sections: list[dict[str, object]] = []
+    try:
+        c, b = get(build("home.php", {}, seed))
+        parsed = json.loads(b)
+    except Exception:  # noqa: BLE001
+        c, b, parsed = 0, "", None
+    if isinstance(parsed, dict):
+        REPORT["home_parsed_keys"] = sorted(parsed.keys())[:12]
+    for entry in (parsed.get("sections") or parsed.get("secciones") or parsed.get("datos") or []) if isinstance(parsed, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("categoria") or entry.get("nombre") or entry.get("titulo") or ""
+        data = entry.get("data") or entry.get("datos") or entry.get("items") or entry.get("peliculas") or []
+        slugs = [d.get("slug") for d in data if isinstance(d, dict) and d.get("slug")][:3]
+        home_sections.append({"name": name, "items": len(data), "slugs": slugs})
+    REPORT["home_sections"] = home_sections
+    notice(
+        "home secciones="
+        + " | ".join(f"{h['name']}({h['items']}):{','.join(str(x) for x in h['slugs'])}" for h in home_sections)[:800]
+    )
+
+    # Campos por ítem (¿hay género por registro para filtrar en el cliente?).
+    for label, endpoint in (("movie", "movies.php"), ("series", "series.php")):
+        c, b = get(build(endpoint, {"pagina": "1"}, seed))
+        try:
+            node = json.loads(b)
+            first_item = (node.get("datos") or [{}])[0]
+            REPORT.setdefault("item_fields", {})[label] = sorted(first_item.keys())
+            REPORT.setdefault("item_genero", {})[label] = first_item.get("genero")
+        except Exception:  # noqa: BLE001
+            REPORT.setdefault("item_fields", {})[label] = []
+    notice(
+        "campos movie="
+        + ",".join(str(x) for x in REPORT.get("item_fields", {}).get("movie", []))[:400]
+    )
+
+    # Filtros candidatos por género / populares.
+    genre_queries = [
+        ("genero-accion", {"genero": "accion", "pagina": "1"}),
+        ("genero-accion-tilde", {"genero": "Acción", "pagina": "1"}),
+        ("categoria-accion", {"categoria": "accion", "pagina": "1"}),
+        ("genre-accion", {"genre": "accion", "pagina": "1"}),
+        ("genero-id28", {"genero": "28", "pagina": "1"}),
+        ("orden-populares", {"orden": "populares", "pagina": "1"}),
+        ("orden-estrenos", {"orden": "estrenos", "pagina": "1"}),
+        ("orden-recientes", {"orden": "recientes", "pagina": "1"}),
+    ]
+    for endpoint in ("movies.php", "series.php"):
+        baseline = None
+        table: dict[str, object] = {}
+        for label, query in genre_queries:
+            c, b = get(build(endpoint, query, seed))
+            slugs = re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:3]
+            total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+            if label == "orden-recientes":
+                baseline = slugs
+            table[label] = {
+                "http": c,
+                "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+                "first": slugs,
+                "total": int(total.group(1)) if total else None,
+            }
+            time.sleep(0.35)
+        for label, row in table.items():
+            row["same_as_baseline"] = row["first"] == baseline
+        REPORT.setdefault("section_variants", {})[endpoint] = table
+        notice(
+            endpoint + " "
+            + " | ".join(
+                f"{k}:{v['items']}i/{v['total']}t/{','.join(v['first'][:1])}"
+                + ("" if k == "orden-recientes" else ("=base" if v["same_as_baseline"] else "*"))
+                for k, v in table.items()
+            )
+        )
+
+    # Valores de `genero=` (etiquetas del APK) y filtros de audio/plataforma.
+    candidate_genres = [
+        "accion", "animacion", "anime", "aventura", "ciencia ficcion", "comedia",
+        "crimen", "drama", "fantasia", "suspense", "terror", "dorama",
+    ]
+    genre_probe: dict[str, object] = {}
+    for value in candidate_genres:
+        c, b = get(build("movies.php", {"genero": value, "pagina": "1"}, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        genres = re.findall(r'"genero"\s*:\s*"([^"]{0,80})"', b)[:2]
+        genre_probe[value] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2],
+            "generos": genres,
+        }
+        time.sleep(0.3)
+    REPORT["genre_probe"] = genre_probe
+    notice(
+        "generos pelis: "
+        + " | ".join(f"{k}={v['items']}i/{v['total']}t" for k, v in genre_probe.items())[:800]
+    )
+
+    series_genre: dict[str, object] = {}
+    for value in ("accion", "anime", "dorama"):
+        c, b = get(build("series.php", {"genero": value, "pagina": "1"}, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        series_genre[value] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "generos": re.findall(r'"genero"\s*:\s*"([^"]{0,80})"', b)[:2],
+        }
+        time.sleep(0.3)
+    REPORT["series_genre_probe"] = series_genre
+    notice("generos series: " + " | ".join(f"{k}={v['items']}i/{v['total']}t" for k, v in series_genre.items()))
+
+    for label, query in (
+        ("audio-latino", {"audio": "latino", "pagina": "1"}),
+        ("idioma-latino", {"idioma": "latino", "pagina": "1"}),
+        ("plataforma-netflix", {"plataforma": "netflix", "pagina": "1"}),
+        ("tipo-anime", {"tipo": "anime", "pagina": "1"}),
+    ):
+        c, b = get(build("movies.php", query, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        REPORT.setdefault("extra_filters", {})[label] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2],
+        }
+        notice(f"{label} http={c} items={REPORT['extra_filters'][label]['items']}")
+
+    # Paginación de los órdenes "populares" (¿sirve pagina=2?).
+    for endpoint in ("movies.php", "series.php"):
+        c2, b2 = get(build(endpoint, {"orden": "populares", "pagina": "2"}, seed))
+        REPORT.setdefault("populares_page2", {})[endpoint] = {
+            "http": c2,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b2)),
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b2)[:2],
+            "total_paginas": (re.search(r'"total_paginas"\s*:\s*(\d+)', b2) or [None, None])[1],
+        }
+        notice(f"{endpoint} populares p2 items={REPORT['populares_page2'][endpoint]['items']}")
+        time.sleep(0.3)
+
+    # Valores de filtros que usa el home del complemento (audio, plataforma, ordenes).
+    home_filters: dict[str, object] = {}
+    for label, endpoint, query in (
+        ("pelis-audio-latino", "movies.php", {"audio": "latino"}),
+        ("pelis-audio-espanol", "movies.php", {"audio": "espanol"}),
+        ("pelis-audio-castellano", "movies.php", {"audio": "castellano"}),
+        ("pelis-audio-subtitulado", "movies.php", {"audio": "subtitulado"}),
+        ("series-audio-latino", "series.php", {"audio": "latino"}),
+        ("series-plataforma-netflix", "series.php", {"plataforma": "netflix"}),
+        ("series-plataforma-hbo", "series.php", {"plataforma": "hbo max"}),
+        ("series-plataforma-disney", "series.php", {"plataforma": "disney plus"}),
+        ("series-plataforma-amazon", "series.php", {"plataforma": "amazon video"}),
+        ("series-plataforma-prime", "series.php", {"plataforma": "prime video"}),
+        ("series-orden-ultimos-episodios", "series.php", {"orden": "ultimos-episodios"}),
+        ("series-orden-recientes", "series.php", {"orden": "recientes"}),
+        ("pelis-orden-recientes", "movies.php", {"orden": "recientes"}),
+        ("pelis-genero-ciencia-ficcion", "movies.php", {"genero": "ciencia ficcion"}),
+        ("pelis-genero-animacion-p2", "movies.php", {"genero": "animacion", "pagina": "2"}),
+    ):
+        q = dict(query)
+        q.setdefault("pagina", "1")
+        c, b = get(build(endpoint, q, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        first = re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2]
+        home_filters[label] = {
+            "endpoint": endpoint,
+            "query": q,
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": first,
+        }
+        notice(f"{label} http={c} items={home_filters[label]['items']} total={home_filters[label]['total']} first={first[:1]}")
+        time.sleep(0.35)
+    REPORT["home_filters"] = home_filters
+
+    # ¿buscar.php acepta filtros de género sin consulta?
+    for label, query in (
+        ("buscar-genero", {"q": "", "genero": "accion", "pagina": "1"}),
+        ("buscar-vacio", {"q": "", "pagina": "1"}),
+    ):
+        c, b = get(build("buscar.php", query, seed))
+        REPORT.setdefault("search_filters", {})[label] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:3],
+        }
+        notice(f"{label} http={c} items={REPORT['search_filters'][label]['items']}")
+
     # Control negativo: token inválido debe ser 403.
     bad = f"{BASE}/movies.php?app_version=9&pj_token=deadbeef.1"
     code_bad, _ = get(bad)
