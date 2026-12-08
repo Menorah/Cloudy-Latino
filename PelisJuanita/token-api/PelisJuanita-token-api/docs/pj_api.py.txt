@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""
+pj_api.py v1 — Cliente de la API privada de Pelisjuanita (APK v1.9 / versionCode 9)
+
+Reconstruido por ingeniería inversa del APK "Pelisjuanita" (com.pelisjuanita.app):
+  - SPA en assets/public/assets/index-*.js  -> construye la URL con zr() y pide
+    el token a window.AndroidBridge.getSecurityToken(path, seed, rule).
+  - AndroidBridge.getSecurityToken (smali + JADX) -> SHA-256 de una cadena que
+    concatena: fingerprint SHA-256 del certificado de firma del APK,
+    nombre de paquete, "path", seed y el minuto Unix actual.
+  - version.php entrega sec_seed / sec_rule (públicamente).
+
+Flujo del APK (por esto NO ve captcha dentro de la app):
+  1) GET /tv/app/version.php            (sin token)
+  2) guarda sec_seed + sec_rule en localStorage
+  3) cada llamada a /tv/app/*.php firma con el certificado del APK
+
+Uso:
+  python3 pj_api.py version
+  python3 pj_api.py movies            [--pagina N] [--token T]
+  python3 pj_api.py series
+  python3 pj_api.py buscar "dune"
+  python3 pj_api.py canales
+  python3 pj_api.py home
+  python3 pj_api.py token             # imprime el token de este minuto
+
+Autorizado solo para uso educativo/personal sobre una API que la propia app
+expone. El token caduca cada 30 minutos (tolerancia ±30 min).
+"""
+import argparse
+import hashlib
+import json
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+# --- Constantes extraídas del APK (Pelisjuanita.apk, sha256 0eabb09c...) ---
+BASE = "https://pelisjuanita.com/tv/app"
+PKG = "com.pelisjuanita.app"
+# SHA-256 del DER del certificado X.509 de firma (android.content.pm.Signature.toByteArray())
+CERT_SHA256 = "9381e4d77c1d42a3d02472331249bed8e76a8df6af7082214ea8fcfc30aa653d"
+# Semilla por defecto de la SPA si version.php no responde
+DEFAULT_SEED = "pj_sec_seed_2026_init"
+DEFAULT_RULE = "r1"
+APP_VERSION = 9
+# Android WebView / app UA (el servidor exige un UA de navegador, no de librería)
+UA = (
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A.230805.001; wv) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 "
+    "Mobile Safari/537.36"
+)
+
+
+def make_token(seed: str, rule: str = DEFAULT_RULE, path: str = "",
+               cert: str = CERT_SHA256, pkg: str = PKG,
+               minute: int | None = None) -> str:
+    """Reproduce AndroidBridge.getSecurityToken(String path, String seed, String rule).
+
+    minute = (System.currentTimeMillis() / 1000) / 60  (división entera)
+    formatos según rule (r1 = por defecto; r2/r3/r4 existen en el APK):
+      r2 -> seed:minute:cert:path:pkg
+      r3 -> pkg:path:minute:seed:cert
+      r4 -> cert#seed#path#minute
+      resto (r1) -> cert:pkg:path:seed:minute
+    token = sha256(payload UTF-8).hexdigest() + "." + minute
+    """
+    m = int(time.time()) // 60 if minute is None else minute
+    if rule == "r2":
+        payload = f"{seed}:{m}:{cert}:{path}:{pkg}"
+    elif rule == "r3":
+        payload = f"{pkg}:{path}:{m}:{seed}:{cert}"
+    elif rule == "r4":
+        payload = f"{cert}#{seed}#{path}#{m}"
+    else:  # r1
+        payload = f"{cert}:{pkg}:{path}:{seed}:{m}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest() + "." + str(m)
+
+
+def http_get(url: str, timeout: int = 25):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def get_version() -> dict:
+    """GET version.php (sin token): entrega sec_rule, sec_seed y datos de update."""
+    status, body = http_get(f"{BASE}/version.php?app_version={APP_VERSION}")
+    if status != 200:
+        raise RuntimeError(f"version.php -> HTTP {status}")
+    return json.loads(body)
+
+
+def call(endpoint: str, params: dict | None = None, token: str | None = None):
+    """Llama a un endpoint firmado: agrega app_version + pj_token."""
+    ver = {}
+    try:
+        ver = get_version()
+    except Exception as e:
+        print(f"[!] version.php no disponible ({e}); usando seed por defecto",
+              file=sys.stderr)
+    seed = str(ver.get("sec_seed") or DEFAULT_SEED)
+    rule = str(ver.get("sec_rule") or DEFAULT_RULE)
+    tok = token or make_token(seed, rule)
+    q = dict(params or {})
+    q["app_version"] = APP_VERSION
+    q["pj_token"] = tok
+    url = f"{BASE}/{endpoint}?{urllib.parse.urlencode(q)}"
+    status, body = http_get(url)
+    if status != 200:
+        print(f"[!] {endpoint} -> HTTP {status}: {body[:200]!r}", file=sys.stderr)
+        sys.exit(1)
+    return json.loads(body)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Cliente PoC de la API del APK Pelisjuanita")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("version", help="metadata pública (seed/rule)")
+    sub.add_parser("token", help="token del minuto actual")
+    pm = sub.add_parser("movies"); pm.add_argument("--pagina", type=int, default=1)
+    sub.add_parser("series")
+    ps = sub.add_parser("buscar"); ps.add_argument("q")
+    sub.add_parser("canales")
+    sub.add_parser("home")
+    args = ap.parse_args()
+
+    if args.cmd == "version":
+        print(json.dumps(get_version(), indent=2, ensure_ascii=False))
+        return
+    if args.cmd == "token":
+        v = get_version()
+        print(make_token(str(v.get("sec_seed") or DEFAULT_SEED),
+                         str(v.get("sec_rule") or DEFAULT_RULE)))
+        return
+
+    if args.cmd == "movies":
+        data = call("movies.php", {"pagina": args.pagina})
+    elif args.cmd == "series":
+        data = call("series.php")
+    elif args.cmd == "buscar":
+        data = call("buscar.php", {"q": args.q})
+    elif args.cmd == "canales":
+        data = call("canales_json.php")
+    else:
+        data = call("home.php")
+
+    # resumen legible
+    rows = data.get("datos") or data.get("data") or (
+        data if isinstance(data, list) else [])
+    print(f"status={data.get('status', '?')}  items={len(rows)}  "
+          f"total={data.get('total_registros', '?')}")
+    for it in rows[:5]:
+        title = it.get("titulo") or it.get("nombre") or it.get("title") or "?"
+        slug = it.get("slug") or ""
+        print(f"  - {title}  [{slug}]")
+
+
+if __name__ == "__main__":
+    main()

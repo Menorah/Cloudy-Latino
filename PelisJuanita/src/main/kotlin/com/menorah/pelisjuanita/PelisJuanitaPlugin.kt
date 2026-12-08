@@ -9,9 +9,12 @@ class PelisJuanitaPlugin : Plugin() {
     override fun load(context: Context) {
         PelisJuanitaAppContextHolder.register(context)
         val sessionStore = AndroidPelisJuanitaSessionStore(context)
-        val provider = PelisJuanitaProvider(context, sessionStore)
+        val appApiStore = PelisJuanitaAppApiStore(context)
+        PelisJuanitaPreferences.migrateLegacyTokenSettings(context, appApiStore)
+        val appApi = PelisJuanitaAppApi(appApiStore)
+        val provider = PelisJuanitaProvider(context, sessionStore, appApi)
         openSettings = { ctx ->
-            PelisJuanitaVerificationDialog.show(ctx, sessionStore) {
+            PelisJuanitaSettingsDialog.show(ctx, appApi, sessionStore) {
                 provider.clearCaches()
             }
         }

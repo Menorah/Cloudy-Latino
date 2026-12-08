@@ -1,6 +1,7 @@
 package com.menorah.pelisjuanita
 
 import android.content.Context
+import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
@@ -18,10 +19,11 @@ import java.util.Collections
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
-class PelisJuanitaProvider(
+class PelisJuanitaProvider internal constructor(
     private val appContext: Context? = null,
     private val sessionStore: PelisJuanitaSessionStore =
         appContext?.let { AndroidPelisJuanitaSessionStore(it) } ?: InMemoryPelisJuanitaSessionStore(),
+    private val appApi: PelisJuanitaAppApi? = null,
 ) : MainAPI() {
 
     override var mainUrl = PelisJuanitaMarkup.MAIN_URL
@@ -92,6 +94,90 @@ class PelisJuanitaProvider(
         movieIdCache.clear()
         seriesIdCache.clear()
     }
+
+    // ------------------------------------------------------------ filtro de adultos
+
+    /** Slugs marcados como adultos (la API lo informa en el detalle con `es_adulto=1`). */
+    private val adultSlugCache = ConcurrentHashMap<String, Boolean>()
+
+    /** `true` si el título debe mostrarse según la preferencia «contenido para adultos». */
+    private fun includeInCatalog(slug: String): Boolean {
+        val ctx = appContext ?: return true
+        if (PelisJuanitaPreferences.showAdult(ctx)) return true
+        return adultSlugCache[slug] != true
+    }
+
+    private fun includeInCatalogUrl(url: String): Boolean {
+        val slug = PelisJuanitaMarkup.parseTargetUrl(url)?.slug ?: return true
+        return includeInCatalog(slug)
+    }
+
+    /** Aprende del detalle si el título es adulto (la API de la app expone `es_adulto`). */
+    private fun rememberAdultFlag(slug: String, detail: com.fasterxml.jackson.databind.JsonNode?) {
+        if (detail == null || adultSlugCache.containsKey(slug)) return
+        val raw = detail.get("es_adulto")?.asText("").orEmpty().trim()
+        if (raw.isEmpty()) return
+        adultSlugCache[slug] = raw == "1" || raw.equals("true", true)
+    }
+
+    // ------------------------------------------------------------ App API (pj_token)
+
+    private fun appApiOrNull(): PelisJuanitaAppApi? = appApi?.takeIf { it.isEnabled() }
+
+    private suspend fun <T> withAppApi(block: suspend (PelisJuanitaAppApi) -> T?): T? {
+        val api = appApiOrNull() ?: return null
+        return try {
+            block(api)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // El canal de la app es opcional: si falla se usa el flujo web. Se deja traza para
+            // poder diagnosticar desde Ajustes > Diagnóstico y desde `adb logcat`.
+            android.util.Log.w("PelisJuanita", "canal app: ${t.message}")
+            null
+        }
+    }
+
+    private fun toSearchResponse(item: PelisJuanitaAppCatalogItem): SearchResponse {
+        val url = if (item.kind == PelisJuanitaItemKind.Series) {
+            "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/${item.slug}"
+        } else {
+            "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/${item.slug}"
+        }
+        val tvType = if (item.kind == PelisJuanitaItemKind.Series) TvType.TvSeries else TvType.Movie
+        return if (tvType == TvType.TvSeries) {
+            newTvSeriesSearchResponse(item.title, url, TvType.TvSeries) {
+                this.posterUrl = item.posterUrl
+                this.year = item.year
+                this.score = Score.from10(item.rating)
+            }
+        } else {
+            newMovieSearchResponse(item.title, url, TvType.Movie) {
+                this.posterUrl = item.posterUrl
+                this.year = item.year
+                this.score = Score.from10(item.rating)
+            }
+        }
+    }
+
+    /** Mapea las secciones del home a los filtros de la API de la app (endpoints /tv/app). */
+    private suspend fun fetchAppCatalogSection(sectionData: String, page: Int): PelisJuanitaAppCatalogPage? {
+        val parts = sectionData.split(':', limit = 3)
+        val kind = parts.getOrNull(0).orEmpty()
+        val tipo = parts.getOrNull(1).orEmpty()
+        return when {
+            kind == "pelis" && tipo == "estrenos" -> withAppApi { it.fetchMoviesCatalog("estrenos", page) }
+            kind == "pelis" && tipo == "ultimas-agregadas" -> withAppApi { it.fetchMoviesCatalog("recientes", page) }
+            kind == "pelis" && tipo == "populares" -> withAppApi { it.fetchMoviesCatalog("populares", page) }
+            // series.php ignora el filtro (devuelve el catálogo completo por antigüedad),
+            // así que solo alimentamos la sección de últimas series con la API.
+            kind == "series" && tipo == "ultimas-agregadas" -> withAppApi { it.fetchSeriesCatalog(page) }
+            else -> null
+        }
+    }
+
+    private fun appCatalogItemToSearchResponse(item: PelisJuanitaAppCatalogItem): SearchResponse =
+        toSearchResponse(item)
 
     private data class FetchedSitePage(
         val code: Int,
@@ -320,6 +406,19 @@ class PelisJuanitaProvider(
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
+        // 1) API de la app con pj_token (sin verificación humana)
+        val appPage = fetchAppCatalogSection(request.data, page)
+        if (appPage != null && appPage.items.isNotEmpty()) {
+            return newHomePageResponse(
+                list = HomePageList(
+                    name = request.name,
+                    list = appPage.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
+                    isHorizontalImages = request.horizontalImages,
+                ),
+                hasNext = appPage.hasNext,
+            )
+        }
+
         val req = PelisJuanitaMarkup.buildCatalogRequest(request.data, page)
         val referer = if (req.isMovies) "$mainUrl/movies/" else "$mainUrl/series/"
         val fetched = fetchSite(
@@ -339,7 +438,7 @@ class PelisJuanitaProvider(
                 return newHomePageResponse(
                     list = HomePageList(
                         name = request.name,
-                        list = parsed.items.map(::toSearchResponse),
+                        list = parsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
                         isHorizontalImages = request.horizontalImages,
                     ),
                     hasNext = parsed.hasNext,
@@ -360,7 +459,7 @@ class PelisJuanitaProvider(
         return newHomePageResponse(
             list = HomePageList(
                 name = request.name,
-                list = filtered.map(::toSearchResponse),
+                list = filtered.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
                 isHorizontalImages = request.horizontalImages,
             ),
             hasNext = if (wantSeries) filtered.isNotEmpty() else publicPage.hasNext,
@@ -396,12 +495,23 @@ class PelisJuanitaProvider(
         val trimmed = PelisJuanitaMarkup.normalizeSearchQuery(query)
         if (trimmed.isEmpty()) return null
 
+        // 1) Buscar en la API de la app (buscar.php firmado con pj_token)
+        val appResult = withAppApi { api ->
+            runCatching { api.search(trimmed, page) }.getOrNull()
+        }?.takeIf { it.items.isNotEmpty() || !sessionStore.read().hasPhpSession() }
+        if (appResult != null) {
+            return newSearchResponseList(
+                list = appResult.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
+                hasNext = appResult.hasNext,
+            )
+        }
+
         val rawJson = fetchPublicJson(PelisJuanitaMarkup.buildSearchApiUrl(trimmed, page))
         val jsonPage = rawJson?.let { PelisJuanitaMarkup.parseSearchJson(it) }
         if (jsonPage != null && (jsonPage.items.isNotEmpty() || !sessionStore.read().hasPhpSession())) {
             cachePublicRecords(jsonPage.items)
             return newSearchResponseList(
-                list = jsonPage.items.map(::toSearchResponse),
+                list = jsonPage.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
                 hasNext = jsonPage.hasNext,
             )
         }
@@ -419,7 +529,10 @@ class PelisJuanitaProvider(
                 null
             }
             if (unifiedParsed != null && unifiedParsed.items.isNotEmpty()) {
-                return newSearchResponseList(unifiedParsed.items.map(::toSearchResponse), hasNext = unifiedParsed.hasNext)
+                return newSearchResponseList(
+                    unifiedParsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = unifiedParsed.hasNext,
+                )
             }
 
             val searchPageRes = fetchSite(
@@ -433,7 +546,10 @@ class PelisJuanitaProvider(
                 null
             }
             if (searchPageParsed != null && searchPageParsed.items.isNotEmpty()) {
-                return newSearchResponseList(searchPageParsed.items.map(::toSearchResponse), hasNext = searchPageParsed.hasNext)
+                return newSearchResponseList(
+                    searchPageParsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = searchPageParsed.hasNext,
+                )
             }
 
             val (mRes, sRes) = coroutineScope {
@@ -452,7 +568,10 @@ class PelisJuanitaProvider(
             val hasMore = (mRes.text.isNotBlank() && PelisJuanitaMarkup.parseCatalogHtml(mRes.text, page).hasNext) ||
                 (sRes.text.isNotBlank() && PelisJuanitaMarkup.parseCatalogHtml(sRes.text, page).hasNext)
             if (cards.isNotEmpty() || jsonPage == null) {
-                return newSearchResponseList(cards.map(::toSearchResponse), hasNext = hasMore)
+                return newSearchResponseList(
+                    cards.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = hasMore,
+                )
             }
         }
 
@@ -491,11 +610,121 @@ class PelisJuanitaProvider(
         return extracted to shell
     }
 
+    // ------------------------------------------------------------ App API load builders
+
+    private fun JsonNode?.textOr(field: String): String =
+        this?.get(field)?.asText("")?.trim().orEmpty()
+
+    private fun JsonNode?.intOrApp(field: String): Int? =
+        this?.get(field)?.asText("")?.trim()?.toIntOrNull()
+
+    private fun JsonNode?.doubleOrApp(field: String): Double? =
+        this?.get(field)?.asText("")?.trim()?.replace(',', '.')?.toDoubleOrNull()
+
+    private fun appYear(detail: com.fasterxml.jackson.databind.JsonNode?): Int? =
+        detail.textOr("año").ifBlank { detail.textOr("anio") }
+            .let { Regex("""\b(19\d{2}|20\d{2})\b""").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+
+    private suspend fun buildMovieLoadResponseFromApp(
+        api: PelisJuanitaAppApi,
+        slug: String,
+        publicUrl: String,
+    ): LoadResponse? {
+        val detail = api.fetchMovieDetail(slug) ?: return null
+        rememberAdultFlag(slug, detail)
+        val title = detail.textOr("titulo").ifBlank { detail.textOr("titulo2") }
+        if (title.isBlank()) return null
+        val genres = detail.textOr("genero").split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        val actors = detail.textOr("reparto")
+            .split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+            .take(20).map { Actor(it, null) }
+        return newMovieLoadResponse(title, publicUrl, TvType.Movie, publicUrl) {
+            val resolvedPoster = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            this.posterUrl = resolvedPoster
+            // Igual que en el flujo web: si `img_fondo` viene vacío se usa el póster como fondo.
+            this.backgroundPosterUrl = PelisJuanitaMarkup.resolveBackdropUrl(detail.get("img_fondo")?.asText())
+                ?: resolvedPoster
+            this.plot = detail.textOr("sinopsis").takeIf { it.isNotBlank() }
+            this.year = appYear(detail)
+            this.duration = detail.intOrApp("duracion")
+            this.score = Score.from10(detail.doubleOrApp("votos") ?: detail.doubleOrApp("averageRating"))
+            if (genres.isNotEmpty()) this.tags = genres
+            if (actors.isNotEmpty()) addActors(actors)
+            detail.textOr("trailer").takeIf { it.isNotBlank() }?.let { addTrailer(it) }
+        }
+    }
+
+    private suspend fun buildSeriesLoadResponseFromApp(
+        api: PelisJuanitaAppApi,
+        slug: String,
+    ): LoadResponse? {
+        val detail = api.fetchSeriesDetail(slug) ?: return null
+        rememberAdultFlag(slug, detail)
+        val title = detail.textOr("nombre")
+        if (title.isBlank()) return null
+        val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 40) ?: 1
+        val episodes = Collections.synchronizedList(mutableListOf<Episode>())
+        coroutineScope {
+            (1..seasonsCount).map { season ->
+                async(Dispatchers.IO) {
+                    seasonGate.withPermit {
+                        for (node in api.fetchSeasonEpisodes(slug, season)) {
+                            val epNum = node.textOr("enum").toIntOrNull() ?: continue
+                            val sNum = node.textOr("snum").toIntOrNull() ?: season
+                            val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }
+                            val epUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug/" +
+                                "${sNum.toString().padStart(2, '0')}x${epNum.toString().padStart(2, '0')}"
+                            val air = node.textOr("air_date").takeIf { it.isNotBlank() }
+                            val epPoster = node.get("img_frente")?.asText()
+                                ?.let { PelisJuanitaMarkup.resolvePosterUrl(it) }
+                            episodes.add(
+                                newEpisode(epUrl) {
+                                    this.name = epTitle
+                                    this.season = sNum
+                                    this.episode = epNum
+                                    this.runTime = node.intOrApp("duracion")
+                                    this.description = node.textOr("sinopsis").takeIf { it.isNotBlank() }
+                                    this.posterUrl = epPoster
+                                    air?.let { a -> this.addDate(a, "yyyy-MM-dd") }
+                                },
+                            )
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        if (episodes.isEmpty()) return null
+        val parentUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug"
+        val genres = detail.textOr("genero").split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        val actors = detail.textOr("reparto")
+            .split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+            .take(20).map { Actor(it, null) }
+        val sorted = episodes
+            .distinctBy { it.season to it.episode }
+            .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+        return newTvSeriesLoadResponse(title, parentUrl, TvType.TvSeries, sorted) {
+            val resolvedPoster = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            this.posterUrl = resolvedPoster
+            // Igual que en el flujo web: si `img_fondo` viene vacío se usa el póster como fondo.
+            this.backgroundPosterUrl = PelisJuanitaMarkup.resolveBackdropUrl(detail.get("img_fondo")?.asText())
+                ?: resolvedPoster
+            this.plot = detail.textOr("sinopsis").takeIf { it.isNotBlank() }
+            this.year = appYear(detail)
+            this.score = Score.from10(detail.doubleOrApp("votos") ?: detail.doubleOrApp("averageRating"))
+            if (genres.isNotEmpty()) this.tags = genres
+            if (actors.isNotEmpty()) addActors(actors)
+            detail.textOr("trailer").takeIf { it.isNotBlank() }?.let { addTrailer(it) }
+        }
+    }
+
     override suspend fun load(url: String): LoadResponse? {
         val normalizedUrl = PelisJuanitaMarkup.resolveSiteUrl(url) ?: return null
         val target = PelisJuanitaMarkup.parseTargetUrl(normalizedUrl) ?: return null
 
         if (target.isSeries) {
+            // 1) API de la app (pj_token): detalle y episodios sin verificación humana
+            withAppApi { api -> buildSeriesLoadResponseFromApp(api, target.slug) }?.let { return it }
+
             val parentUrl = target.parentSeriesUrl
             val shellRes = fetchSite(
                 url = PelisJuanitaMarkup.buildSerieShellUrl(target.slug),
@@ -644,6 +873,9 @@ class PelisJuanitaProvider(
         }
 
         // Movie
+        // 1) API de la app (pj_token): detalle completo sin verificación humana
+        withAppApi { api -> buildMovieLoadResponseFromApp(api, target.slug, target.publicUrl) }?.let { return it }
+
         val hasSession = sessionStore.read().hasPhpSession()
         val (movieId, initialShell) = if (hasSession) {
             resolveMovieIdAndShell(target.slug, fetchShellIfMissing = true)
@@ -762,6 +994,19 @@ class PelisJuanitaProvider(
         }
 
         val target = PelisJuanitaMarkup.parseTargetUrl(data) ?: return false
+
+        // 1) API de la app (pj_token): lista de servidores cifrada, sin verificación humana
+        val appSources = withAppApi { api ->
+            if (target.isSeries) {
+                api.fetchEpisodeServers(target.slug, target.season ?: 1, target.episode ?: 1)
+            } else {
+                api.fetchMovieServers(target.slug)
+            }
+        }
+        if (!appSources.isNullOrEmpty()) {
+            return resolveAndEmitSources(appSources, subtitleCallback, callback)
+        }
+
         var infoRes = if (target.isSeries) {
             val season = target.season ?: 1
             val episode = target.episode ?: 1
@@ -858,6 +1103,15 @@ class PelisJuanitaProvider(
         }
         if (rawSources.isEmpty()) return false
 
+        return resolveAndEmitSources(rawSources, subtitleCallback, callback)
+    }
+
+    /** Deduplica, prioriza por idioma/servidor y resuelve en paralelo todas las fuentes. */
+    private suspend fun resolveAndEmitSources(
+        rawSources: List<PelisJuanitaStreamSource>,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
         val langPriority = mapOf("Latino" to 0, "Español" to 1, "Subtitulado" to 2)
         val serverPriority = mapOf(
             "vimeus" to 0,

@@ -1,0 +1,33 @@
+name: Sonda API PelisJuanita (pj_token)
+# Comprueba contra el servidor real el canal /tv/app/*.php con el token del APK:
+# version.php (sec_rule/sec_seed), movies.php, buscar.php, home.php, series.php y el
+# descifrado AES de `servidores`. Solo lectura; no toca cookies ni captcha.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/pelisjuanita-api-probe.yml', 'scripts/probe_pelisjuanita_api.py']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sondear canal APK
+        shell: bash
+        run: |
+          set -uo pipefail
+          pip install --quiet cryptography
+          python3 scripts/probe_pelisjuanita_api.py | tee probe.log
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add PelisJuanita/probe/api-report.json 2>/dev/null || true
+          git commit -m "Add PelisJuanita API probe report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"

@@ -1,0 +1,17 @@
+seed=pj_seed_ncuJEqlQ2784Z4hxGw0X  rule=r1
+
+CASO                           STATUS  RESPUESTA
+token VALIDO (r1)                 200  {     "status": "success",     "sections": [         {      
+token seed FALSO                  403  {"error":true,"message":"Acceso no autorizado"}
+token cert FALSO                  403  {"error":true,"message":"Acceso no autorizado"}
+token pkg FALSO                   403  {"error":true,"message":"Acceso no autorizado"}
+token minuto -3                   200  {     "status": "success",     "sections": [         {      
+token minuto -2                   200  {     "status": "success",     "sections": [         {      
+token minuto -1                   200  {     "status": "success",     "sections": [         {      
+token minuto +1                   200  {     "status": "success",     "sections": [         {      
+token VALIDO + UA curl            403  Cloudflare-challenge
+
+movies.php             -> 200 (35368B) b'{"status":"success","pagina_actual":1,"por_pagina":30,"total_registros'
+series.php             -> 200 (32306B) b'{"status":"success","pagina_actual":1,"por_pagina":30,"total_registros'
+canales_json.php       -> 200 (106836B) b'[\n    {\n        "nombre": "A24",\n        "slug": "a24",\n        "m3u8"'
+buscar.php             -> 200 (25202B) b'{"status":"success","pagina_actual":1,"por_pagina":30,"total_registros'
