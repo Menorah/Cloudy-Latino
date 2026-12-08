@@ -166,12 +166,40 @@ def main() -> int:
 
     code, body = get(build("series.php", {"slug": "el-don", "t": "1", "e": "1"}, seed))
     ep_servers = decrypt_servers(body)
-    REPORT["episode"] = {"http": code, "servers": ep_servers}
-    notice(f"episode el-don 1x1 http={code} servers={len(ep_servers)}")
+    keys = re.findall(r'"([a-zA-Z_]+)"\s*:', body)
+    REPORT["episode"] = {
+        "http": code,
+        "servers": ep_servers,
+        "has_servidores": '"servidores"' in body,
+        "keys": sorted(set(keys))[:24],
+        "preview": re.sub(r"\s+", " ", body)[:300],
+    }
+    notice(f"episode el-don 1x1 http={code} servers={len(ep_servers)} servidores_key={'servidores' in body}")
+
+    # Variantes por si el episodio necesita otro slug/parámetros.
+    for label, query in (
+        ("slug-compuesto", {"slug": "el-don-1x1", "t": "1", "e": "1"}),
+        ("temporada-episodio", {"slug": "el-don", "temporada": "1", "episodio": "1"}),
+        ("slug-episodio", {"slug": "el-don-1x1"}),
+    ):
+        c2, b2 = get(build("series.php", query, seed))
+        s2 = decrypt_servers(b2)
+        REPORT.setdefault("episode_variants", {})[label] = {
+            "http": c2,
+            "servers": len(s2),
+            "has_servidores": '"servidores"' in b2,
+        }
+        notice(f"episodio {label} http={c2} servers={len(s2)} servidores_key={'servidores' in b2}")
 
     code, body = get(build("home.php", {}, seed))
     sections = re.findall(r'"categoria"\s*:\s*"([^"]+)"', body)
-    REPORT["home"] = {"http": code, "sections": sections}
+    first_section = body[body.find('"categoria"') - 80 : body.find('"categoria"') + 400] if '"categoria"' in body else ""
+    REPORT["home"] = {
+        "http": code,
+        "sections": sections,
+        "first_section_keys": sorted(set(re.findall(r'"([a-zA-Z_]+)"\s*:', first_section)))[:16],
+        "first_section_preview": re.sub(r"\s+", " ", first_section)[:300],
+    }
     notice(f"home http={code} secciones={len(sections)}")
 
     code, body = get(f"{BASE}/buscar.php?q=dune")
