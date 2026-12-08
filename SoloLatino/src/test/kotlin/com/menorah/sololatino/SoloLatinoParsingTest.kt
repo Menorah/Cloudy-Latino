@@ -95,7 +95,7 @@ class SoloLatinoParsingTest {
           <div class="card__info"><p class="card__title">Yellowjackets</p></div>
         </div>
         </body></html>
-    """.trimIndent()
+        """.trimIndent()
 
     @Test
     fun `las tarjetas de listado parsean titulo tipo rating y anyo`() {
@@ -447,7 +447,16 @@ class SoloLatinoParsingTest {
         val rev = b2.reversed()
         val shifted = buildString { for (c in rev) append((c.code + 3).toChar()) }
         val b1 = Base64.getEncoder().encodeToString(shifted.toByteArray(StandardCharsets.UTF_8))
-        val withNoise = b1.replace("A", "@$").replace("B", "^^")
+        // En los payloads reales de VOE los tokens (@$, ^^, ~@, %?, *~, !!, #&) se
+        // INSERTAN como separadores entre los caracteres base64; decodificar es
+        // quitarlos, no sustituir letras por ellos.
+        val withNoise = buildString {
+            val tokens = listOf("@\$", "^^", "~@", "%?", "*~", "!!", "#&")
+            b1.forEachIndexed { i, c ->
+                append(c)
+                if (i % 9 == 0) append(tokens[(i / 9) % tokens.size])
+            }
+        }
         val rot = buildString {
             for (c in withNoise) {
                 when (c) {
@@ -463,6 +472,18 @@ class SoloLatinoParsingTest {
         assertNotNull(decoded)
         assertEquals("https://cdn.voe/master.m3u8", decoded!!.path("source").asText())
         assertEquals("https://cdn.voe/ep1.mp4", decoded.path("direct_access_url").asText())
+    }
+
+    @Test
+    fun `el descifrador f7 resuelve un payload real de voe`() {
+        // Payload capturado de un espejo real de VOE (dic 2026); decodifica a un JSON
+        // con "source" (m3u8 firmado) y metadatos del reproductor.
+        val payload = "DQAk@\$GUp8~@AIk4%?IScx*~rI1o!!KUqM^^Jy19~@o1gq#&sHx1@\$KTkl~@oHki#&AScp^^rQkM^^KGAi^^AJMf~@rzkZ#&rwqT~@HUuV%?oHj5#&GTky*~rJ81~@MakM!!pTqc~@q0cq~@sH1T~@G2kV^^I1Ah!!KHME@\$rwEj~@G29a*~E1Oh#&JK1E^^Z1En^^KQMH%?FyO8~@KRqq@\$AyOX!!HzgA%?oIR3!!GSqp%?sTcU#&KKcZ*~pSO7!!ISqG@\$rS1T#&HGIR^^oIN2#&GSqG~@rSSo#&KUOR#&E1W9!!Z0qz@\$sI1f*~HU1Z*~oH97*~nyqD~@CT5j*~GGkV#&FIx3!!IT5J%?H2gL#&IRqq#&J2H1*~HGAz~@EJp1!!HKSM*~FTqB@\$M1cH~@oHH0%?G2Me%?J1t4!!M3On^^JSSi%?M29A~@ASIG*~JKOD@\$q3fm#&IQkL!!Fy15!!BUOA!!AIOU%?HwIV!!I1Vm@\$oyqG^^pS1T@\$HUcH^^E1S7#&Z1qq!!pSOg^^HKcz^^oIN3#&JSqF#&AxuK%?H31q*~IyqI@\$BScI%?r281!!MUMq*~J1kC@\$M3OE^^rxIY~@MmEE!!Jx93@\$paSy!!EI02~@KJf4*~FTqp#&KHya%?Az9n!!JKSm#&JSuc^^FHga~@FJ9W%?HwkH#&AyZm#&ESgy%?rQp1%?J3Wm^^pIj4~@A3Ob^^oyyn#&MJ9I!!E1W5^^rwED~@A25U^^Haf7#&Eyg7^^EU1C@\$MyIn!!KUy7@\$pTH2@\$CRcq!!rKcM#&KKui!!AI14~@JGIC~@MwD1*~MJ04%?Iy0m@\$JGMy%?sQE8~@M3yI%?pTIm~@M0gq%?AQkX%?MJ04*~EyWe@\$BUOz@\$oI1k~@nQyM#&FzEf!!IIqa#&oII9*~MU03~@Jx9k%?BScx%?pySn@\$KT00^^oTIh*~HIcC^^oJqn%?M3y6*~AR9z%?p31z#&ryIY@\$M3WA~@oSWf*~raOz%?AQj0!!Ma1M~@AIkg@\$FGIo~@Z1Sn*~KKki!!Fy1f!!ryMq!!sKgn@\$KUOm^^oHkh^^JGIa@\$rKgX@\$MJf8~@ATM9%?JGIp^^oHx1*~JmAE@\$Jy18^^o0cq~@oUcf~@GUMI!!JJuI~@GJ9D#&MT9U^^MmE6!!JTqi#&omMD%?MT99*~M3cz@\$sIR4@\$IScM#&oH1g*~HGD8~@AI1K%?JIuy^^BQuh~@I3WS^^F1yG!!GJkF!!oSD2!!Mz9M!!J2Mi~@GKSZ*~qwAM^^nJkd%?AJMm*~rmIq%?rSyh!!GQyZ%?Iy1k@\$FIca^^pGun#&KUMA#&Ex9f*~A1cq~@oUWg^^GT9I!!AJIU#&o3Sz*~Zmun*~M3yE#&pRj6#&q29F~@oSOo%?KKSW^^Jzqk%?BScp!!qwj0%?MKAI*~Jzqe@\$GHMC*~oRkf~@HzkL^^AI1e%?JGMq^^rRyX*~MJx8~@JzEh%?JIgp%?nIIY@\$MGEW#&pS1i~@IKOZ@\$qyt1%?MaMW^^pS05~@GUky%?p1In*~M2f8^^JJDm^^r1ca%?q01T!!G29E#&F2Ie^^KKOF@\$oSt1^^KJgM~@Ay14@\$FHcy%?nISk^^MKyi%?Fzq6#&FGIp%?nIIY@\$MGEW~@pS1i*~IKOZ@\$qwZ0@\$JwyZ#&sTM4@\$CScx!!Z0Io#&KT1A%?Ex9a~@q29F%?oUL1@\$KTgA#&FzI2*~FKOq~@oUcf^^GUMI#&JJuI#&GJ9D*~MT9U~@MmE6*~JTqi!!omMD%?MT99*~M3cz%?sIR4^^IScM!!oH1g@\$HGD8@\$AI1K%?JIuy@\$BQuh%?I3WS@\$F1yG%?ASqz^^sS1f%?MGkV^^pH0m~@KRqD*~sTMg!!HQj3#&AJMe*~KHMD%?ryug%?HQkR~@AzMj!!GU1D%?sQqJ!!HQqV!!I1Am~@KIMG@\$IIIW*~Hxum%?Z1qZ^^FGAH*~AGEj~@M0qE!!J1Ek*~M31q!!FIIk@\$IaSW!!Z1kH#&CRMo!!A0yM^^nUSm#&FIyK*~KIgq#&Izpm~@I29A%?I2ID#&HIuG*~o1H1^^MKuq@\$oSS9*~nz1E#&r25U#&HGtm@\$oI1j^^ERqD*~Z1EK*~HQkL!!pR19%?KRqD~@AxkU%?HwEh^^sIS7*~Z31z*~pSuh^^HQML@\$oyL2#&nxyz#&Imj1*~HKOq~@AyIS@\$FJ9p@\$G3Ak~@HGqE*~AIgG^^M1qC^^r01L#&MaOi^^E11g%?KIcq#&oR1M%?JGyE#&J1E6%?M1yG#&ZmkU^^HwEE#&I2I4~@GSgq!!Z1So~@KUp8!!Eyfm%?JGIz~@qx1o%?M3u6%?oTI2@\$B0yx#&BH1n~@Haum@\$F11i~@AScq!!Z2c9!!G2ME^^E1V4*~nyqD#&rKcM@\$HUb7^^Eygg^^ATkD#&sKgX%?MUy6@\$JI14~@omIq%?rSx1*~G2L0%?AJIg#&BSMq@\$Z1x2%?MKj0@\$sTq5^^IKOy~@p2qY!!KGD8%?FzIg#&BUkq#&sKZ1%?HKSS*~F2Ee#&HIqx*~pS1o*~HQIe*~AzI9~@A1cC%?pGun#&MUWE#&Jykg#&ATky^^oySn@\$G21a@\$Jzq5*~rwEC#&MaA9!!MacI#&F2ql*~GJkF#&oSt1~@KUkM!!AzI9#&GHMC~@oSEU@\$Map4%?Iy02*~ERqq@\$ATMU^^HJ5W^^AISh%?EJ1D~@AID1!!HJ1e@\$I1k8~@KRqF!!sRuj@\$HQqH~@FyOf*~GIqD~@Z0kf!!HzkL~@FzHm~@o0ca*~oUcJ!!KK17~@Jykj%?p21Z^^sSyX@\$KKA7*~AJMi^^AScx~@ZmkM~@KKMA%?Jyk9~@o0cq!!oUcT~@HUcR#&E1O6*~ERqD%?AUWg~@GT9m#&J2E9@\$CT9z!!o11j!!KGEA^^rRk2#&ERqF#&r3Wg^^GUWI*~Ay14%?JHcy^^nH1o*~KKOq*~Jzqf%?GHMC#&oSuj#&MKx4~@pRj5^^GRMq@\$nmkX*~MJ9A*~F2Mc@\$FHca%?n1In^^KQAM#&JzIf*~rzkZ~@paAk#&KQt3!!pTuh~@JIcy*~o1IU@\$Hzkl%?oHki!!IGIy@\$oGkM@\$KKMi#&pS1f#&ryMq@\$sKgn@\$KUOm~@oHk1!!HIcq!!pySj^^GUML@\$Jzq8%?IKSF!!oT5o*~KUMS!!pJMm!!FKOZ!!qyt1*~MaMW#&pS05#&GSMq@\$qyIo#&MQZ8^^ATq5~@nmIz%?oUcf#&GUSS!!pJE4@\$GRqK%?nIIj%?Mzf8^^pSj4#&GGMy%?Z1R2*~J3Wm^^pIj4^^A3Ob~@oyyn%?MJ9I^^E1W5*~ryyq*~pySn~@KT08%?Eyg3^^CQIp^^rSEn@\$MUyq%?J1k3%?JIcq^^sJ9o@\$KK1W!!AIk5@\$rwEC*~MaA9@\$MacI*~F2ql@\$GJkF~@oUcn%?MTf4#&pSk3^^JHgx!!Z01T^^G2kH%?F2Ek@\$o3Oz%?qmZ1@\$MGAI#&AzIf^^GJkF~@oQp1^^MKAI*~J2E9%?CRcz@\$nGj1@\$KKy7^^rRk2#&GTkZ~@BHkT%?MKkM%?Ayg5!!MmIy!!qx1T~@G2kZ*~oSWf#&nxca^^n0H2~@J3ya%?AJI2#&GHMC*~o1SY@\$MJgq*~pSWf~@IScq^^qx1n#&KUuM!!AIg5@\$MmIy#&qx1T~@G29M^^pJLm~@p21Z*~pGun@\$MUkW%?FzE9@\$GHMC#&oRkj%?IwyE*~AR9z#&qmAB!!ASSV#&IwIH%?J1D1*~KU1E*~AyOg@\$JSOm*~o1ql@\$pmAE^^sRuW@\$HaEW@\$pJL4~@oxyL%?AyOM*~IGId#&pIqS@\$pmMI@\$pT82^^IayM%?oJu2#&GJ9I#&FH1o~@I253~@Z115^^rxyJ^^ozgh^^JKyA!!oSWf~@oygq^^qH18!!nN==!!"
+        val decoded = SoloLatinoVoeDecoder.decryptF7Payload(payload)
+        assertNotNull("el payload real de VOE no decodific\u00f3", decoded)
+        val source = decoded!!.path("source").asText()
+        assertTrue("source no es un m3u8: \$source", source.contains(".m3u8"))
+        assertTrue("file_code vac\u00edo", decoded.path("file_code").asText().isNotBlank())
     }
 
     @Test
