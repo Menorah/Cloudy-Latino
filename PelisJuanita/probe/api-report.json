@@ -265,7 +265,80 @@
   "sections",
   "status"
  ],
- "home_sections": [],
+ "home_sections": [
+  {
+   "name": "Canales en Vivo",
+   "items": 21,
+   "slugs": [
+    "espn",
+    "telefe",
+    "tnt-sports"
+   ]
+  },
+  {
+   "name": "Películas Estrenos",
+   "items": 20,
+   "slugs": [
+    "persiguiendo-a-michael",
+    "the-perfect-christmas-date",
+    "las-cinco-calaveras"
+   ]
+  },
+  {
+   "name": "Top Series",
+   "items": 16,
+   "slugs": [
+    "trinity",
+    "blade-runner-2099",
+    "joya-sagrada"
+   ]
+  },
+  {
+   "name": "Películas más vistas esta semana",
+   "items": 20,
+   "slugs": [
+    "en-busca-del-saco-magico",
+    "las-cinco-calaveras",
+    "pacifico"
+   ]
+  },
+  {
+   "name": "Destacadas por Pelisjuanita",
+   "items": 20,
+   "slugs": [
+    "klara-and-the-sun",
+    "marshals-una-historia-de-yellowstone",
+    "--17"
+   ]
+  },
+  {
+   "name": "Series Favoritas",
+   "items": 20,
+   "slugs": [
+    "juego-de-tronos",
+    "vis-a-vis",
+    "gambito-de-dama"
+   ]
+  },
+  {
+   "name": "Últimas Películas Agregadas",
+   "items": 20,
+   "slugs": [
+    "ray-gunn",
+    "dreamquil",
+    "maserati-the-brothers"
+   ]
+  },
+  {
+   "name": "Últimas Series Agregadas",
+   "items": 20,
+   "slugs": [
+    "bluey",
+    "el-don",
+    "andrew-tate-toxic-empire"
+   ]
+  }
+ ],
  "item_fields": {
   "movie": [
    "TMDbId",
@@ -512,6 +585,245 @@
     "total": 1852,
     "same_as_baseline": true
    }
+  }
+ },
+ "genre_probe": {
+  "accion": {
+   "http": 200,
+   "items": 30,
+   "total": 4256,
+   "first": [
+    "noche-de-paz-2",
+    "en-busca-del-saco-magico"
+   ],
+   "generos": [
+    "Acción, Comedia",
+    "Fantasía, Comedia, Familia, Acción"
+   ]
+  },
+  "animacion": {
+   "http": 200,
+   "items": 30,
+   "total": 1830,
+   "first": [
+    "diary-of-a-wimpy-kid-christmas-the-getaway",
+    "ray-gunn"
+   ],
+   "generos": [
+    "Animación, Comedia, Familia",
+    "Animación, Ciencia ficción, Crimen, Misterio"
+   ]
+  },
+  "anime": {
+   "http": 200,
+   "items": 30,
+   "total": 386,
+   "first": [
+    "puella-magi-madoka-magica-the-movie--walpurgisnacht-rising",
+    "la-heroina-del-lazo"
+   ],
+   "generos": [
+    "Animación, Drama, Misterio, Fantasía",
+    "Animación, Fantasía, Drama, Acción"
+   ]
+  },
+  "aventura": {
+   "http": 200,
+   "items": 30,
+   "total": 2541,
+   "first": [
+    "dasher",
+    "hermanastras"
+   ],
+   "generos": [
+    "Animación, Aventura, Comedia, Familia, Fantasía",
+    "Animación, Fantasía, Comedia, Familia, Aventura"
+   ]
+  },
+  "ciencia ficcion": {
+   "http": 200,
+   "items": 30,
+   "total": 2016,
+   "first": [
+    "ray-gunn",
+    "amphibi-man"
+   ],
+   "generos": [
+    "Animación, Ciencia ficción, Crimen, Misterio",
+    "Terror, Ciencia ficción"
+   ]
+  },
+  "comedia": {
+   "http": 200,
+   "items": 30,
+   "total": 6497,
+   "first": [
+    "persiguiendo-a-michael",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ],
+   "generos": [
+    "Drama, Comedia, Música",
+    "Animación, Comedia, Familia"
+   ]
+  },
+  "crimen": {
+   "http": 200,
+   "items": 30,
+   "total": 2537,
+   "first": [
+    "quien-mato-a-la-viuda-del-banquero",
+    "ray-gunn"
+   ],
+   "generos": [
+    "Documental, Crimen",
+    "Animación, Ciencia ficción, Crimen, Misterio"
+   ]
+  },
+  "drama": {
+   "http": 200,
+   "items": 30,
+   "total": 9122,
+   "first": [
+    "persiguiendo-a-michael",
+    "las-cinco-calaveras"
+   ],
+   "generos": [
+    "Drama, Comedia, Música",
+    "Misterio, Drama"
+   ]
+  },
+  "fantasia": {
+   "http": 200,
+   "items": 30,
+   "total": 1965,
+   "first": [
+    "in-a-holidaze",
+    "en-busca-del-saco-magico"
+   ],
+   "generos": [
+    "Romance, Comedia, Fantasía",
+    "Fantasía, Comedia, Familia, Acción"
+   ]
+  },
+  "suspense": {
+   "http": 200,
+   "items": 30,
+   "total": 5857,
+   "first": [
+    "secretos",
+    "las-nuevas-desventuras-de-cliff-booth"
+   ],
+   "generos": [
+    "Suspense, Drama",
+    "Suspense, Crimen"
+   ]
+  },
+  "terror": {
+   "http": 200,
+   "items": 30,
+   "total": 3887,
+   "first": [
+    "unholy-night",
+    "santaphobia"
+   ],
+   "generos": [
+    "Terror, Comedia",
+    "Terror"
+   ]
+  },
+  "dorama": {
+   "http": 200,
+   "items": 0,
+   "total": 0,
+   "first": [],
+   "generos": []
+  }
+ },
+ "series_genre_probe": {
+  "accion": {
+   "http": 200,
+   "items": 30,
+   "total": 834,
+   "generos": [
+    "Guerra, Acción, Aventura, Misterio",
+    "Acción, Aventura, Ciencia ficción, Fantasía, Comedia"
+   ]
+  },
+  "anime": {
+   "http": 200,
+   "items": 30,
+   "total": 676,
+   "generos": [
+    "Animación, Drama, Sci-Fi & Fantasy, Misterio",
+    "Action & Adventure, Sci-Fi & Fantasy, Animación"
+   ]
+  },
+  "dorama": {
+   "http": 200,
+   "items": 30,
+   "total": 250,
+   "generos": [
+    "Drama, Action & Adventure",
+    "Drama"
+   ]
+  }
+ },
+ "extra_filters": {
+  "audio-latino": {
+   "http": 200,
+   "items": 30,
+   "total": 16311,
+   "first": [
+    "the-perfect-christmas-date",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ]
+  },
+  "idioma-latino": {
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  },
+  "plataforma-netflix": {
+   "http": 200,
+   "items": 30,
+   "total": 6336,
+   "first": [
+    "the-perfect-christmas-date",
+    "quien-mato-a-la-viuda-del-banquero"
+   ]
+  },
+  "tipo-anime": {
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  }
+ },
+ "populares_page2": {
+  "movies.php": {
+   "http": 200,
+   "items": 19,
+   "first": [
+    "duna-parte-dos",
+    "hechizo-bienvenidos-a-hexe"
+   ],
+   "total_paginas": "1001"
+  },
+  "series.php": {
+   "http": 200,
+   "items": 9,
+   "first": [
+    "los-vigilantes",
+    "ozark"
+   ],
+   "total_paginas": "1001"
   }
  },
  "search_filters": {
