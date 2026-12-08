@@ -120,8 +120,33 @@ def api(path: str, payload: dict[str, str], referer: str) -> object:
     return entry
 
 
+KEYWORDS = ("passphrase", "CryptoJS", "Salted__", "aesEncrypt", "AES", "encrypt(", "_req_salt", "secret")
+
+
+def scan_scripts(referer: str) -> dict[str, object]:
+    """Busca la contraseña/esquema real en los chunks JS del embed."""
+    code, body = get(referer, referer)
+    scripts = []
+    for src in re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", body, re.I):
+        url = urllib.parse.urljoin(BASE, src)
+        if not url.startswith("http"):
+            continue
+        scripts.append(url)
+    found: dict[str, object] = {"embed_http": code, "scripts": scripts[:10], "hits": {}}
+    for url in scripts[:10]:
+        scode, sbody = get(url, referer)
+        snippets = []
+        for kw in KEYWORDS:
+            for m in list(re.finditer(re.escape(kw), sbody))[:2]:
+                snippets.append(kw + ": " + sbody[max(0, m.start() - 120) : m.start() + 160].replace("\n", " "))
+        if snippets:
+            found["hits"][url] = {"http": scode, "bytes": len(sbody), "snippets": snippets[:6]}
+    return found
+
+
 def main() -> int:
     referer = f"{BASE}/embed/movie/{TMDB}?lang=es&autoplay=true&sub=es"
+    REPORT["scripts"] = scan_scripts(referer)
     common = {"tmdbId": TMDB, "imdb_id": "", "type": "movie", "season": "", "episode": ""}
 
     servers = api("/api/servers", common, referer)
