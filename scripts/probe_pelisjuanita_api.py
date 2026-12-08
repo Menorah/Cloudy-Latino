@@ -239,6 +239,8 @@ def main() -> int:
     ep_servers = decrypt_servers(body)
     keys = re.findall(r'"([a-zA-Z_]+)"\s*:', body)
     check_servers_shape(body, "episode")
+    arr = re.search(r'"servidores"\s*:\s*\[(.*?)\]', body, re.S)
+    REPORT["episode_blobs"] = re.findall(r'"((?:[^"\\]|\\.)*)"', arr.group(1))[:2] if arr else []
     REPORT["episode"] = {
         "http": code,
         "servers": ep_servers,
