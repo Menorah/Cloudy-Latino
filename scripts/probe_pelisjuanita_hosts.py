@@ -242,6 +242,54 @@ def main() -> int:
         summarize(label, url)
         time.sleep(0.4)
 
+    # 2d) Flujo completo del challenge pg: GET (cookie) → POST del formulario → HTML del player.
+    if embeds:
+        embed_url = embeds[0]["url"]
+        code, final, body = fetch(embed_url, referer=vimeus_movie)
+        form = re.search(r'<form[^>]+action="([^"]+)"[^>]*>(.*?)</form>', body, re.S)
+        fields: dict[str, str] = {}
+        action = embed_url
+        if form:
+            action = urllib.parse.urljoin(final, form.group(1))
+            for name, value in re.findall(r'<input[^>]+name="([^"]+)"[^>]*value="([^"]*)"', form.group(2)):
+                fields[name] = value
+        REPORT["pg_flow"] = {"action": action, "fields": sorted(fields), "cookies": list(COOKIES)}
+        notice(f"pg form action={action[:80]} campos={','.join(sorted(fields))}")
+        post_body = urllib.parse.urlencode(fields).encode()
+        try:
+            req = urllib.request.Request(
+                action,
+                data=post_body,
+                headers={
+                    "User-Agent": UA,
+                    "Referer": final,
+                    "Origin": "https://vimeos.net",
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+                },
+                method="POST",
+            )
+            with OPENER.open(req, timeout=25) as res:
+                posted = res.read().decode("utf-8", "replace")
+                pcode = res.status
+        except Exception as exc:  # noqa: BLE001
+            posted, pcode = f"EXC {exc}", 0
+        REPORT["pg_flow"].update(
+            {
+                "post_http": pcode,
+                "post_bytes": len(posted),
+                "post_m3u8": posted.count(".m3u8"),
+                "post_packer": "eval(function(p,a,c,k,e" in posted.lower(),
+                "post_has_pg": "pg_challenge" in posted,
+                "post_body": posted[:2500],
+            }
+        )
+        notice(
+            f"pg post http={pcode} bytes={len(posted)} m3u8={posted.count('.m3u8')} "
+            f"packer={'eval(function(p,a,c,k,e' in posted.lower()} pg={'pg_challenge' in posted}"
+        )
+
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
     try:
         servers = real_servers()
