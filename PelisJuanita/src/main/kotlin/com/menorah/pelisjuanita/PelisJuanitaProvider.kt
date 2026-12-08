@@ -214,8 +214,11 @@ class PelisJuanitaProvider internal constructor(
             )
             "populares" -> HomeSectionPlan(mapOf("orden" to "populares"), series, filtered = true)
             "estrenos" -> HomeSectionPlan(mapOf("orden" to "estrenos"), series, filtered = true)
-            "ultimas-agregadas", "ultimos-episodios" ->
-                HomeSectionPlan(mapOf("orden" to "recientes"), series, filtered = false)
+            "ultimas-agregadas" -> HomeSectionPlan(mapOf("orden" to "recientes"), series, filtered = false)
+            // `series.php?orden=ultimos-episodios` devuelve otra página que `orden=recientes`
+            // (6 395 frente a 1 852 registros), así que la fila no repite «Últimas Series».
+            "ultimos-episodios" ->
+                HomeSectionPlan(mapOf("orden" to "ultimos-episodios"), true, filtered = false)
             else -> null
         }
     }

@@ -101,9 +101,13 @@ object PlaybackProbe {
                     }
 
                     // Dos filas de género no pueden compartir casi el mismo contenido.
-                    val genreRows = thematicRows.filter { it.first !in setOf(
-                        "Películas Estrenos", "Series Estrenos", "Películas Populares", "Series Populares",
-                    ) }.filter { it.second.size >= 5 }
+                    val genreRows = homePages
+                        .filter {
+                            it.first !in setOf(
+                                "Películas Estrenos", "Series Estrenos", "Películas Populares", "Series Populares",
+                            )
+                        }
+                        .filter { it.second.size >= 5 }
                     val overlaps = mutableListOf<String>()
                     for (i in genreRows.indices) {
                         for (j in i + 1 until genreRows.size) {
