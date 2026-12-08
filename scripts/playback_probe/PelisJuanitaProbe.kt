@@ -58,6 +58,8 @@ object PlaybackProbe {
             "apk mode=$mode version=${version?.code} rule=${info?.secRule} seedLen=${info?.secSeed?.length} " +
                 "movie=${movie?.code} servers=${servers.size} names=${servers.joinToString(",") { it.serverName }}",
         )
+        // Deja el registro limpio para capturar solo lo del loadLinks real.
+        PelisJuanitaApi.clearDebug()
     }
 
     fun start(context: Context) {
@@ -140,7 +142,8 @@ object PlaybackProbe {
                     Log.i(
                         "CSPlaybackProbe",
                         "PASS movie loadLinks sin captcha links=${apkLinks.size} gate=$gateOk " +
-                            "labels=${apkLinks.take(6).joinToString(", ") { it.name }}",
+                            "labels=${apkLinks.take(6).joinToString(", ") { it.name }} " +
+                            "debug=${PelisJuanitaApi.debugLog().joinToString(" | ")}",
                     )
 
                     // Serie por el canal APK: episodios en el detalle y enlaces del primer episodio.

@@ -47,6 +47,20 @@ internal object PelisJuanitaApi {
     private const val SERVERS_AES_KEY = "TuClaveSecretaSuperSeguraParaServidores2026!#"
     private const val SERVERS_AES_IV = "1234567890123456"
 
+    /** Últimas decisiones del canal APK (para Ajustes y para las pruebas). */
+    private val debugLines = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    fun debug(message: String) {
+        synchronized(debugLines) {
+            if (debugLines.size >= 40) debugLines.removeAt(0)
+            debugLines.add(message)
+        }
+    }
+
+    fun debugLog(): List<String> = synchronized(debugLines) { debugLines.toList() }
+
+    fun clearDebug() = synchronized(debugLines) { debugLines.clear() }
+
     const val AUTH_HINT =
         "HTTP 401/403 del canal APK: revisa Certificado/Package/Seed/Regla en Ajustes. " +
             "Si el operador rotó la APK, vuelve a extraer el certificado (fingerprint SHA-256) y la seed de version.php."

@@ -1069,10 +1069,17 @@ class PelisJuanitaProvider(
             )
         } else {
             fetchApkApi("movies.php", mapOf("slug" to target.slug))
-        } ?: return false
-        if (!fetched.ok) return false
+        } ?: run {
+            PelisJuanitaApi.debug("apk link: sin respuesta de red para ${target.slug}")
+            return false
+        }
+        if (!fetched.ok) {
+            PelisJuanitaApi.debug("apk link: HTTP ${fetched.code} para ${target.slug}")
+            return false
+        }
 
         val servers = PelisJuanitaApi.parseServers(fetched.text)
+        PelisJuanitaApi.debug("apk link: ${target.slug} servidores=${servers.size}")
         if (servers.isEmpty()) return false
 
         val sources = servers
@@ -1098,6 +1105,9 @@ class PelisJuanitaProvider(
                     linkGate.withPermit {
                         withTimeoutOrNull(24_000L) {
                             val links = resolveSingleSource(source, subtitleCallback)
+                            PelisJuanitaApi.debug(
+                                "apk link: ${source.serverName}[${source.languageLabel}] -> ${links.size}",
+                            )
                             for (link in links) {
                                 callback(labelExtractorLink(source.languageLabel, source.serverName, source.qualityLabel, link))
                                 emitted.incrementAndGet()
