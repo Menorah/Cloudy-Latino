@@ -261,4 +261,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import traceback
+
+    try:
+        sys.exit(main())
+    except Exception:  # noqa: BLE001
+        lines = traceback.format_exc().strip().splitlines()[-6:]
+        joined = "@@".join(line.replace("%", "%25").replace("\r", "%0D") for line in lines)
+        print("::error::sonda hosts: " + joined.replace("\n", "%0A"), flush=True)
+        raise
