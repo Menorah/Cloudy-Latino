@@ -1065,7 +1065,10 @@ class PelisJuanitaProvider(
                 }.awaitAll()
             }
         }
-        val sorted = episodes.sortedWith(compareBy({ it.season }, { it.episode }))
+        // Si el servidor repite una temporada fuera de rango, hay que descartar duplicados.
+        val sorted = episodes
+            .distinctBy { it.season to it.episode }
+            .sortedWith(compareBy({ it.season }, { it.episode }))
         if (sorted.isEmpty()) return null
 
         val fallback = lookupPublicRecord(target.slug)

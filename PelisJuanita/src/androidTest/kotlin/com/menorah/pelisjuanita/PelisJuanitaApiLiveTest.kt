@@ -62,16 +62,25 @@ class PelisJuanitaApiLiveTest {
         assertTrue("movies.php debería paginar", catalog.hasNext)
         println("PJAPI catalog items=${catalog.items.size} first=${catalog.items.first().slug}")
 
-        // 2. Detalle + servidores descifrados (película)
-        val slug = catalog.items.first().slug
-        val (movieCode, movieBody) = get(PelisJuanitaApi.buildUrl("movies.php", mapOf("slug" to slug), config))
-        assertEquals("movies.php?slug debe responder 200", 200, movieCode)
-        val detail = PelisJuanitaApi.parseMovieDetail(movieBody)
-        assertTrue("detalle sin título", detail != null)
-        val movieServers = PelisJuanitaApi.parseServers(movieBody)
-        assertTrue("sin servidores descifrados para $slug", movieServers.isNotEmpty())
+        // 2. Detalle + servidores descifrados (película). Algunos títulos recién agregados aún no
+        // tienen servidores, así que se prueban los primeros hasta encontrar uno con enlaces.
+        var checkedSlug = ""
+        var movieServers = emptyList<PelisJuanitaApi.ServerEntry>()
+        for (candidate in catalog.items.take(4)) {
+            checkedSlug = candidate.slug
+            val (movieCode, movieBody) = get(
+                PelisJuanitaApi.buildUrl("movies.php", mapOf("slug" to candidate.slug), config),
+            )
+            assertEquals("movies.php?slug debe responder 200", 200, movieCode)
+            if (candidate === catalog.items.first()) {
+                assertTrue("detalle sin título", PelisJuanitaApi.parseMovieDetail(movieBody) != null)
+            }
+            movieServers = PelisJuanitaApi.parseServers(movieBody)
+            if (movieServers.isNotEmpty()) break
+        }
+        assertTrue("sin servidores descifrados en ${catalog.items.take(4).map { it.slug }}", movieServers.isNotEmpty())
         assertTrue("server sin url", movieServers.all { it.url.startsWith("http") })
-        println("PJAPI movie=$slug servers=${movieServers.size} names=${movieServers.joinToString(",") { it.serverName }}")
+        println("PJAPI movie=$checkedSlug servers=${movieServers.size} names=${movieServers.joinToString(",") { it.serverName }}")
 
         // 3. Serie: episodios y servidores del primer episodio
         val (seriesCode, seriesBody) = get(

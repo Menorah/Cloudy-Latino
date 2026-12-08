@@ -368,6 +368,10 @@ object PlaybackProbe {
                 verifiedAtMs = System.currentTimeMillis(),
             ),
         )
+        // Este bloque valida el flujo web heredado con respuestas simuladas: hay que forzar
+        // `heredada` para que el provider no se vaya por el canal APK (que ignora los stubs).
+        val previousMode = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_API_MODE)
+        PelisJuanitaSettings.write(context, PelisJuanitaSettings.KEY_API_MODE, PelisJuanitaSettings.MODE_LEGACY)
         val verifiedProvider = PelisJuanitaProvider(context, verifiedStore)
         val seenMovieInfoUrls = Collections.synchronizedList(mutableListOf<String>())
 
@@ -521,5 +525,10 @@ object PlaybackProbe {
         }
 
         clearWebViewCookies()
+        PelisJuanitaSettings.write(
+            context,
+            PelisJuanitaSettings.KEY_API_MODE,
+            previousMode.ifBlank { PelisJuanitaSettings.MODE_AUTO },
+        )
     }
 }
