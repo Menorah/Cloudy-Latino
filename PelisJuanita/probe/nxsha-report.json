@@ -1,4 +1,19 @@
 {
+  "scripts": {
+    "embed_http": 200,
+    "scripts": [
+      "https://nxsha.space/_next/static/chunks/103y82gsv5_4_.js",
+      "https://nxsha.space/_next/static/chunks/2xroc19hs7aqp.js",
+      "https://nxsha.space/_next/static/chunks/4172ssl2kzr-4.js",
+      "https://nxsha.space/_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+      "https://nxsha.space/_next/static/chunks/40yvw_9ngs49n.js",
+      "https://nxsha.space/_next/static/chunks/050imentv84my.js",
+      "https://nxsha.space/_next/static/chunks/1pjy6tu8rv382.js",
+      "https://nxsha.space/_next/static/chunks/0cz1d0mv5g_q7.js",
+      "https://nxsha.space/_next/static/chunks/2o9y1ilqinnel.js"
+    ],
+    "hits": {}
+  },
   "servers": {
     "path": "/api/servers",
     "payload": {
@@ -10,7 +25,7 @@
     },
     "http": 200,
     "bytes": 9890,
-    "plain": "^�\\UY�Mp�v~�\"\u001b;фw\u0003y�dX�i\u0012#tA�\u0007v-\u0000v�\u0000C���\u0012h�T��\u0011\f��(�g��'��6/�lȀգ8j�J���e���\"��?�\u0006�<?�3\"��'emG5�����\u0012�oOr h�j�YB��\b�*>^�J��3��~\u001a o\u0012\u0002��ia��q-�����u$j_j�'��7�\u001b u��D6���A�����4�t\b�\u001b\u000b�m��K$\u001f�!�u�S~�\"W+�\u000f8,�� �^�>�\n+��p��]�]�0��{б�\n�1\\\\����1|�%��7_JԺ�\u0012�p\u0005l�;s�@\u0004\u0002\u0006\u0012f����\u001ek\u0018�.�������c\u0001�U�\n)C���g2hj�\u001b����_h\u0005.p�p�vQU\u0007Էb*y����\u000e\u0019��A&��/\u000f��\u001a\u001b��8��U\u001bcl��UL:u�b��*;��p���D�� ���c%��ր��z��`��ҁ��9�\u001c!\u001b���\u0012\u0001��=�\u0006xk"
+    "plain": "\b3���8ZU�\u0005y\u0006��X����\u0019��uh�M+۝�zB�n_\u0000��m\f��Dqb#�M0^\u0019i�2?O�k��\u0001\u0012ܒ4ڣ�\u001f\u0018(s$��sP����娕��9�k+9(P�\u0015�a9�*O.k�\u0016]&hL�\u001c���ƭ�\u0006��Ыy\u0019�R�L�ѮtȄ�H\u001c�\u0015�`w��R\u001cO9\u0007�>�Q%���\u001d\u0017��\u0005\u00119`�m\u001b��\u001a�Y&�ڿ�|�7���z�o�~\u0018=�t�fpЊzc��\u000bV�O\u001f�G�&�\u000f�?D���\r\u0005�*w撠\u0019�mw8\f�\u001ep���_�Ʉ�\u0003��G9>}�#Lx��4(������\u0007�~u�b}�$��͚�\u0000�8M\u001b�������(��=t\u0016C�\u0012U� %�G�F�6Mv��\nI�9C���MQ�#v'?\u0004�vA�7�\u001a�].}���!���\u0019HR�\rn�e3CľBƳ�\u00008�鵣ڏ\u001d�Gg�s5$�ĥ2�\u0002��%N%L��ٮ�.%U�\u001dN0�s�=�\u0004\nV�Ԍ��\u000b"
   },
   "subtitles": {
     "http": 200
