@@ -380,14 +380,54 @@ def main() -> int:
 
     landing = None
     if vs["data_api"]:
-        acode, afinal, abody = fetch(urllib.parse.urljoin(efinal, vs["data_api"]), referer=efinal)
-        vs["api_http"] = acode
-        vs["api_body"] = abody[:400]
-        notice(f"vsembed data-api http={acode} body={abody[:160]}")
-        try:
-            landing = json.loads(abody).get("src")
-        except Exception:  # noqa: BLE001
-            landing = None
+        api_url = urllib.parse.urljoin(efinal, vs["data_api"].replace("&amp;", "&"))
+        variants = {
+            "solo-referer": {},
+            "origin": {"Origin": "https://vsembed.su"},
+            "xhr": {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/plain, */*"},
+            "fetch-meta": {
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
+                "Accept": "application/json, text/plain, */*",
+            },
+            "completo": {
+                "Origin": "https://vsembed.su",
+                "X-Requested-With": "XMLHttpRequest",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
+                "Accept": "application/json, text/plain, */*",
+            },
+        }
+        vs["data_api_variants"] = {}
+        for label, extra in variants.items():
+            req = urllib.request.Request(
+                api_url,
+                headers={
+                    "User-Agent": UA,
+                    "Referer": efinal,
+                    "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+                    **extra,
+                },
+            )
+            try:
+                with OPENER.open(req, timeout=25) as res:
+                    body = res.read().decode("utf-8", "replace")
+                    code = res.status
+            except urllib.error.HTTPError as exc:
+                code, body = exc.code, exc.read().decode("utf-8", "replace")[:400]
+            except Exception as exc:  # noqa: BLE001
+                code, body = 0, f"EXC {exc}"
+            vs["data_api_variants"][label] = {"http": code, "bytes": len(body), "body": body[:200]}
+            notice(f"vsembed data-api {label} http={code} body={body[:120]}")
+            if code == 200:
+                try:
+                    landing = json.loads(body).get("src") or landing
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(0.3)
+        vs["data_api"] = api_url
     if not landing and vs["iframe"]:
         landing = urllib.parse.urljoin(efinal, vs["iframe"])
     vs["landing"] = landing
