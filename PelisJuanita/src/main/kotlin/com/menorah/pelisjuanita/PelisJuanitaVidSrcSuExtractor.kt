@@ -1242,7 +1242,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 url = embedUrl,
                 referer = referer,
                 accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            ) ?: return null
+            )
+            PelisJuanitaVidsrcDiag.log(
+                "embed http=${embedRes?.code} bytes=${embedRes?.body?.length ?: 0} final=${embedRes?.finalUrl}",
+            )
+            if (embedRes == null) return null
             if (embedRes.code !in 200..299 || embedRes.body.isBlank()) return null
 
             val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl)

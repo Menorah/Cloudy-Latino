@@ -134,6 +134,7 @@ class PelisJuanitaProvider internal constructor(
             // El canal de la app es opcional: si falla se usa el flujo web. Se deja traza para
             // poder diagnosticar desde Ajustes > Diagnóstico y desde `adb logcat`.
             android.util.Log.w("PelisJuanita", "canal app: ${t.message}")
+            PelisJuanitaVidsrcDiag.log("canal app falló: ${t.message}")
             null
         }
     }
@@ -1074,6 +1075,10 @@ class PelisJuanitaProvider internal constructor(
                 api.fetchMovieServers(target.slug)
             }
         }
+        PelisJuanitaVidsrcDiag.log(
+            "loadLinks target=${target.slug} serie=${target.isSeries} appSources=${appSources?.size} " +
+                "urls=${appSources?.take(3)?.joinToString(" , ") { it.serverName + ":" + it.url.take(50) }}",
+        )
         if (!appSources.isNullOrEmpty()) {
             return resolveAndEmitSources(appSources, subtitleCallback, callback)
         }
