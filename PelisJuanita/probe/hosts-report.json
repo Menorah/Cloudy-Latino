@@ -1,0 +1,164 @@
+{
+ "hosts": {
+  "vimeus-movie": {
+   "url": "https://vimeus.net/e/movie?tmdb=1131943&view_key=D3dX7LTo6CgnhLGPyKahD9gDNZ2n82wJ2mpWu-SjS0M&title=Pelisjuanita&theme=minimal&autoplay=1",
+   "http": 200,
+   "final_url": "https://vimeus.net/e/movie?tmdb=1131943&view_key=D3dX7LTo6CgnhLGPyKahD9gDNZ2n82wJ2mpWu-SjS0M&title=Pelisjuanita&theme=minimal&autoplay=1",
+   "bytes": 7073,
+   "title": "Madden",
+   "cloudflare": false,
+   "has_script_data": true,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!DOCTYPE html> <html lang=\"es\" class=\"w-full h-full\"> <head> <meta charset=\"UTF-8\" /> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" /> <title>Madden</title> <meta name=\"robots\" content=\"noindex\" /> <meta name=\"googlebot\" content=\"noindex\" /> <meta http-equiv=\"Access-Control-Allow-Origin\" content=\"*\" /> <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" /> <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin /> <link href=\"https://fonts.googleapis.com/css2?family=Anton+SC&family=Audiowide&family=Momo+Trust+Display&display=swap\" rel=\"stylesheet\" />",
+   "body": "<!DOCTYPE html>\r\n<html lang=\"es\" class=\"w-full h-full\">\r\n\t<head>\r\n\t\t<meta charset=\"UTF-8\" />\r\n\t\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\r\n\t\t<title>Madden</title>\r\n\t\t<meta name=\"robots\" content=\"noindex\" />\r\n\t\t<meta name=\"googlebot\" content=\"noindex\" />\r\n\t\t<meta http-equiv=\"Access-Control-Allow-Origin\" content=\"*\" />\r\n\t\t<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\r\n\t\t<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\r\n\t\t<link\r\n\t\t\thref=\"https://fonts.googleapis.com/css2?family=Anton+SC&family=Audiowide&family=Momo+Trust+Display&display=swap\"\r\n\t\t\trel=\"stylesheet\"\r\n\t\t/>\r\n\t\t<script>\r\n\t\t\twindow.apiUrl = \"https://vimeus.net/api\";\r\n\t\t</script>\r\n\t\t<script>console.log('v2');</script>\r\n\t\t<script type=\"text/json\" id=\"data\">\r\n\t\t\t{\"backdrop\":\"/iNKyRudHcd2oXV5eaWE0LbixkX3.jpg\",\"embeds\":[{\"format\":null,\"lang\":\"Latino - Inglés\",\"quality\":\"Dual 1080p\",\"resolution\":null,\"sala_id\":6,\"server\":\"LaMovie\",\"size\":null,\"subtitle\":0,\"url\":\"https://vimeos.net/embed-h5hdebq7cuvi.html\"}],\"episode\":0,\"poster\":\"/bRa83oPFFPqaAF3wrpVWPqqfFel.jpg\",\"season\":0,\"title\":\"Madden\",\"tmdb_id\":1131943,\"type\":\"movie\"}\r\n\t\t</script>\r\n\t\t<script type=\"module\" crossorigin src=\"/player-assets/index-v2.js?vss2\"></script>\r\n\t\t<link rel=\"stylesheet\" crossorigin href=\"/player-assets/style-v2.css?vss2\" />\r\n\t</head>\r\n\t<body class=\"w-full h-full overflow-hidden\">\r\n\t\t<div id=\"root\" class=\"relative w-full h-full\"></div>\r\n\t\t<script>\r\n            (function () {'use strict';const CONFIG = {site: \"vimeus.net\",endpoint: \"https://anal.vimeos.net/info\",intervalMs: 30000,maxRetries: 3,maxPendingRequests: 5,timeoutMs: 10000,storageKey: \"visitor_uuid\"};const state = {uuid: null,isActive: true,pendingRequests: 0,retryCount: 0,intervalId: null,lastPingTime: 0};const logger = {enabled: false,log: (...args) => logger.enabled && console.log('[Anal]', ...args),error: (...args) => logger.enabled && console.error('[Anal Error]', ...args)};const generateUUID = () => crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {const r = Math.random() * 16 | 0;return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);});const safeStorage = () => {try {const test = '__storage_test__';localStorage.setItem(test, test);localStorage.removeItem(test);return {getItem: key => localStorage.getItem(key),setItem: (key, value) => localStorage.setItem(key, value),available: true};} catch (e) {logger.error('localStorage unavailable', e);const memoryStorage = {};return {getItem: key => memoryStorage[key] || null,setItem: (key, value) => memoryStorage[key] = value,available: false};}};const initializeUUID = () => {const storage = safeStorage();let uuid = storage.getItem(CONFIG.storageKey) || generateUUID();storage.setItem(CONFIG.storageKey, uuid);logger.log('UUID', uuid);return uuid;};const getContext = () => {const defaultContext = {isIframe: false,parentUrl: 'unknown'};try {if (typeof window === 'undefined') {return defaultContext;}let isIframe = fal"
+  },
+  "vimeus-serie": {
+   "url": "https://vimeus.net/e/serie?tmdb=247718&se=1&ep=1&view_key=D3dX7LTo6CgnhLGPyKahD9gDNZ2n82wJ2mpWu-SjS0M&title=Pelisjuanita&theme=minimal&autoplay=1",
+   "http": 200,
+   "final_url": "https://vimeus.net/e/serie?tmdb=247718&se=1&ep=1&view_key=D3dX7LTo6CgnhLGPyKahD9gDNZ2n82wJ2mpWu-SjS0M&title=Pelisjuanita&theme=minimal&autoplay=1",
+   "bytes": 7078,
+   "title": "Tierra de Mafia",
+   "cloudflare": false,
+   "has_script_data": true,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!DOCTYPE html> <html lang=\"es\" class=\"w-full h-full\"> <head> <meta charset=\"UTF-8\" /> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" /> <title>Tierra de Mafia</title> <meta name=\"robots\" content=\"noindex\" /> <meta name=\"googlebot\" content=\"noindex\" /> <meta http-equiv=\"Access-Control-Allow-Origin\" content=\"*\" /> <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" /> <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin /> <link href=\"https://fonts.googleapis.com/css2?family=Anton+SC&family=Audiowide&family=Momo+Trust+Display&display=swap\" rel=\"style",
+   "body": "<!DOCTYPE html>\r\n<html lang=\"es\" class=\"w-full h-full\">\r\n\t<head>\r\n\t\t<meta charset=\"UTF-8\" />\r\n\t\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\r\n\t\t<title>Tierra de Mafia</title>\r\n\t\t<meta name=\"robots\" content=\"noindex\" />\r\n\t\t<meta name=\"googlebot\" content=\"noindex\" />\r\n\t\t<meta http-equiv=\"Access-Control-Allow-Origin\" content=\"*\" />\r\n\t\t<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\r\n\t\t<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\r\n\t\t<link\r\n\t\t\thref=\"https://fonts.googleapis.com/css2?family=Anton+SC&family=Audiowide&family=Momo+Trust+Display&display=swap\"\r\n\t\t\trel=\"stylesheet\"\r\n\t\t/>\r\n\t\t<script>\r\n\t\t\twindow.apiUrl = \"https://vimeus.net/api\";\r\n\t\t</script>\r\n\t\t<script>console.log('v2');</script>\r\n\t\t<script type=\"text/json\" id=\"data\">\r\n\t\t\t{\"backdrop\":\"/cxejGoxpynd144zaivyEKFxCktm.jpg\",\"embeds\":[{\"format\":null,\"lang\":\"Latino\",\"quality\":\"Full HD\",\"resolution\":null,\"sala_id\":6,\"server\":\"Online\",\"size\":null,\"subtitle\":0,\"url\":\"https://vimeos.net/embed-plijzvm8sv3g.html\"}],\"episode\":1,\"poster\":\"/s7ye2BFq4HjGMi0dGkzGu5c2fyz.jpg\",\"season\":1,\"title\":\"Tierra de Mafia\",\"tmdb_id\":247718,\"type\":\"series\"}\r\n\t\t</script>\r\n\t\t<script type=\"module\" crossorigin src=\"/player-assets/index-v2.js?vss2\"></script>\r\n\t\t<link rel=\"stylesheet\" crossorigin href=\"/player-assets/style-v2.css?vss2\" />\r\n\t</head>\r\n\t<body class=\"w-full h-full overflow-hidden\">\r\n\t\t<div id=\"root\" class=\"relative w-full h-full\"></div>\r\n\t\t<script>\r\n            (function () {'use strict';const CONFIG = {site: \"vimeus.net\",endpoint: \"https://anal.vimeos.net/info\",intervalMs: 30000,maxRetries: 3,maxPendingRequests: 5,timeoutMs: 10000,storageKey: \"visitor_uuid\"};const state = {uuid: null,isActive: true,pendingRequests: 0,retryCount: 0,intervalId: null,lastPingTime: 0};const logger = {enabled: false,log: (...args) => logger.enabled && console.log('[Anal]', ...args),error: (...args) => logger.enabled && console.error('[Anal Error]', ...args)};const generateUUID = () => crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {const r = Math.random() * 16 | 0;return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);});const safeStorage = () => {try {const test = '__storage_test__';localStorage.setItem(test, test);localStorage.removeItem(test);return {getItem: key => localStorage.getItem(key),setItem: (key, value) => localStorage.setItem(key, value),available: true};} catch (e) {logger.error('localStorage unavailable', e);const memoryStorage = {};return {getItem: key => memoryStorage[key] || null,setItem: (key, value) => memoryStorage[key] = value,available: false};}};const initializeUUID = () => {const storage = safeStorage();let uuid = storage.getItem(CONFIG.storageKey) || generateUUID();storage.setItem(CONFIG.storageKey, uuid);logger.log('UUID', uuid);return uuid;};const getContext = () => {const defaultContext = {isIframe: false,parentUrl: 'unknown'};try {if (typeof window === 'undefined') {return defaultContext;}let isIframe "
+  },
+  "savefiles": {
+   "url": "https://savefiles.com/e/lpkobe2ki65z",
+   "http": 200,
+   "final_url": "https://savefiles.com/e/lpkobe2ki65z",
+   "bytes": 5995,
+   "title": "",
+   "cloudflare": true,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!DOCTYPE html> <html> <head> <meta name=\"robots\" content=\"noindex, nofollow, nosnippet, noarchive, noimageindex\" /> <style> body{ background-repeat: no-repeat; background-position: center center; background-color: #000; overflow: hidden; margin:0; padding:0; width:100%; height:100%; } #desk { width:100%; height:100%; display:block; overflow:hidden; margin: 0; position:absolute; xcursor: pointer; } #vid_play { background: 50% 0% transparent; display: block; height: 102px; left: 50%; margin-left: -51px; margin-top: -51px; position: absolute; top: 50%; width: 102px; z-index: 99; border:0; paddin",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta name=\"robots\" content=\"noindex, nofollow, nosnippet, noarchive, noimageindex\" />\n<style>\nbody{ \n  background-repeat: no-repeat;\n  background-position: center center;\n  background-color: #000;\n  overflow: hidden;\n  margin:0;\n  padding:0;\n  width:100%;\n  height:100%;\n}\n#desk { width:100%; height:100%; display:block; overflow:hidden; margin: 0; position:absolute; xcursor: pointer; }\n#vid_play { \nbackground: 50% 0% transparent;\ndisplay: block;\nheight: 102px;\nleft: 50%;\nmargin-left: -51px;\nmargin-top: -51px;\nposition: absolute;\ntop: 50%;\nwidth: 102px;\nz-index: 99;\nborder:0;\npadding:0;\ncursor: pointer;\n}\n#vid_play:hover {\nheight: 122px;\nwidth: 122px;\nmargin-left: -61px;\nmargin-top: -61px;\n}\n.grecaptcha-badge { \n    visibility: hidden;\n}\n</style>\n\n<script data-cfasync=\"false\" nonce=\"7bb77046-368d-4892-815c-35e1310db60b\">try{(function(w,d){!function(lh,li,lj,lk){if(lh.zaraz)console.error(\"zaraz is loaded twice\");else{lh[lj]=lh[lj]||{};lh[lj].executed=[];lh.zaraz={deferred:[],listeners:[]};lh.zaraz._v=\"20\";lh.zaraz._n=\"7bb77046-368d-4892-815c-35e1310db60b\";lh.zaraz.q=[];lh.zaraz._f=function(ll){return async function(){var lm=Array.prototype.slice.call(arguments);lh.zaraz.q.push({m:ll,a:lm})}};for(const ln of[\"track\",\"set\",\"debug\"])lh.zaraz[ln]=lh.zaraz._f(ln);lh.zaraz.init=()=>{var lo=li.getElementsByTagName(lk)[0],lp=li.createElement(lk),lq=li.getElementsByTagName(\"title\")[0];lq&&(lh[lj].t=li.getElementsByTagName(\"title\")[0].text);lh[lj].x=Math.random();lh[lj].w=lh.screen.width;lh[lj].h=lh.screen.height;lh[lj].j=lh.innerHeight;lh[lj].e=lh.innerWidth;lh[lj].l=lh.location.href;lh[lj].r=li.referrer;lh[lj].k=lh.screen.colorDepth;lh[lj].n=li.characterSet;lh[lj].o=(new Date).getTimezoneOffset();if(lh.dataLayer)for(const lr of Object.entries(Object.entries(dataLayer).reduce((ls,lt)=>({...ls[1],...lt[1]}),{})))zaraz.set(lr[0],lr[1],{scope:\"page\"});lh[lj].q=[];for(;lh.zaraz.q.length;){const lu=lh.zaraz.q.shift();lh[lj].q.push(lu)}lp.defer=!0;for(const lv of[localStorage,sessionStorage])Object.keys(lv||{}).filter(lx=>lx.startsWith(\"_zaraz_\")).forEach(lw=>{try{lh[lj][\"z_\"+lw.slice(7)]=JSON.parse(lv.getItem(lw))}catch{lh[lj][\"z_\"+lw.slice(7)]=lv.getItem(lw)}});lp.referrerPolicy=\"origin\";lp.src=\"/cdn-cgi/zaraz/s.js?z=\"+btoa(encodeURIComponent(JSON.stringify(lh[lj])));lo.parentNode.insertBefore(lp,lo)};[\"complete\",\"interactive\"].includes(li.readyState)?zaraz.init():lh.addEventListener(\"DOMContentLoaded\",zaraz.init)}}(w,d,\"zarazData\",\"script\");window.zaraz._p=async bb=>new Promise(bc=>{if(bb){bb.e&&bb.e.forEach(bd=>{try{const be=d.querySelector(\"script[nonce]\"),bf=be?.nonce||be?.getAttribute(\"nonce\"),bg=d.createElement(\"script\");bf&&(bg.nonce=bf);bg.innerHTML=bd;bg.onload=()=>{d.head.removeChild(bg)};d.head.appendChild(bg)}catch(bh){console.error(`Error executing script: ${bd}\\n`,bh)}});Promise.allSettled((bb.f||[]).map(bi=>fetch(bi[0],bi[1])))}bc()});zaraz._p({\"e\":[\"(function(w,d){})(window,document)\"]});})(window,document)}catch(e)"
+  },
+  "vimeus-embed-0": {
+   "url": "https://vimeos.net/embed-h5hdebq7cuvi.html",
+   "http": 200,
+   "final_url": "https://vimeos.net/embed-h5hdebq7cuvi.html",
+   "bytes": 2207,
+   "title": "Loading video",
+   "cloudflare": false,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"same-origin\"><title>Loading video</title><style>html,body{margin:0;height:100%;background:#101010;color:#eee;font:14px system-ui,sans-serif}body{display:grid;place-items:center}main{text-align:center}.spinner{margin:0 auto 16px;width:32px;height:32px;border:3px solid #444;border-top-color:#eee;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{ani",
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"same-origin\"><title>Loading video</title><style>html,body{margin:0;height:100%;background:#101010;color:#eee;font:14px system-ui,sans-serif}body{display:grid;place-items:center}main{text-align:center}.spinner{margin:0 auto 16px;width:32px;height:32px;border:3px solid #444;border-top-color:#eee;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}button{padding:8px 16px}</style></head><body><main><div class=\"spinner\" aria-hidden=\"true\"></div><p role=\"status\">Loading video...</p><form id=\"playback\" action=\"/embed-h5hdebq7cuvi.html\" method=\"post\"><input type=\"hidden\" name=\"op\" value=\"embed\"><input type=\"hidden\" name=\"file_code\" value=\"h5hdebq7cuvi\"><input type=\"hidden\" name=\"pg_challenge\" value=\"pg1.e4481e03ea6070c79744cb8af2faf478.1796714893.120.h5hdebq7cuvi.7dda6f1a8f691233fd16f2e0cb990e3a55e76d4241d4d590083cb411845713eb.cba33d3a078cf4aa6e97a1060f4e0d850e2322f05bbca5eda5e2195d7d8cb1e5\"><input type=\"hidden\" name=\"pg_credential\" value=\"cfa40b53e88848ec995c67160318389f39edeca7b024b6a5106fec08f47b2eab\"><input type=\"hidden\" name=\"pg_context\" value=\"eyJmb3JtIjp7fSwicmVmZXJlciI6Imh0dHBzOi8vdmltZXVzLm5ldC9lL21vdmllP3RtZGI9MTEzMTk0MyZ2aWV3X2tleT1EM2RYN0xUbzZDZ25oTEdQeUthaEQ5Z0ROWjJuODJ3SjJtcFd1LVNqUzBNJnRpdGxlPVBlbGlzanVhbml0YSZ0aGVtZT1taW5pbWFsJmF1dG9wbGF5PTEiLCJyZWZlcnJlciI6IiJ9\"><noscript><button type=\"submit\">Continue</button></noscript><input type=\"hidden\" name=\"pg_retry_ticket\" value=\"r1.1796725693.0.af66d91fe14dae4cbe52a12637071d4411680a3985df41fdd15be0f60baddfca\"></form></main><script>document.getElementById('playback').submit()</script><script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092\" integrity=\"sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==\" data-cf-beacon='{\"version\":\"2024.11.0\",\"token\":\"2c34874284f2497a9ae34716b13ddb85\",\"r\":1,\"spa\":2}' crossorigin=\"anonymous\"></script>\n</body></html>"
+  },
+  "savefiles-api": {
+   "url": "https://savefiles.com/api/source/lpkobe2ki65z",
+   "http": 200,
+   "final_url": "https://savefiles.com/api/source/lpkobe2ki65z",
+   "bytes": 95,
+   "title": "",
+   "cloudflare": false,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "{\"status\":400,\"msg\":\"Invalid key\",\"server_time\":\"2026-12-08 07:28:15\",\"requests_available\":499}",
+   "body": "{\"status\":400,\"msg\":\"Invalid key\",\"server_time\":\"2026-12-08 07:28:15\",\"requests_available\":499}"
+  },
+  "savefiles-dl": {
+   "url": "https://savefiles.com/dl?op=view&file_code=lpkobe2ki65z",
+   "http": 200,
+   "final_url": "https://savefiles.com/dl?op=view&file_code=lpkobe2ki65z",
+   "bytes": 10,
+   "title": "",
+   "cloudflare": false,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "hash error",
+   "body": "hash error"
+  },
+  "savefiles-v": {
+   "url": "https://savefiles.com/v/lpkobe2ki65z",
+   "http": 404,
+   "final_url": "https://savefiles.com/v/lpkobe2ki65z",
+   "bytes": 3930,
+   "title": "404 Not Found",
+   "cloudflare": true,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\"> <html><head> <title>404 Not Found</title> <script data-cfasync=\"false\" nonce=\"b05af050-9b63-4783-b2b5-beacc3bcc4cb\">try{(function(w,d){!function(lh,li,lj,lk){if(lh.zaraz)console.error(\"zaraz is loaded twice\");else{lh[lj]=lh[lj]||{};lh[lj].executed=[];lh.zaraz={deferred:[],listeners:[]};lh.zaraz._v=\"20\";lh.zaraz._n=\"b05af050-9b63-4783-b2b5-beacc3bcc4cb\";lh.zaraz.q=[];lh.zaraz._f=function(ll){return async function(){var lm=Array.prototype.slice.call(arguments);lh.zaraz.q.push({m:ll,a:lm})}};for(const ln of[\"track\",\"set\",\"debug\"])lh.zaraz[ln]=lh.",
+   "body": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n<title>404 Not Found</title>\n<script data-cfasync=\"false\" nonce=\"b05af050-9b63-4783-b2b5-beacc3bcc4cb\">try{(function(w,d){!function(lh,li,lj,lk){if(lh.zaraz)console.error(\"zaraz is loaded twice\");else{lh[lj]=lh[lj]||{};lh[lj].executed=[];lh.zaraz={deferred:[],listeners:[]};lh.zaraz._v=\"20\";lh.zaraz._n=\"b05af050-9b63-4783-b2b5-beacc3bcc4cb\";lh.zaraz.q=[];lh.zaraz._f=function(ll){return async function(){var lm=Array.prototype.slice.call(arguments);lh.zaraz.q.push({m:ll,a:lm})}};for(const ln of[\"track\",\"set\",\"debug\"])lh.zaraz[ln]=lh.zaraz._f(ln);lh.zaraz.init=()=>{var lo=li.getElementsByTagName(lk)[0],lp=li.createElement(lk),lq=li.getElementsByTagName(\"title\")[0];lq&&(lh[lj].t=li.getElementsByTagName(\"title\")[0].text);lh[lj].x=Math.random();lh[lj].w=lh.screen.width;lh[lj].h=lh.screen.height;lh[lj].j=lh.innerHeight;lh[lj].e=lh.innerWidth;lh[lj].l=lh.location.href;lh[lj].r=li.referrer;lh[lj].k=lh.screen.colorDepth;lh[lj].n=li.characterSet;lh[lj].o=(new Date).getTimezoneOffset();if(lh.dataLayer)for(const lr of Object.entries(Object.entries(dataLayer).reduce((ls,lt)=>({...ls[1],...lt[1]}),{})))zaraz.set(lr[0],lr[1],{scope:\"page\"});lh[lj].q=[];for(;lh.zaraz.q.length;){const lu=lh.zaraz.q.shift();lh[lj].q.push(lu)}lp.defer=!0;for(const lv of[localStorage,sessionStorage])Object.keys(lv||{}).filter(lx=>lx.startsWith(\"_zaraz_\")).forEach(lw=>{try{lh[lj][\"z_\"+lw.slice(7)]=JSON.parse(lv.getItem(lw))}catch{lh[lj][\"z_\"+lw.slice(7)]=lv.getItem(lw)}});lp.referrerPolicy=\"origin\";lp.src=\"/cdn-cgi/zaraz/s.js?z=\"+btoa(encodeURIComponent(JSON.stringify(lh[lj])));lo.parentNode.insertBefore(lp,lo)};[\"complete\",\"interactive\"].includes(li.readyState)?zaraz.init():lh.addEventListener(\"DOMContentLoaded\",zaraz.init)}}(w,d,\"zarazData\",\"script\");window.zaraz._p=async bb=>new Promise(bc=>{if(bb){bb.e&&bb.e.forEach(bd=>{try{const be=d.querySelector(\"script[nonce]\"),bf=be?.nonce||be?.getAttribute(\"nonce\"),bg=d.createElement(\"script\");bf&&(bg.nonce=bf);bg.innerHTML=bd;bg.onload=()=>{d.head.removeChild(bg)};d.head.appendChild(bg)}catch(bh){console.error(`Error executing script: ${bd}\\n`,bh)}});Promise.allSettled((bb.f||[]).map(bi=>fetch(bi[0],bi[1])))}bc()});zaraz._p({\"e\":[\"(function(w,d){})(window,document)\"]});})(window,document)}catch(e){throw fetch(\"/cdn-cgi/zaraz/t\"),e;};</script></head><body>\n<h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n<script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092\" integrity=\"sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==\" data-cf-beacon='{\"version\":\"2024.11.0\",\"token\":\"e959f80dcf5648868394bd7241371b6a\",\"spa\":2}' crossorigin=\"anonymous\"></script>\n<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML=\"window.__CF$cv$params={r:'a66a0d65cd7615d8',t:"
+  },
+  "savefiles-e-post": {
+   "url": "https://savefiles.com/e/lpkobe2ki65z",
+   "http": 200,
+   "final_url": "https://savefiles.com/e/lpkobe2ki65z",
+   "bytes": 5995,
+   "title": "",
+   "cloudflare": true,
+   "has_script_data": false,
+   "has_packer": false,
+   "m3u8": 0,
+   "sources": false,
+   "file_key": false,
+   "iframe": 0,
+   "preview": "<!DOCTYPE html> <html> <head> <meta name=\"robots\" content=\"noindex, nofollow, nosnippet, noarchive, noimageindex\" /> <style> body{ background-repeat: no-repeat; background-position: center center; background-color: #000; overflow: hidden; margin:0; padding:0; width:100%; height:100%; } #desk { width:100%; height:100%; display:block; overflow:hidden; margin: 0; position:absolute; xcursor: pointer; } #vid_play { background: 50% 0% transparent; display: block; height: 102px; left: 50%; margin-left: -51px; margin-top: -51px; position: absolute; top: 50%; width: 102px; z-index: 99; border:0; paddin",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta name=\"robots\" content=\"noindex, nofollow, nosnippet, noarchive, noimageindex\" />\n<style>\nbody{ \n  background-repeat: no-repeat;\n  background-position: center center;\n  background-color: #000;\n  overflow: hidden;\n  margin:0;\n  padding:0;\n  width:100%;\n  height:100%;\n}\n#desk { width:100%; height:100%; display:block; overflow:hidden; margin: 0; position:absolute; xcursor: pointer; }\n#vid_play { \nbackground: 50% 0% transparent;\ndisplay: block;\nheight: 102px;\nleft: 50%;\nmargin-left: -51px;\nmargin-top: -51px;\nposition: absolute;\ntop: 50%;\nwidth: 102px;\nz-index: 99;\nborder:0;\npadding:0;\ncursor: pointer;\n}\n#vid_play:hover {\nheight: 122px;\nwidth: 122px;\nmargin-left: -61px;\nmargin-top: -61px;\n}\n.grecaptcha-badge { \n    visibility: hidden;\n}\n</style>\n\n<script data-cfasync=\"false\" nonce=\"a2485aad-952f-4e48-bb2e-05b8ab7935cb\">try{(function(w,d){!function(lh,li,lj,lk){if(lh.zaraz)console.error(\"zaraz is loaded twice\");else{lh[lj]=lh[lj]||{};lh[lj].executed=[];lh.zaraz={deferred:[],listeners:[]};lh.zaraz._v=\"20\";lh.zaraz._n=\"a2485aad-952f-4e48-bb2e-05b8ab7935cb\";lh.zaraz.q=[];lh.zaraz._f=function(ll){return async function(){var lm=Array.prototype.slice.call(arguments);lh.zaraz.q.push({m:ll,a:lm})}};for(const ln of[\"track\",\"set\",\"debug\"])lh.zaraz[ln]=lh.zaraz._f(ln);lh.zaraz.init=()=>{var lo=li.getElementsByTagName(lk)[0],lp=li.createElement(lk),lq=li.getElementsByTagName(\"title\")[0];lq&&(lh[lj].t=li.getElementsByTagName(\"title\")[0].text);lh[lj].x=Math.random();lh[lj].w=lh.screen.width;lh[lj].h=lh.screen.height;lh[lj].j=lh.innerHeight;lh[lj].e=lh.innerWidth;lh[lj].l=lh.location.href;lh[lj].r=li.referrer;lh[lj].k=lh.screen.colorDepth;lh[lj].n=li.characterSet;lh[lj].o=(new Date).getTimezoneOffset();if(lh.dataLayer)for(const lr of Object.entries(Object.entries(dataLayer).reduce((ls,lt)=>({...ls[1],...lt[1]}),{})))zaraz.set(lr[0],lr[1],{scope:\"page\"});lh[lj].q=[];for(;lh.zaraz.q.length;){const lu=lh.zaraz.q.shift();lh[lj].q.push(lu)}lp.defer=!0;for(const lv of[localStorage,sessionStorage])Object.keys(lv||{}).filter(lx=>lx.startsWith(\"_zaraz_\")).forEach(lw=>{try{lh[lj][\"z_\"+lw.slice(7)]=JSON.parse(lv.getItem(lw))}catch{lh[lj][\"z_\"+lw.slice(7)]=lv.getItem(lw)}});lp.referrerPolicy=\"origin\";lp.src=\"/cdn-cgi/zaraz/s.js?z=\"+btoa(encodeURIComponent(JSON.stringify(lh[lj])));lo.parentNode.insertBefore(lp,lo)};[\"complete\",\"interactive\"].includes(li.readyState)?zaraz.init():lh.addEventListener(\"DOMContentLoaded\",zaraz.init)}}(w,d,\"zarazData\",\"script\");window.zaraz._p=async bb=>new Promise(bc=>{if(bb){bb.e&&bb.e.forEach(bd=>{try{const be=d.querySelector(\"script[nonce]\"),bf=be?.nonce||be?.getAttribute(\"nonce\"),bg=d.createElement(\"script\");bf&&(bg.nonce=bf);bg.innerHTML=bd;bg.onload=()=>{d.head.removeChild(bg)};d.head.appendChild(bg)}catch(bh){console.error(`Error executing script: ${bd}\\n`,bh)}});Promise.allSettled((bb.f||[]).map(bi=>fetch(bi[0],bi[1])))}bc()});zaraz._p({\"e\":[\"(function(w,d){})(window,document)\"]});})(window,document)}catch(e)"
+  }
+ },
+ "vimeus_embeds": [
+  {
+   "format": null,
+   "lang": "Latino - Inglés",
+   "quality": "Dual 1080p",
+   "resolution": null,
+   "sala_id": 6,
+   "server": "LaMovie",
+   "size": null,
+   "subtitle": 0,
+   "url": "https://vimeos.net/embed-h5hdebq7cuvi.html"
+  }
+ ],
+ "vimeos_variants": {
+  "vimeos-origin": {
+   "http": 200,
+   "bytes": 2051,
+   "m3u8": 0,
+   "script_src": [
+    "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+   ],
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"same-origin\"><title>Loading video</title><style>html,body{margin:0;height:100%;background:#101010;color:#eee;font:14px system-ui,sans-serif}body{display:grid;place-items:center}main{text-align:center}.spinner{margin:0 auto 16px;width:32px;height:32px;border:3px solid #444;border-top-color:#eee;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}button{padding:8px 16px}</style></head><body><main><div class=\"spinner\" aria-hidden=\"true\"></div><p role=\"status\">Loading video...</p><form id=\"playback\" action=\"/embed-h5hdebq7cuvi.html\" method=\"post\"><input type=\"hidden\" name=\"op\" value=\"embed\"><input type=\"hidden\" name=\"file_code\" value=\"h5hdebq7cuvi\"><input type=\"hidden\" name=\"pg_challenge\" value=\"pg1.47073789e514e7637a7f01bc18cf7b63.1796714894.120.h5hdebq7cuvi.7469d4e3c8760072b63bedaab51b69ced68326c21813fa2bfaad15b27a692ba9.5bad70fbdbae8b89999a7f3cdc72c4769f46b6abf4a31f33ffbd6f0ed8834396\"><input type=\"hidden\" name=\"pg_credential\" value=\"d7e51b4251a59e12a75067caa869cb91da0e145922c5d76f200f0b2d7594bde1\"><input type=\"hidden\" name=\"pg_context\" value=\"eyJmb3JtIjp7fSwicmVmZXJyZXIiOiIiLCJyZWZlcmVyIjoiaHR0cHM6Ly92aW1ldXMubmV0LyJ9\"><noscript><button type=\"submit\">Continue</button></noscript><input type=\"hidden\" name=\"pg_retry_ticket\" value=\"r1.1796725694.0.58e083969336b814dabaddc6a6a0fb137879f4025caadeee4622152c92e087d4\"></form></main><script>document.getElementById('playback').submit()</script><script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092\" integrity=\"sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==\" data-cf-beacon='{\"version\":\"2024.11.0\",\"token\":\"2c34874284f2497a9ae34716b13ddb85\",\"r\":1,\"spa\":2}' crossorigin=\"anonymous\"></script>\n</body></html>"
+  },
+  "vimeos-xhr": {
+   "http": 200,
+   "bytes": 1684,
+   "m3u8": 0,
+   "script_src": [],
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"same-origin\"><title>Loading video</title><style>html,body{margin:0;height:100%;background:#101010;color:#eee;font:14px system-ui,sans-serif}body{display:grid;place-items:center}main{text-align:center}.spinner{margin:0 auto 16px;width:32px;height:32px;border:3px solid #444;border-top-color:#eee;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}button{padding:8px 16px}</style></head><body><main><div class=\"spinner\" aria-hidden=\"true\"></div><p role=\"status\">Loading video...</p><form id=\"playback\" action=\"/embed-h5hdebq7cuvi.html\" method=\"post\"><input type=\"hidden\" name=\"op\" value=\"embed\"><input type=\"hidden\" name=\"file_code\" value=\"h5hdebq7cuvi\"><input type=\"hidden\" name=\"pg_challenge\" value=\"pg1.e35e38f4a92bf4fe86bd9f9bc436bb62.1796714894.120.h5hdebq7cuvi.a9452d02446b19c5eba677ecb5505af01ec6ed026a6ca4e2c70c3d4322389998.b007323d91c48110884f0a990dfcfbb31e7385c3d88f0ee4b5214a70ec481add\"><input type=\"hidden\" name=\"pg_credential\" value=\"0fb1f984c6f90f7acae4176b780ee340e60950a1c039517a3270348b04f05098\"><input type=\"hidden\" name=\"pg_context\" value=\"eyJyZWZlcmVyIjoiaHR0cHM6Ly92aW1ldXMubmV0LyIsInJlZmVycmVyIjoiIiwiZm9ybSI6e319\"><noscript><button type=\"submit\">Continue</button></noscript><input type=\"hidden\" name=\"pg_retry_ticket\" value=\"r1.1796725694.0.4c968c4dde7165b880dccea3018e31518996c003acf255dc89dbd8f221073def\"></form></main><script>document.getElementById('playback').submit()</script></body></html>"
+  }
+ },
+ "live_servers": []
+}
