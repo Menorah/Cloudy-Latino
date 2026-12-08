@@ -290,6 +290,40 @@ def main() -> int:
             f"packer={'eval(function(p,a,c,k,e' in posted.lower()} pg={'pg_challenge' in posted}"
         )
 
+    # 2e) El master.m3u8 de Vimeos devuelve 403 desde Media3: probar cabeceras.
+    posted = pg_flow_body = REPORT.get("pg_flow", {}).get("post_body", "")
+    master = re.search(r'"url"\s*:\s*"([^"]+\.m3u8[^"]*)"', posted)
+    if master:
+        master_url = master.group(1).replace("\\/", "/")
+        REPORT["vimeos_master"] = {"url": master_url}
+        for label, headers in (
+            ("sin-cabeceras", {}),
+            ("referer-origin", {"Referer": "https://vimeos.net/"}),
+            ("referer-embed", {"Referer": embed_url if embeds else "https://vimeos.net/", "Origin": "https://vimeos.net"}),
+        ):
+            req = urllib.request.Request(
+                master_url,
+                headers={
+                    "User-Agent": UA,
+                    "Accept": "*/*",
+                    "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+                    **headers,
+                },
+            )
+            try:
+                with OPENER.open(req, timeout=20) as res:
+                    data = res.read()
+                    code, size = res.status, len(data)
+            except urllib.error.HTTPError as exc:
+                code, size = exc.code, 0
+            except Exception:  # noqa: BLE001
+                code, size = 0, 0
+            REPORT["vimeos_master"][label] = {"http": code, "bytes": size}
+            notice(f"vimeos master {label} http={code} bytes={size}")
+            time.sleep(0.3)
+    else:
+        notice("vimeos master no encontrado en el HTML del POST")
+
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
     try:
         servers = real_servers()
