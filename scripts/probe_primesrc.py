@@ -94,6 +94,7 @@ def main() -> int:
             "bytes": len(vbody),
             "m3u8": vbody.count(".m3u8"),
             "preview": re.sub(r"\s+", " ", vbody)[:300],
+            "body": vbody[:1600] if vcode == 200 else "",
         }
         notice(f"primesrc {name} http={vcode} bytes={len(vbody)} m3u8={vbody.count('.m3u8')}")
         time.sleep(0.2)
