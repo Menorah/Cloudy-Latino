@@ -1,4 +1,4 @@
-version = 11
+version = 12
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
@@ -7,7 +7,7 @@ dependencies {
 }
 
 cloudstream {
-    description = "Películas, series y episodios recientes de PelisJuanita (pelisjuanita.com) en español latino, castellano y subtitulado. Usa el canal del APK oficial (pj_token) y no necesita captcha; la verificación web queda como opción en Ajustes."
+    description = "Películas, series y episodios recientes de PelisJuanita (pelisjuanita.com) en español latino, castellano y subtitulado. Usa el token de la app oficial (sin captcha), con verificación web opcional en Ajustes."
     authors = listOf("Menorah")
     status = 1
     tvTypes = listOf("Movie", "TvSeries")

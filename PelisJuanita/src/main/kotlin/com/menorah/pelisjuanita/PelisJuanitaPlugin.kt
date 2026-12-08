@@ -9,11 +9,10 @@ class PelisJuanitaPlugin : Plugin() {
     override fun load(context: Context) {
         PelisJuanitaAppContextHolder.register(context)
         val sessionStore = AndroidPelisJuanitaSessionStore(context)
-        val provider = PelisJuanitaProvider(context, sessionStore)
+        val appApi = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
+        val provider = PelisJuanitaProvider(context, sessionStore, appApi)
         openSettings = { ctx ->
-            // Panel completo: modo de datos (heredada/APK/auto), token pj_token,
-            // certificado/paquete/regla/seed, diagnóstico y verificación web.
-            PelisJuanitaSettingsScreen.show(ctx, sessionStore) {
+            PelisJuanitaSettingsDialog.show(ctx, appApi, sessionStore) {
                 provider.clearCaches()
             }
         }

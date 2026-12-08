@@ -33,33 +33,19 @@ import kotlin.coroutines.resume
 
 // Added to a temporary build only; never part of the published plugin.
 object PlaybackProbe {
-    /** Diagnóstico del canal APK: modo, version.php y movies.php con el token, vía `app`. */
+    /** Diagnóstico del canal APK: version.php, token y endpoints firmados. */
     private suspend fun probeApkChannel(context: Context) {
-        val mode = PelisJuanitaSettings.apiMode(context)
-        val config = PelisJuanitaApi.tokenConfig(context)
-        val headers = mapOf(
-            "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-            "Accept" to "application/json",
-            "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
-            "Referer" to "${PelisJuanitaMarkup.MAIN_URL}/",
-        )
-        val version = runCatching { com.lagradost.cloudstream3.app.get(PelisJuanitaApi.versionUrl(), headers = headers) }
-            .getOrNull()
-        val info = version?.let { PelisJuanitaApi.parseSeedInfo(it.text) }
-        val movieUrl = PelisJuanitaApi.buildUrl(
-            "movies.php",
-            mapOf("slug" to "dreamquil"),
-            config.copy(seed = info?.secSeed ?: config.seed, rule = info?.secRule ?: config.rule),
-        )
-        val movie = runCatching { com.lagradost.cloudstream3.app.get(movieUrl, headers = headers) }.getOrNull()
-        val servers = movie?.let { PelisJuanitaApi.parseServers(it.text) }.orEmpty()
+        val api = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
+        val lines = runCatching { api.runDiagnostic() }.getOrElse { listOf("ERROR ${it.message}") }
+        val catalog = runCatching { api.fetchMoviesCatalog("recientes", 1) }.getOrNull()
+        val detail = catalog?.items?.firstOrNull()?.let { item ->
+            runCatching { api.fetchMovieServers(item.slug) }.getOrNull()
+        }
         Log.i(
             "CSPlaybackProbe",
-            "apk mode=$mode version=${version?.code} rule=${info?.secRule} seedLen=${info?.secSeed?.length} " +
-                "movie=${movie?.code} servers=${servers.size} names=${servers.joinToString(",") { it.serverName }}",
+            "apk diag=${lines.joinToString(" | ")} catalog=${catalog?.items?.size} " +
+                "servers=${detail?.size} names=${detail?.joinToString(",") { it.serverName }}",
         )
-        // Deja el registro limpio para capturar solo lo del loadLinks real.
-        PelisJuanitaApi.clearDebug()
     }
 
     fun start(context: Context) {
@@ -142,8 +128,7 @@ object PlaybackProbe {
                     Log.i(
                         "CSPlaybackProbe",
                         "PASS movie loadLinks sin captcha links=${apkLinks.size} gate=$gateOk " +
-                            "labels=${apkLinks.take(6).joinToString(", ") { it.name }} " +
-                            "debug=${PelisJuanitaApi.debugLog().joinToString(" | ")}",
+                            "labels=${apkLinks.take(6).joinToString(", ") { it.name }}",
                     )
 
                     // Serie por el canal APK: episodios en el detalle y enlaces del primer episodio.
@@ -368,10 +353,11 @@ object PlaybackProbe {
                 verifiedAtMs = System.currentTimeMillis(),
             ),
         )
-        // Este bloque valida el flujo web heredado con respuestas simuladas: hay que forzar
-        // `heredada` para que el provider no se vaya por el canal APK (que ignora los stubs).
-        val previousMode = PelisJuanitaSettings.readString(context, PelisJuanitaSettings.KEY_API_MODE)
-        PelisJuanitaSettings.write(context, PelisJuanitaSettings.KEY_API_MODE, PelisJuanitaSettings.MODE_LEGACY)
+        // Este bloque valida el flujo web heredado con respuestas simuladas: hay que apagar la API
+        // para que el provider no se vaya por el canal de la app (que ignora los stubs).
+        val apiStore = PelisJuanitaAppApiStore(context)
+        val previousConfig = apiStore.read()
+        apiStore.save(previousConfig.copy(mode = PelisJuanitaAppApiMode.OFF))
         val verifiedProvider = PelisJuanitaProvider(context, verifiedStore)
         val seenMovieInfoUrls = Collections.synchronizedList(mutableListOf<String>())
 
@@ -525,10 +511,6 @@ object PlaybackProbe {
         }
 
         clearWebViewCookies()
-        PelisJuanitaSettings.write(
-            context,
-            PelisJuanitaSettings.KEY_API_MODE,
-            previousMode.ifBlank { PelisJuanitaSettings.MODE_AUTO },
-        )
+        apiStore.save(previousConfig)
     }
 }

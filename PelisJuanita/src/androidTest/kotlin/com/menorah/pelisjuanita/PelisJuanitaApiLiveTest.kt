@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -12,8 +13,9 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * Verifica en el emulador el canal APK (endpoints /tv/app con pj_token) usando la misma
- * lógica del complemento: token, endpoints JSON y descifrado AES de `servidores`.
+ * Verifica en el emulador el canal de la app oficial (`/tv/app` con `pj_token`) usando el
+ * cliente real del complemento (`PelisJuanitaAppApi`): semilla, catálogo, detalle, servidores
+ * de película y de episodio, y control negativo con un token inválido.
  * Se ejecuta solo con `-e live true`, igual que el resto de pruebas en vivo.
  */
 @RunWith(AndroidJUnit4::class)
@@ -25,7 +27,7 @@ class PelisJuanitaApiLiveTest {
         .followRedirects(true)
         .build()
 
-    private fun get(url: String): Pair<Int, String> {
+    private fun rawGet(url: String): Pair<Int, String> {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", PelisJuanitaSessionHelper.DEFAULT_USER_AGENT)
@@ -38,78 +40,78 @@ class PelisJuanitaApiLiveTest {
         }
     }
 
-    private fun configWithServerSeed(): PelisJuanitaApi.TokenConfig {
-        val (code, body) = get(PelisJuanitaApi.versionUrl())
-        val info = if (code == 200) PelisJuanitaApi.parseSeedInfo(body) else PelisJuanitaApi.SeedInfo()
-        println("PJAPI version http=$code rule=${info.secRule} seedLen=${info.secSeed.length}")
-        return PelisJuanitaApi.TokenConfig(rule = info.secRule, seed = info.secSeed)
+    private fun newApi(): PelisJuanitaAppApi {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = PelisJuanitaAppApiStore(context)
+        store.resetToDefaults() // modo AUTO con las constantes del APK
+        return PelisJuanitaAppApi(store)
     }
 
     @Test
-    fun liveApkChannelServesCatalogDetailAndServersWithoutCaptcha() {
+    fun liveAppChannelServesCatalogDetailAndServersWithoutCaptcha() {
         assumeTrue(
             "Pass -e live true to run live network tests",
             InstrumentationRegistry.getArguments().getString("live") == "true",
         )
-        val config = configWithServerSeed()
+        val api = newApi()
 
-        // 1. Catálogo
-        val catalogUrl = PelisJuanitaApi.buildUrl("movies.php", mapOf("pagina" to "1"), config)
-        val (catalogCode, catalogBody) = get(catalogUrl)
-        assertEquals("movies.php debe responder 200", 200, catalogCode)
-        val catalog = PelisJuanitaApi.parseCatalog(catalogBody)
-        assertTrue("movies.php sin títulos (${catalog.items.size})", catalog.items.isNotEmpty())
-        assertTrue("movies.php debería paginar", catalog.hasNext)
+        // 0. Diagnóstico: version.php + token + endpoints firmados.
+        val diag = api.runDiagnostic()
+        println("PJAPI diag=${diag.joinToString(" | ")}")
+        assertTrue("el diagnóstico debe empezar por el modo", diag.first().startsWith("Modo:"))
+        assertFalse(
+            "el canal de la app falló: ${diag.joinToString(" | ")}",
+            diag.any { it.startsWith("ERROR") },
+        )
+
+        // 1. Catálogo (orden=recientes)
+        val catalog = api.fetchMoviesCatalog("recientes", 1)
+        assertTrue("catálogo vacío", catalog.items.isNotEmpty())
+        assertTrue("el catálogo debería paginar", catalog.hasNext)
         println("PJAPI catalog items=${catalog.items.size} first=${catalog.items.first().slug}")
 
-        // 2. Detalle + servidores descifrados (película). Algunos títulos recién agregados aún no
-        // tienen servidores, así que se prueban los primeros hasta encontrar uno con enlaces.
+        // 1b. El orden debe cambiar el contenido (el backend ignora `filtro=`).
+        val estrenos = api.fetchMoviesCatalog("estrenos", 1)
+        assertTrue("estrenos vacío", estrenos.items.isNotEmpty())
+        assertTrue(
+            "orden=estrenos devolvió el mismo primer título que recientes (${catalog.items.first().slug})",
+            estrenos.items.first().slug != catalog.items.first().slug,
+        )
+        println("PJAPI estrenos first=${estrenos.items.first().slug}")
+
+        // 2. Detalle + servidores de película (los recién agregados pueden no tener).
         var checkedSlug = ""
-        var movieServers = emptyList<PelisJuanitaApi.ServerEntry>()
+        var movieServers = emptyList<PelisJuanitaAppServer>()
         for (candidate in catalog.items.take(4)) {
             checkedSlug = candidate.slug
-            val (movieCode, movieBody) = get(
-                PelisJuanitaApi.buildUrl("movies.php", mapOf("slug" to candidate.slug), config),
-            )
-            assertEquals("movies.php?slug debe responder 200", 200, movieCode)
-            if (candidate === catalog.items.first()) {
-                assertTrue("detalle sin título", PelisJuanitaApi.parseMovieDetail(movieBody) != null)
-            }
-            movieServers = PelisJuanitaApi.parseServers(movieBody)
+            val detail = api.fetchMovieDetail(candidate.slug)
+            assertTrue("detalle vacío para ${candidate.slug}", detail != null)
+            movieServers = api.fetchMovieServers(candidate.slug)
             if (movieServers.isNotEmpty()) break
         }
-        assertTrue("sin servidores descifrados en ${catalog.items.take(4).map { it.slug }}", movieServers.isNotEmpty())
-        assertTrue("server sin url", movieServers.all { it.url.startsWith("http") })
-        println("PJAPI movie=$checkedSlug servers=${movieServers.size} names=${movieServers.joinToString(",") { it.serverName }}")
-
-        // 3. Serie: episodios y servidores del primer episodio
-        val (seriesCode, seriesBody) = get(
-            PelisJuanitaApi.buildUrl("series.php", mapOf("slug" to "el-don", "t" to "1"), config),
+        assertTrue("sin servidores de película en los primeros títulos", movieServers.isNotEmpty())
+        assertTrue("servidor sin url", movieServers.all { it.url.startsWith("http") })
+        println(
+            "PJAPI movie=$checkedSlug servers=${movieServers.size} " +
+                "names=${movieServers.joinToString(",") { it.serverName }}",
         )
-        assertEquals("series.php?slug&t debe responder 200", 200, seriesCode)
-        val episodes = PelisJuanitaApi.parseEpisodePage(seriesBody, 1).episodes
+
+        // 3. Serie: episodios y servidores del primer episodio (llegan como array de blobs).
+        val episodes = api.fetchSeasonEpisodes("el-don", 1)
         assertTrue("serie sin episodios", episodes.isNotEmpty())
-        println("PJAPI series=el-don episodes=${episodes.size}")
-
-        val (episodeCode, episodeBody) = get(
-            PelisJuanitaApi.buildUrl(
-                "series.php",
-                mapOf("slug" to "el-don", "t" to "1", "e" to "1"),
-                config,
-            ),
-        )
-        assertEquals("series.php?slug&t&e debe responder 200", 200, episodeCode)
-        val episodeServers = PelisJuanitaApi.parseServers(episodeBody)
+        val episodeServers = api.fetchEpisodeServers("el-don", 1, 1)
         assertTrue("episodio 1x1 sin servidores descifrados", episodeServers.isNotEmpty())
-        println("PJAPI episode=el-don-1x1 servers=${episodeServers.size}")
+        println("PJAPI series=el-don episodes=${episodes.size} episodeServers=${episodeServers.size}")
 
-        // 4. Búsqueda y control negativo del token
-        val (searchCode, searchBody) = get("${PelisJuanitaApi.BASE_URL}/buscar.php?q=dune")
-        assertEquals("buscar.php debe responder 200", 200, searchCode)
-        assertTrue("buscar.php sin resultados", PelisJuanitaMarkup.parseSearchJson(searchBody)?.items.orEmpty().isNotEmpty())
+        // 4. Búsqueda firmada y control negativo del token.
+        val search = api.search("dune", 1)
+        assertTrue("buscar.php sin resultados", search.items.isNotEmpty())
+        println("PJAPI search=${search.items.size}")
 
-        val (badCode, _) = get("${PelisJuanitaApi.BASE_URL}/movies.php?app_version=9&pj_token=deadbeef.1")
-        assertTrue("token inválido debería ser 401/403 (fue $badCode)", badCode == 401 || badCode == 403)
+        val (badCode, _) = rawGet(
+            "${PelisJuanitaMarkup.MAIN_URL}/tv/app/movies.php?app_version=9&pj_token=deadbeef.1",
+        )
+        assertEquals("token inválido debería ser 403", 403, badCode)
         println("PJAPI negative badToken=$badCode")
     }
 }

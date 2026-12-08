@@ -107,7 +107,9 @@ internal object PelisJuanitaSessionHelper {
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     const val VERIFICATION_REQUIRED_MESSAGE =
-        "PelisJuanita requiere verificación humana. Abre Ajustes (⚙) del complemento PelisJuanita y completa el código en el navegador integrado."
+        "PelisJuanita requiere verificación. Abre Ajustes (⚙) del complemento PelisJuanita: " +
+            "con el modo «Token automático» (por defecto) no hace falta completar ningún captcha; " +
+            "la verificación web queda solo como alternativa."
 
     fun parseCookieHeader(raw: String): LinkedHashMap<String, String> {
         val out = linkedMapOf<String, String>()
