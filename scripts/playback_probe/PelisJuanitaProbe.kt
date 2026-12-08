@@ -118,7 +118,9 @@ object PlaybackProbe {
 
                     // Coherencia del filtro: el primer título de cada fila de género debe tener
                     // ese género en su detalle (lo informa `genero` de la API).
-                    val genreChecks = listOf("Acción" to "Acci", "Terror" to "Terror", "Comedia" to "Comedia", "Anime (Series)" to "Animan")
+                    // «Anime» no es un género en la API (`genero=anime` filtra por la marca
+                    // `anime=1`), así que solo se comprueban los géneros reales.
+                    val genreChecks = listOf("Acción" to "Acci", "Terror" to "Terror", "Comedia" to "Comedia")
                     for ((rowName, token) in genreChecks) {
                         val card = homePages.firstOrNull { it.first == rowName }?.second?.firstOrNull() ?: continue
                         val detail = runCatching { provider.load(card.url) }.getOrNull()
