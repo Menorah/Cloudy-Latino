@@ -9,6 +9,7 @@ Repositorio de extensiones no oficiales en **español latino (`mx`)** para Cloud
 - **AnimeOnlineNinja** (anime y películas)
 - **Latanime** (anime, películas y OVAs)
 - **VerAni** (anime y películas)
+- **SoloLatino** (películas, series, animes y doramas; resuelve el escudo `X-SL-Render` de sus reproductores, el player propio de pelisserieshoy y los espejos de VOE)
 - **CinecalidadAM** (películas y series)
 - **CinecalidadMY** (películas)
 - **CinecalidadOrg** (películas, series y anime)
