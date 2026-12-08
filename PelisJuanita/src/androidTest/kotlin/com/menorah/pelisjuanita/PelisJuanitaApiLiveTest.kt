@@ -54,6 +54,7 @@ class PelisJuanitaApiLiveTest {
             "Pass -e live true to run live network tests",
             InstrumentationRegistry.getArguments().getString("live") == "true",
         )
+        runBlocking {
         val api = newApi()
 
         // 0. Diagnóstico: version.php + token + endpoints firmados.
@@ -114,5 +115,6 @@ class PelisJuanitaApiLiveTest {
         )
         assertEquals("token inválido debería ser 403", 403, badCode)
         println("PJAPI negative badToken=$badCode")
+        }
     }
 }

@@ -604,8 +604,11 @@ class PelisJuanitaProvider internal constructor(
             .split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
             .take(20).map { Actor(it, null) }
         return newMovieLoadResponse(title, publicUrl, TvType.Movie, publicUrl) {
-            this.posterUrl = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            val resolvedPoster = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            this.posterUrl = resolvedPoster
+            // Igual que en el flujo web: si `img_fondo` viene vacío se usa el póster como fondo.
             this.backgroundPosterUrl = PelisJuanitaMarkup.resolveBackdropUrl(detail.get("img_fondo")?.asText())
+                ?: resolvedPoster
             this.plot = detail.textOr("sinopsis").takeIf { it.isNotBlank() }
             this.year = appYear(detail)
             this.duration = detail.intOrApp("duracion")
@@ -664,8 +667,11 @@ class PelisJuanitaProvider internal constructor(
             .distinctBy { it.season to it.episode }
             .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
         return newTvSeriesLoadResponse(title, parentUrl, TvType.TvSeries, sorted) {
-            this.posterUrl = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            val resolvedPoster = PelisJuanitaMarkup.resolvePosterUrl(detail.get("img_frente")?.asText())
+            this.posterUrl = resolvedPoster
+            // Igual que en el flujo web: si `img_fondo` viene vacío se usa el póster como fondo.
             this.backgroundPosterUrl = PelisJuanitaMarkup.resolveBackdropUrl(detail.get("img_fondo")?.asText())
+                ?: resolvedPoster
             this.plot = detail.textOr("sinopsis").takeIf { it.isNotBlank() }
             this.year = appYear(detail)
             this.score = Score.from10(detail.doubleOrApp("votos") ?: detail.doubleOrApp("averageRating"))
