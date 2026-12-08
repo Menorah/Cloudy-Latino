@@ -697,6 +697,14 @@ internal object PelisJuanitaVidSrcSuParser {
         .configure(JsonParser.Feature.ALLOW_UNQUOTED_FIELD_NAMES, true)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
+    /** Id de TMDB que viaja en las URLs de vsembed (`?tmdb=1629109`). */
+    fun tmdbIdOf(url: String): String? =
+        Regex("[?&]tmdb=(\\d+)").find(url)?.groupValues?.get(1)
+
+    /** Id de IMDb si viniera en la URL (los mirrors aceptan `imdb=`). */
+    fun imdbIdOf(url: String): String? =
+        Regex("(tt\\d{6,})").find(url)?.groupValues?.get(1)
+
     fun isVidsrcEmbedUrl(url: String): Boolean {
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
@@ -1157,6 +1165,24 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(12, TimeUnit.SECONDS)
                 .build()
+
+        /**
+         * Emite sólo los subtítulos que viajan en la URL del embed.
+         *
+         * Se usa cuando los enlaces ya se obtuvieron por otra vía (mirrors de primesrc) y no
+         * hace falta abrir el WebView con el reto de Turnstile.
+         */
+        suspend fun emitEmbedSubtitles(
+            url: String,
+            referer: String?,
+            subtitleCallback: (SubtitleFile) -> Unit,
+        ) {
+            val client = newScopedClient()
+            for (cand in PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url)) {
+                val chosen = pickReachableSubtitleUrl(client, cand) ?: continue
+                subtitleCallback(newSubtitleFile(cand.label, chosen))
+            }
+        }
 
         suspend fun extract(
             url: String,

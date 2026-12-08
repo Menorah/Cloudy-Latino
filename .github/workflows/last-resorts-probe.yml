@@ -1,0 +1,29 @@
+name: Sonda últimos respaldos de Vidsrc
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['scripts/probe_last_resorts.py', '.github/workflows/last-resorts-probe.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sondear
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 scripts/probe_last_resorts.py | tee last-resorts.log
+      - name: Confirmar reporte
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add PelisJuanita/probe/last-resorts.json 2>/dev/null || true
+          git commit -m "Add last resorts probe report" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"

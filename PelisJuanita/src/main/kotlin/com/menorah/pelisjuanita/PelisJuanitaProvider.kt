@@ -1292,7 +1292,21 @@ class PelisJuanitaProvider internal constructor(
                 }
                 PelisJuanitaVidSrcSuParser.isVidsrcEmbedUrl(source.url) ||
                     (lowerSrv == "vidsrc" && !lowerUrl.contains("vsembed.com")) -> {
-                    PelisJuanitaVidSrcSuExtractor.extract(source.url, referer, "Vidsrc", subtitleCallback, sink)
+                    // 1) Mirrors del propio reproductor de Vidsrc vía primesrc (JSON abierto, sin
+                    //    Turnstile). 2) Sólo si no dan nada, el WebView con el reto de Cloudflare.
+                    val isTv = lowerUrl.contains("/embed/tv") || lowerUrl.contains("/tv/")
+                    val mirrorOk = !isTv && PelisJuanitaPrimesrcFallback.resolve(
+                        tmdbId = PelisJuanitaVidSrcSuParser.tmdbIdOf(source.url),
+                        imdbId = PelisJuanitaVidSrcSuParser.imdbIdOf(source.url),
+                        subtitleCallback = subtitleCallback,
+                        callback = sink,
+                    )
+                    if (mirrorOk) {
+                        // Los enlaces ya están: sólo faltan los subtítulos del embed.
+                        PelisJuanitaVidSrcSuExtractor.emitEmbedSubtitles(source.url, referer, subtitleCallback)
+                    } else {
+                        PelisJuanitaVidSrcSuExtractor.extract(source.url, referer, "Vidsrc", subtitleCallback, sink)
+                    }
                 }
                 lowerSrv == "streamwish" ||
                     lowerUrl.contains("streamwish") ||
