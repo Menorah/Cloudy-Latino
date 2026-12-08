@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.utils.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -159,11 +160,23 @@ class PelisJuanitaProvider(
         return base.copy(seed = seed, rule = rule)
     }
 
+    /** Serializa y espacia las llamadas al canal APK: el backend limita ráfagas con HTTP 429. */
+    private val apkGate = Semaphore(2)
+    private val apkPace = Mutex()
+    private val homeApiCache = java.util.concurrent.atomic.AtomicReference<Pair<Long, String>?>(null)
+
     /** GET a un endpoint /tv/app con token. `null` = error de red. */
     private suspend fun fetchApkApi(
         endpoint: String,
         query: Map<String, String> = emptyMap(),
+        allowCache: Boolean = false,
     ): ApkFetch? {
+        if (allowCache && query.isEmpty()) {
+            val cached = homeApiCache.get()
+            if (cached != null && System.currentTimeMillis() - cached.first < 90_000L) {
+                return ApkFetch(200, cached.second)
+            }
+        }
         val config = effectiveTokenConfig()
         val url = PelisJuanitaApi.buildUrl(endpoint, query, config)
         val headers = mapOf(
@@ -172,20 +185,39 @@ class PelisJuanitaProvider(
             "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
             "Referer" to "$mainUrl/",
         )
-        return try {
-            val res = app.get(url, headers = headers, timeout = 20L)
-            ApkFetch(res.code, res.text)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
+        var attempt = 0
+        while (true) {
+            val result = apkGate.withPermit {
+                // ~4 peticiones/s como máximo, incluso si la portada pide 28 filas a la vez.
+                apkPace.withLock {
+                    delay(120)
+                    try {
+                        val res = app.get(url, headers = headers, timeout = 20L)
+                        ApkFetch(res.code, res.text)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+            }
+            if (result != null && result.code == 429 && attempt < 2) {
+                attempt++
+                PelisJuanitaApi.debug("apk: 429 en $endpoint, reintento $attempt")
+                delay(1_500L * attempt)
+                continue
+            }
+            if (allowCache && result != null && result.ok) {
+                homeApiCache.set(System.currentTimeMillis() to result.text)
+            }
+            return result
         }
     }
 
     /** Filas de home.php (canales / agenda / estrenos). */
     private suspend fun getApkHomeRow(request: MainPageRequest, page: Int): HomePageResponse? {
         if (page > 1) return null
-        val fetched = fetchApkApi("home.php") ?: return null
+        val fetched = fetchApkApi("home.php", allowCache = true) ?: return null
         if (!fetched.ok) return null
         val names = PelisJuanitaApi.homeSectionNames(fetched.text)
         val index = names.indexOfFirst { name ->
@@ -200,7 +232,11 @@ class PelisJuanitaProvider(
                 else -> norm == request.name.lowercase()
             }
         }.takeIf { it >= 0 } ?: return null
-        val section = PelisJuanitaApi.parseHomeSection(fetched.text, index)
+        val section = PelisJuanitaApi.parseHomeSection(
+            fetched.text,
+            index,
+            assumeSeries = request.name.contains("Serie", ignoreCase = true),
+        )
         val items = section.items
             .filter { apiMode() == PelisJuanitaSettings.MODE_APK || it.slug.isNotEmpty() }
             .map(::toSearchResponse)
@@ -271,7 +307,7 @@ class PelisJuanitaProvider(
         }
         val fetched = fetchApkApi(endpoint, query) ?: return null
         if (!fetched.ok) return null
-        val parsed = PelisJuanitaApi.parseCatalog(fetched.text)
+        val parsed = PelisJuanitaApi.parseCatalog(fetched.text, assumeSeries = isSeries)
         if (parsed.items.isEmpty()) return null
         cachePublicRecords(parsed.items)
         return newHomePageResponse(

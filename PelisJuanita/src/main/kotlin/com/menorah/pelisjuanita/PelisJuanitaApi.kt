@@ -222,14 +222,14 @@ internal object PelisJuanitaApi {
      * Parsea la respuesta de movies.php / series.php / buscar.php.
      * tipo == "serie" -> serie; el resto -> película (buscar.php a veces omite tipo).
      */
-    fun parseCatalog(json: String): CatalogPage {
+    fun parseCatalog(json: String, assumeSeries: Boolean = false): CatalogPage {
         val items = mutableListOf<PelisJuanitaSearchRecord>()
         val datosIdx = json.indexOf("\"datos\"")
         if (datosIdx >= 0) {
             val arrayStart = json.indexOf('[', datosIdx)
             if (arrayStart >= 0) {
                 for (obj in splitTopLevelObjects(json, arrayStart)) {
-                    val record = parseRecord(obj) ?: continue
+                    val record = parseRecord(obj, assumeSeries) ?: continue
                     items += record
                 }
             }
@@ -239,7 +239,7 @@ internal object PelisJuanitaApi {
         return CatalogPage(items = items, hasNext = current < total)
     }
 
-    private fun parseRecord(obj: String): PelisJuanitaSearchRecord? {
+    private fun parseRecord(obj: String, assumeSeries: Boolean = false): PelisJuanitaSearchRecord? {
         val slug = stringField(obj, "slug")?.trim().orEmpty()
         if (slug.isEmpty()) return null
         val title = stringField(obj, "titulo")?.trim()
@@ -247,7 +247,9 @@ internal object PelisJuanitaApi {
             ?: return null
         if (title.isEmpty()) return null
         val tipo = stringField(obj, "tipo")?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val isSeries = tipo == "serie" || tipo == "series"
+        // series.php no siempre manda `tipo`; ahí se asume serie, y si hay `temporadas` también.
+        val isSeries = tipo == "serie" || tipo == "series" ||
+            (tipo.isEmpty() && (assumeSeries || stringField(obj, "temporadas") != null))
         val url = if (isSeries) {
             "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug"
         } else {
@@ -558,13 +560,13 @@ internal object PelisJuanitaApi {
         Regex("\"categoria\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
             .findAll(json).map { unescapeJson(it.groupValues[1]) }.toList()
 
-    fun parseHomeSection(json: String, index: Int): CatalogPage {
+    fun parseHomeSection(json: String, index: Int, assumeSeries: Boolean = false): CatalogPage {
         val startIdx = Regex("\"categoria\"").findAll(json).elementAtOrNull(index)?.range?.first ?: return CatalogPage(emptyList(), false)
         val dataIdx = json.indexOf("\"data\"", startIdx)
         if (dataIdx < 0) return CatalogPage(emptyList(), false)
         val arrayStart = json.indexOf('[', dataIdx)
         if (arrayStart < 0) return CatalogPage(emptyList(), false)
-        val items = splitTopLevelObjects(json, arrayStart).mapNotNull { parseRecord(it) }
+        val items = splitTopLevelObjects(json, arrayStart).mapNotNull { parseRecord(it, assumeSeries) }
         return CatalogPage(items, hasNext = false)
     }
 
