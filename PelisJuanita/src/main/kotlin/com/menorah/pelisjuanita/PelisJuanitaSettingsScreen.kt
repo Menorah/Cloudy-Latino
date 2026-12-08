@@ -58,12 +58,17 @@ internal object PelisJuanitaSettings {
         prefs(context).edit().putBoolean(key, value).apply()
     }
 
+    /**
+     * Modo efectivo. Por defecto `auto`: usa el canal APK mientras no haya sesión web, así el
+     * complemento arranca sin pedir el captcha. `heredada` sigue disponible para forzar la web.
+     */
     fun apiMode(context: Context): String {
         val raw = readString(context, KEY_API_MODE).trim()
         return when (raw.lowercase(Locale.ROOT)) {
             MODE_APK -> MODE_APK
+            MODE_LEGACY -> MODE_LEGACY
             MODE_AUTO -> MODE_AUTO
-            else -> MODE_LEGACY
+            else -> MODE_AUTO
         }
     }
 

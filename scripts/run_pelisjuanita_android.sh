@@ -3,6 +3,7 @@ set +e
 ./gradlew :PelisJuanita:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.live=true --stacktrace > pelisjuanita-android.log 2>&1
 status=$?
 cat pelisjuanita-android.log
+grep -E 'PJAPI ' pelisjuanita-android.log | sed -e 's/^/::notice::/' | head -12 || true
 if [ "$status" -ne 0 ]; then
   python3 - <<'PY'
 import pathlib, xml.etree.ElementTree as ET

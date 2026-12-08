@@ -167,6 +167,29 @@ class PelisJuanitaApiTest {
     }
 
     @Test
+    fun `servidores as an array of blobs decrypts every episode server`() {
+        // Dos blobs reales de series.php?slug=el-don&t=1&e=1 (BYSE y VOE).
+        val byse =             "TGtFK2NyVjMzQmpWUXZWYVEyR1RadUhtYWhMblg5ZWgzQUR4bTNNQ1RYRTNjbmtY" +
+            "UFl6Q1o5c2svY3VBOXdqUEZjbCttblFPdGpkS1Y5VTl0QkFNRXYydDdJaUNxek5j" +
+            "RUt3Zm4yNWFadEhsazZZVzRaenBKSjlWZFVLR1RuT2hkQXAxSVpQcUJTaGttbXdr" +
+            "U2NWNDk2T0dnWHY4WmtXa3dVUnRqZHMrNGxNQ0luR2gybU14azFuVVNyMmptMUZy" +
+            "YkJQQUhBTnJBdjNKQVhjNVg5SkQ0Zz09"
+        val voe =             "ZllmczBuNC9tcXlaQlo5QW1tOUdYRzQwdXBwM0J3WFV2YzNBay9uTlVmbmYvM2Uz" +
+            "SFNmTnlaRnFrb0RiTkN3ak05ZFM4M2FhbHJsNytyeVlEUnR6TVVUc2lyWlZJSVZK" +
+            "ODBmVVYweW5YQTNheVdpY01tQWdMOVhGbVhONkJGMXhRUG02cEVNbm94L0dtbzhi" +
+            "R3BhV3BDSC9OZ0twVTRYSVZDZWlNcjQ0YWVmZXhEcVlkSGdHdnpXd3pmY0plbDdV" +
+            "V3RZbjdZQUUxZ1ZMQzR1cFV4ZTloZz09"
+        val body = """{"status":"success","servidores":["$byse","$voe"]}"""
+        val servers = PelisJuanitaApi.parseServers(body)
+        assertEquals(2, servers.size)
+        assertEquals("BYSE", servers[0].serverName)
+        assertEquals("LATINO", servers[0].audio)
+        assertEquals("https://bysesukior.com/e/umrbx1gt5a36", servers[0].url)
+        assertEquals("VOE", servers[1].serverName)
+        assertTrue(servers[1].url.contains("voe.sx"))
+    }
+
+    @Test
     fun `parseServers handles arrays of blobs and garbage`() {
         assertTrue(PelisJuanitaApi.parseServers("""{"status":"success","datos":{}}""").isEmpty())
         assertTrue(PelisJuanitaApi.parseServers("""{"servidores":""}""").isEmpty())
