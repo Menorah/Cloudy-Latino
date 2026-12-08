@@ -48,8 +48,9 @@ for i in $(seq 1 95); do
   log=$(adb logcat -d -s CSPlaybackProbe:I '*:S')
   if echo "$log" | grep -q 'PASS all'; then
     echo "$log"
-    summary=$(echo "$log" | grep -E 'apk mode=|home sections=|PASS pagination|PASS unverified|PASS movie loadLinks|PASS series loadLinks|PASS verified|PASS coil posters=|PASS server |server coverage|PASS all|unholy-night|vidsrc:' | sed -e 's/.*CSPlaybackProbe: //' | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
+    summary=$(echo "$log" | grep -E 'apk mode=|home sections=|PASS pagination|PASS unverified|PASS movie loadLinks|PASS series loadLinks|PASS verified|PASS coil posters=|PASS server |server coverage|PASS all|unholy-night' | sed -e 's/.*CSPlaybackProbe: //' -e 's/sub_url=[^ ]*//g' | tr '\n' '|' | sed -e 's/%/%25/g' -e 's/|/; /g')
     echo "::notice::$summary"
+    echo "$log" | grep 'vidsrc:' | tail -8 | sed -e 's/%/%25/g' -e 's/sub_url=[^ ]*//g' -e 's/^/::notice::/'
     echo '::notice::CloudStream comprobó PelisJuanita y reprodujo las muestras con Media3'
     exit 0
   fi
