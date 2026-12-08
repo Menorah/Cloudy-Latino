@@ -317,11 +317,11 @@ def main() -> int:
         c, b, parsed = 0, "", None
     if isinstance(parsed, dict):
         REPORT["home_parsed_keys"] = sorted(parsed.keys())[:12]
-    for entry in (parsed.get("secciones") or parsed.get("datos") or []) if isinstance(parsed, dict) else []:
+    for entry in (parsed.get("sections") or parsed.get("secciones") or parsed.get("datos") or []) if isinstance(parsed, dict) else []:
         if not isinstance(entry, dict):
             continue
         name = entry.get("categoria") or entry.get("nombre") or entry.get("titulo") or ""
-        data = entry.get("data") or entry.get("datos") or entry.get("items") or []
+        data = entry.get("data") or entry.get("datos") or entry.get("items") or entry.get("peliculas") or []
         slugs = [d.get("slug") for d in data if isinstance(d, dict) and d.get("slug")][:3]
         home_sections.append({"name": name, "items": len(data), "slugs": slugs})
     REPORT["home_sections"] = home_sections
@@ -383,6 +383,72 @@ def main() -> int:
                 for k, v in table.items()
             )
         )
+
+    # Valores de `genero=` (etiquetas del APK) y filtros de audio/plataforma.
+    candidate_genres = [
+        "accion", "animacion", "anime", "aventura", "ciencia ficcion", "comedia",
+        "crimen", "drama", "fantasia", "suspense", "terror", "dorama",
+    ]
+    genre_probe: dict[str, object] = {}
+    for value in candidate_genres:
+        c, b = get(build("movies.php", {"genero": value, "pagina": "1"}, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        genres = re.findall(r'"genero"\s*:\s*"([^"]{0,80})"', b)[:2]
+        genre_probe[value] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2],
+            "generos": genres,
+        }
+        time.sleep(0.3)
+    REPORT["genre_probe"] = genre_probe
+    notice(
+        "generos pelis: "
+        + " | ".join(f"{k}={v['items']}i/{v['total']}t" for k, v in genre_probe.items())[:800]
+    )
+
+    series_genre: dict[str, object] = {}
+    for value in ("accion", "anime", "dorama"):
+        c, b = get(build("series.php", {"genero": value, "pagina": "1"}, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        series_genre[value] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "generos": re.findall(r'"genero"\s*:\s*"([^"]{0,80})"', b)[:2],
+        }
+        time.sleep(0.3)
+    REPORT["series_genre_probe"] = series_genre
+    notice("generos series: " + " | ".join(f"{k}={v['items']}i/{v['total']}t" for k, v in series_genre.items()))
+
+    for label, query in (
+        ("audio-latino", {"audio": "latino", "pagina": "1"}),
+        ("idioma-latino", {"idioma": "latino", "pagina": "1"}),
+        ("plataforma-netflix", {"plataforma": "netflix", "pagina": "1"}),
+        ("tipo-anime", {"tipo": "anime", "pagina": "1"}),
+    ):
+        c, b = get(build("movies.php", query, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        REPORT.setdefault("extra_filters", {})[label] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2],
+        }
+        notice(f"{label} http={c} items={REPORT['extra_filters'][label]['items']}")
+
+    # Paginación de los órdenes "populares" (¿sirve pagina=2?).
+    for endpoint in ("movies.php", "series.php"):
+        c2, b2 = get(build(endpoint, {"orden": "populares", "pagina": "2"}, seed))
+        REPORT.setdefault("populares_page2", {})[endpoint] = {
+            "http": c2,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b2)),
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b2)[:2],
+            "total_paginas": (re.search(r'"total_paginas"\s*:\s*(\d+)', b2) or [None, None])[1],
+        }
+        notice(f"{endpoint} populares p2 items={REPORT['populares_page2'][endpoint]['items']}")
+        time.sleep(0.3)
 
     # ¿buscar.php acepta filtros de género sin consulta?
     for label, query in (
