@@ -120,7 +120,46 @@ def check_servers_shape(body: str, tag: str) -> None:
     notice(f"  prefix={str(out.get('prefix'))[:120]}")
 
 
+def entry_to_dict(entry: object) -> dict[str, str] | None:
+    if not isinstance(entry, dict):
+        return None
+    url = entry.get("url") or ""
+    if not url:
+        return None
+    return {
+        "server": entry.get("ServerName") or entry.get("server_name") or entry.get("server-name") or "",
+        "audio": entry.get("audio") or entry.get("idioma") or "",
+        "quality": entry.get("quality") or entry.get("calidad") or "",
+        "url": url,
+    }
+
+
 def decrypt_servers(body: str) -> list[dict[str, str]]:
+    """`servidores` llega como string (películas) o como array de blobs (episodios)."""
+    out: list[dict[str, str]] = []
+    match = re.search(r'"servidores"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
+    if match:
+        blobs = [match.group(1)]
+    else:
+        arr = re.search(r'"servidores"\s*:\s*\[(.*?)\]', body, re.S)
+        blobs = re.findall(r'"((?:[^"\\]|\\.)*)"', arr.group(1)) if arr else []
+    for blob in blobs:
+        plain = aes_decrypt(blob)
+        if not plain:
+            continue
+        cleaned = plain.strip("\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0e\x0f\x10")
+        try:
+            data = json.loads(cleaned)
+        except json.JSONDecodeError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            entry = entry_to_dict(item)
+            if entry:
+                out.append(entry)
+    return out
+
+
+def _legacy_decrypt_servers(body: str) -> list[dict[str, str]]:
     match = re.search(r'"servidores"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
     out: list[dict[str, str]] = []
     if not match:
@@ -226,7 +265,8 @@ def main() -> int:
 
     code, body = get(build("home.php", {}, seed))
     sections = re.findall(r'"categoria"\s*:\s*"([^"]+)"', body)
-    first_section = body[body.find('"categoria"') - 80 : body.find('"categoria"') + 400] if '"categoria"' in body else ""
+    cat_idx = body.find('"categoria"')
+    first_section = body[max(0, cat_idx - 60) : cat_idx + 420] if cat_idx >= 0 else ""
     REPORT["home"] = {
         "http": code,
         "sections": sections,
