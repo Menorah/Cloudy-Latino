@@ -211,42 +211,41 @@ object PlaybackProbe {
                 "user $slug $expected url=${target.url.take(90)} http=${head?.code} " +
                     "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
             )
-            val uri = java.net.URI(target.url)
-            val host = uri.host
-            val pathQ = uri.rawPath + "?" + uri.rawQuery
-            val v4 = runCatching {
-                java.net.InetAddress.getAllByName(host).first { it is java.net.Inet4Address }.hostAddress
-            }.getOrNull()
-            val v6 = runCatching {
-                java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet6Address }?.hostAddress
-            }.getOrNull()
-            val chromeHeaders = mapOf(
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                "Accept" to "*/*",
-                "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
-                "Sec-Fetch-Dest" to "empty",
-                "Sec-Fetch-Mode" to "cors",
-                "Sec-Fetch-Site" to "cross-site",
-                "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
-                "sec-ch-ua-mobile" to "?0",
-                "sec-ch-ua-platform" to "\"Windows\"",
-            )
-            val chrome = runCatching {
-                com.lagradost.cloudstream3.app.get(
-                    target.url,
-                    referer = target.referer,
-                    headers = chromeHeaders,
-                    timeout = 20,
-                ).code
-            }.getOrElse { -1 }
-            val okhttpCode = runCatching {
-                com.lagradost.cloudstream3.app.get(target.url, referer = target.referer, timeout = 20).code
-            }.getOrElse { -1 }
-            Log.i(
-                tag,
-                "diag3 matrix okhttp=$okhttpCode chrome=$chrome raw=${rawGet(host, pathQ, target.referer, null)} " +
-                    "raw4=${v4?.let { rawGet(host, pathQ, target.referer, it) }} v4=$v4 v6=${v6 != null}",
-            )
+            val diag3 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val uri = java.net.URI(target.url)
+                val host = uri.host
+                val pathQ = uri.rawPath + "?" + uri.rawQuery
+                val v4 = runCatching {
+                    java.net.InetAddress.getAllByName(host).first { it is java.net.Inet4Address }.hostAddress
+                }
+                val v6 = runCatching {
+                    java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet6Address }?.hostAddress
+                }
+                val chromeHeaders = mapOf(
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Accept" to "*/*",
+                    "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+                    "Sec-Fetch-Dest" to "empty",
+                    "Sec-Fetch-Mode" to "cors",
+                    "Sec-Fetch-Site" to "cross-site",
+                )
+                val chrome = runCatching {
+                    com.lagradost.cloudstream3.app.get(
+                        target.url,
+                        referer = target.referer,
+                        headers = chromeHeaders,
+                        timeout = 20,
+                    ).code
+                }.getOrElse { -1 }
+                val okhttpCode = runCatching {
+                    com.lagradost.cloudstream3.app.get(target.url, referer = target.referer, timeout = 20).code
+                }.getOrElse { -1 }
+                val raw = rawGet(host, pathQ, target.referer, null)
+                val raw4 = v4.getOrNull()?.let { rawGet(host, pathQ, target.referer, it) }
+                "diag3 matrix okhttp=$okhttpCode chrome=$chrome raw=$raw raw4=$raw4 " +
+                    "v4=${v4.getOrNull()} v6=${v6.getOrNull() != null}"
+            }
+            Log.i(tag, diag3)
             val javaStatus = runCatching {
                 val conn = java.net.URL(target.url).openConnection() as java.net.HttpURLConnection
                 conn.setRequestProperty("Referer", target.referer)
