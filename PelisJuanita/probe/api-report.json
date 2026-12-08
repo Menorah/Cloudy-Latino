@@ -53,7 +53,52 @@
  },
  "episode": {
   "http": 200,
-  "servers": []
+  "servers": [],
+  "has_servidores": true,
+  "keys": [
+   "Id",
+   "TMDbId",
+   "actualizada",
+   "air_date",
+   "anime",
+   "averageRating",
+   "descargado",
+   "direccion",
+   "duracion",
+   "entransmision",
+   "enum",
+   "episodio",
+   "genero",
+   "id",
+   "imdb_id",
+   "img_fondo",
+   "img_frente",
+   "img_logo",
+   "nombre",
+   "nota",
+   "numVotes",
+   "nvotos",
+   "origin_country",
+   "plataformas"
+  ],
+  "preview": "{\"status\":\"success\",\"serie\":{\"TMDbId\":302987,\"nombre\":\"El Don\",\"slug\":\"el-don\",\"img_frente\":\"\\/w3NxDgY72aQ8AphxUPGGH5rd2RV.jpg\",\"img_fondo\":\"\\/fZd9fYe0ie8nz81v8usjkEV88yU.jpg\",\"entransmision\":1},\"episodio\":{\"id\":6601033,\"TMDbId\":302987,\"slug\":\"el-don\",\"titulo\":\"Episodio 1\",\"sinopsis\":\"¿Qué puede lle"
+ },
+ "episode_variants": {
+  "slug-compuesto": {
+   "http": 404,
+   "servers": 0,
+   "has_servidores": false
+  },
+  "temporada-episodio": {
+   "http": 200,
+   "servers": 0,
+   "has_servidores": false
+  },
+  "slug-episodio": {
+   "http": 404,
+   "servers": 0,
+   "has_servidores": false
+  }
  },
  "home": {
   "http": 200,
@@ -87,7 +132,9 @@
    "Series Favoritas",
    "Últimas Películas Agregadas",
    "Últimas Series Agregadas"
-  ]
+  ],
+  "first_section_keys": [],
+  "first_section_preview": ""
  },
  "search": {
   "http": 200,
