@@ -95,12 +95,19 @@ internal object PelisJuanitaPrimesrcFallback {
             emitted++
             callback(link)
         }
+        // Presupuesto global corto: si los mirrors no responden, hay que dejar tiempo al WebView.
+        val deadline = System.currentTimeMillis() + 18_000L
         for (mirror in found.distinctBy { it.name }) {
+            if (emitted > 0) break
+            if (System.currentTimeMillis() > deadline) {
+                PelisJuanitaVidsrcDiag.log("primesrc: presupuesto agotado")
+                break
+            }
             val name = mirror.name.orEmpty()
             val key = mirror.key.orEmpty()
             val url = HOSTS[name.lowercase()]?.format(key) ?: continue
             val before = emitted
-            withTimeoutOrNull(20_000L) {
+            withTimeoutOrNull(10_000L) {
                 runCatching {
                     when (name.lowercase()) {
                         "filemoon" -> com.lagradost.cloudstream3.extractors.FilemoonV2()
@@ -126,6 +133,7 @@ internal object PelisJuanitaPrimesrcFallback {
                 "primesrc $name (${url.take(60)}) enlaces=${emitted - before}",
             )
         }
+        PelisJuanitaVidsrcDiag.log("primesrc total enlaces=$emitted")
         emitted > 0
     }
 }

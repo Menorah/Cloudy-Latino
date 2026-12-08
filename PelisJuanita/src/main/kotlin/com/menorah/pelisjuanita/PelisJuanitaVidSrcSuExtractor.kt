@@ -1169,6 +1169,9 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             }
         }
 
+        private fun dpPx(context: Context, dp: Int): Int =
+            (dp * (context.resources?.displayMetrics?.density ?: 1f)).toInt()
+
         private fun newScopedClient(): OkHttpClient =
             app.baseClient.newBuilder()
                 .cookieJar(ScopedCookieJar())
@@ -1667,26 +1670,47 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     uaString = wv.settings.userAgentString.orEmpty()
 
                     if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                        // Con la opción activada se muestra la ventana para que el usuario pueda
+                        // tocar la casilla de Turnstile; si no, 1×1 px invisible.
+                        val showPlayer = runCatching {
+                            PelisJuanitaPreferences.vidsrcShowPlayer(activity)
+                        }.getOrDefault(false)
                         val dlg = Dialog(activity)
                         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
                         dlg.setCancelable(false)
                         dlg.setCanceledOnTouchOutside(false)
                         dlg.window?.apply {
-                            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                            setBackgroundDrawable(ColorDrawable(Color.BLACK))
                             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                            addFlags(
-                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                            )
-                            setLayout(1, 1)
-                            setGravity(Gravity.TOP or Gravity.START)
+                            if (!showPlayer) {
+                                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                                addFlags(
+                                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                                )
+                            }
+                            if (showPlayer) {
+                                setLayout(dpPx(context, 320), dpPx(context, 240))
+                                setGravity(Gravity.CENTER)
+                            } else {
+                                setLayout(1, 1)
+                                setGravity(Gravity.TOP or Gravity.START)
+                            }
                         }
                         dlg.setContentView(
                             wv,
-                            ViewGroup.LayoutParams(1, 1),
+                            if (showPlayer) {
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                            } else {
+                                ViewGroup.LayoutParams(1, 1)
+                            },
                         )
                         dialog = dlg
                         dlg.show()
+                        PelisJuanitaVidsrcDiag.log("webview ventana visible=$showPlayer")
                     }
 
                     wv.webChromeClient = object : WebChromeClient() {
