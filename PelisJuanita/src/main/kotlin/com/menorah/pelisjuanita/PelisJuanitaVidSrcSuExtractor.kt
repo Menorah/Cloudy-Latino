@@ -1285,11 +1285,18 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 PelisJuanitaVidsrcDiag.log("api capturada ok=$ok")
                 return@withContext ok
             }
-            val wvHeaders = mapOf(
-                "Origin" to wvOrigin,
-                "Referer" to "$wvOrigin/",
-                "User-Agent" to captured.second.ifBlank { DESKTOP_USER_AGENT },
-            )
+            // El CDN del player (`moon.goldenkite.top`) devuelve 403 a OkHttp pero sirve al
+            // WebView: la diferencia suele ser la cookie de sesión, así que se reenvía.
+            val wvCookie = runCatching {
+                CookieManager.getInstance().getCookie(captured.first)
+            }.getOrNull()
+            PelisJuanitaVidsrcDiag.log("cookie para el CDN: ${if (wvCookie.isNullOrBlank()) "ninguna" else "presente"}")
+            val wvHeaders = buildMap {
+                put("Origin", wvOrigin)
+                put("Referer", handshake.playerUrl)
+                put("User-Agent", captured.second.ifBlank { DESKTOP_USER_AGENT })
+                if (!wvCookie.isNullOrBlank()) put("Cookie", wvCookie)
+            }
             val emitted = emitPlayablePliUrl(
                 client = client,
                 pliUrl = captured.first,
@@ -1563,6 +1570,33 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 "m3u8 http=${m3u8Res?.code} bytes=${m3u8Res?.body?.length ?: 0} " +
                     "ext=${m3u8Res?.body?.contains("#EXTM3U", ignoreCase = true) ?: false}",
             )
+            if (m3u8Res != null && m3u8Res.code !in 200..299) {
+                PelisJuanitaVidsrcDiag.log(
+                    "m3u8 rechazo: ${m3u8Res.body.replace(Regex("\\s+"), " ").take(220)}",
+                )
+                // Se prueban variantes de cabeceras para saber qué exige el CDN.
+                val cdnOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(pliUrl) }.getOrDefault("")
+                val tries = listOf(
+                    Triple("sin referer", "", ""),
+                    Triple("referer del CDN", cdnOrigin, cdnOrigin),
+                )
+                for ((label, ref, orig) in tries) {
+                    val res = withTimeoutOrNull(4_000L) {
+                        httpGetText(
+                            client = client,
+                            url = pliUrl,
+                            referer = ref,
+                            origin = orig.ifBlank { null },
+                            userAgent = streamHeaders["User-Agent"] ?: DESKTOP_USER_AGENT,
+                            accept = "*/*",
+                        )
+                    }
+                    PelisJuanitaVidsrcDiag.log(
+                        "m3u8 variante $label -> http=${res?.code} " +
+                            "ext=${res?.body?.contains("#EXTM3U", ignoreCase = true) ?: false}",
+                    )
+                }
+            }
             if (m3u8Res == null || m3u8Res.code !in 200..299 ||
                 !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)
             ) {
