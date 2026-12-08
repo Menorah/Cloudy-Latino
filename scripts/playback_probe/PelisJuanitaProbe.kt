@@ -76,6 +76,30 @@ object PlaybackProbe {
                     check(emptySections.isEmpty()) { "empty home sections: $emptySections" }
                     check(elapsed < 60_000) { "home too slow: $elapsed ms" }
 
+                    // Filas temáticas (géneros, audio, plataformas, populares, estrenos) no deben
+                    // repetir el mismo primer título: era el síntoma de "todas las filas iguales".
+                    val thematic = setOf(
+                        "Acción", "Animación", "Anime (Películas)", "Anime (Series)", "Doramas", "Aventura",
+                        "Ciencia Ficción", "Comedia", "Crimen", "Drama", "Fantasía", "Suspenso", "Terror",
+                        "Audio Latino", "Audio Español", "Subtituladas",
+                        "Netflix (Series)", "HBO+ (Series)", "Disney+ (Series)", "Prime Video (Series)",
+                        "Películas Populares", "Series Populares", "Películas Estrenos", "Series Estrenos",
+                    )
+                    val firstBySection = homePages
+                        .filter { it.first in thematic }
+                        .mapNotNull { (name, list) -> list.firstOrNull()?.name?.let { name to it } }
+                    val repeated = firstBySection.groupBy({ it.second }, { it.first })
+                        .filterValues { it.size > 1 }
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "home filas temáticas=${firstBySection.size} repetidas=" +
+                            repeated.entries.joinToString(",") { "${it.key}(${it.value.size})" },
+                    )
+                    check(repeated.isEmpty()) {
+                        "filas temáticas con el mismo primer título: " +
+                            repeated.entries.joinToString("; ") { "${it.key} en ${it.value}" }
+                    }
+
                     // Check page 2 on movie and series tabs
                     for (secName in listOf("Películas Estrenos", "Series Estrenos")) {
                         val section = provider.mainPage.first { it.name == secName }

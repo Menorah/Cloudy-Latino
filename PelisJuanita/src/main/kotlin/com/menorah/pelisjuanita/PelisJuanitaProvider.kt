@@ -205,8 +205,10 @@ class PelisJuanitaProvider internal constructor(
                 series = series,
                 filtered = true,
             )
+            // Verificado en vivo: `netflix`, `hbo max`, `disney plus` y `amazon video` sí filtran
+            // (2 134 / 727 / 778 / 2 390 series); `prime video` devuelve 0.
             "plataforma" -> if (param.isBlank()) null else HomeSectionPlan(
-                apiParams = mapOf("plataforma" to param),
+                apiParams = mapOf("plataforma" to param.replace('-', ' ')),
                 series = true,
                 filtered = true,
             )
