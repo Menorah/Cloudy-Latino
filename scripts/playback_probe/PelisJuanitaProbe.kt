@@ -54,6 +54,7 @@ object PlaybackProbe {
                 delay(4000)
                 withTimeout(660_000) {
                     val appApi = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
+                    PelisJuanitaVidsrcDiag.sink = { msg -> Log.i("CSPlaybackProbe", "vidsrc: $msg") }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
                     val started = android.os.SystemClock.elapsedRealtime()
@@ -149,6 +150,31 @@ object PlaybackProbe {
                         check(p2Items.first().url != p1.first().url) { "page 2 duplicated page 1 on $secName" }
                     }
                     Log.i("CSPlaybackProbe", "PASS pagination on PelisJuanita public catalog")
+
+                    // Caso reportado: «unholy-night» solo tiene el servidor Vidsrc (vsembed.su →
+                    // data.vidsrc.sh con Turnstile). Debe entregar enlaces sin captcha manual.
+                    val unholyLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                    val unholyStart = android.os.SystemClock.elapsedRealtime()
+                    var unholyError = ""
+                    try {
+                        provider.loadLinks(
+                            "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/unholy-night",
+                            false,
+                            {},
+                            { unholyLinks.add(it) },
+                        )
+                    } catch (e: ErrorLoadingException) {
+                        unholyError = e.message.orEmpty()
+                    }
+                    val unholyMs = android.os.SystemClock.elapsedRealtime() - unholyStart
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "unholy-night links=${unholyLinks.size} ms=$unholyMs error=$unholyError " +
+                            "labels=${unholyLinks.take(4).joinToString(", ") { it.name }}",
+                    )
+                    check(unholyLinks.isNotEmpty()) {
+                        "unholy-night sin enlaces (ms=$unholyMs, error=$unholyError)"
+                    }
 
                     // Search checks
                     val searchMatrix = provider.search("matrix", 1) ?: error("null search matrix")

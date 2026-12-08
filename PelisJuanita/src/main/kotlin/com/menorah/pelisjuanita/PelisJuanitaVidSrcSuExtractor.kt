@@ -644,6 +644,19 @@ internal object PelisJuanitaWasmChaCha {
             ((b[off + 3].toInt() and 0xFF) shl 24)
 }
 
+/**
+ * Canal de diagnóstico del camino Vidsrc/vsembed (handshake → player → WebView con Turnstile).
+ * En producción no emite nada: solo la sonda de reproducción instala un [sink].
+ */
+internal object PelisJuanitaVidsrcDiag {
+    @Volatile
+    var sink: ((String) -> Unit)? = null
+
+    fun log(message: String) {
+        sink?.invoke(message)
+    }
+}
+
 internal object PelisJuanitaVidSrcSuParser {
     private val VIDSRC_EMBED_HOSTS = setOf(
         "vsembed.su",
@@ -1078,7 +1091,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
     companion object {
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val WEBVIEW_TIMEOUT_MS = 16_000L
+        private const val WEBVIEW_TIMEOUT_MS = 30_000L
 
         private val webViewSlots = Semaphore(1)
 
@@ -1232,7 +1245,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             ) ?: return null
             if (embedRes.code !in 200..299 || embedRes.body.isBlank()) return null
 
-            val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl) ?: return null
+            val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl)
+            if (step1 == null) {
+                PelisJuanitaVidsrcDiag.log("step1 null (bytes=${embedRes.body.length})")
+                return null
+            }
+            PelisJuanitaVidsrcDiag.log("step1 api=${step1.apiPath} iframe=${step1.iframeUrl}")
             var landingUrl = step1.iframeUrl
             if (step1.apiPath != null) {
                 val vsSrcRes = httpGetText(
@@ -1243,6 +1261,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 )
                 val parsedSrc = vsSrcRes?.takeIf { it.code in 200..299 }
                     ?.let { PelisJuanitaVidSrcSuParser.parseSrcFromVsSrcJson(it.body, embedRes.finalUrl) }
+                PelisJuanitaVidsrcDiag.log("vs_src http=${vsSrcRes?.code} src=$parsedSrc")
                 if (!parsedSrc.isNullOrBlank()) {
                     landingUrl = parsedSrc
                 }
@@ -1260,6 +1279,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             if (landingRes.code !in 200..299 || landingRes.body.isBlank()) return null
 
             // Landing URL may already render player directly OR embed window.CFG.playerUrl.
+            PelisJuanitaVidsrcDiag.log(
+                "landing url=${landingRes.finalUrl} bytes=${landingRes.body.length} " +
+                    "playerUrl=${PelisJuanitaVidSrcSuParser.parsePlayerUrlFromLanding(landingRes.body, landingRes.finalUrl)}",
+            )
             PelisJuanitaVidSrcSuParser.parsePlayerConfig(landingRes.body, landingRes.finalUrl)?.let { cfg ->
                 return HandshakeResolution(
                     landingUrl = landingRes.finalUrl,
@@ -1279,7 +1302,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             if (playerRes.code !in 200..299 || playerRes.body.isBlank()) return null
 
             val config = PelisJuanitaVidSrcSuParser.parsePlayerConfig(playerRes.body, playerRes.finalUrl)
-                ?: return null
+            PelisJuanitaVidsrcDiag.log(
+                "player http=${playerRes.code} url=${playerRes.finalUrl} bytes=${playerRes.body.length} " +
+                    "cfg=${config != null} api=${config?.api?.take(90)} token=${config?.apiToken?.isNotBlank()} " +
+                    "turnstile=${config?.turnstile} cst=${config?.cstCaptcha}",
+            )
+            if (config == null) return null
             return HandshakeResolution(
                 landingUrl = landingRes.finalUrl,
                 playerUrl = playerRes.finalUrl,
@@ -1618,7 +1646,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             val reqUrl = request?.url?.toString().orEmpty()
                             val rewritten = PelisJuanitaVidSrcSuParser.rewriteInterceptedPlaylistUrl(reqUrl)
                             if (rewritten != null) {
+                                PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
                                 finish(rewritten to uaString)
+                            } else if (reqUrl.contains("/pl") || reqUrl.contains("m3u8") || reqUrl.contains(".php")) {
+                                PelisJuanitaVidsrcDiag.log("request ${request?.method} ${reqUrl.take(140)}")
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
@@ -1636,6 +1667,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                                         txt.contains("failed", ignoreCase = true) ||
                                         txt.contains("unavailable", ignoreCase = true)
                                     if (failed) {
+                                        PelisJuanitaVidsrcDiag.log("webview DOM error: $txt")
                                         finish(null)
                                     } else if (attempt < 24) {
                                         handler.postDelayed({ pollDom(attempt + 1) }, 650L)
@@ -1646,7 +1678,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
 
-                    handler.postDelayed({ finish(null) }, WEBVIEW_TIMEOUT_MS)
+                    PelisJuanitaVidsrcDiag.log("webview load $playerUrl")
+                    handler.postDelayed({
+                        PelisJuanitaVidsrcDiag.log("webview timeout sin playlist")
+                        finish(null)
+                    }, WEBVIEW_TIMEOUT_MS)
                     wv.loadUrl(playerUrl, mapOf("Referer" to landingUrl))
                 }.onFailure {
                     finish(null)
