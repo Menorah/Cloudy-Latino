@@ -347,6 +347,107 @@ def main() -> int:
                 if idx >= 0:
                     notice(f"{label} {keyword}: {snippet[max(0, idx - 120):idx + 200]}")
 
+    # 2g) Película «unholy-night»: su único servidor es Vidsrc (vsembed.su). Recorrer el flujo
+    # del extractor paso a paso para ver dónde se pierde.
+    vs_embed = (
+        "https://vsembed.su/embed/movie?tmdb=1629109&ds_lang=es&sub_url="
+        "https%3A%2F%2Fpelisjuanita.com%2Fvidsrc%2Fcorsproxy.php%3Furl%3Dhttps%253A%252F%252Fwww.subtitlecat.com"
+        "%252Fsubs%252F1826%252FUnholy.Night.2026.720p.WEBRip.x264.AAC-%255BYTS.GG%2520-%2520YTS.BZ%255D-es-419.srt"
+        "&sub_label=Espa%C3%B1ol&sub_lang=es&utm_source=pelisjuanita.com"
+    )
+    vs: dict[str, object] = {"embed": vs_embed}
+    ecode, efinal, ebody = fetch(vs_embed, referer=MAIN + "/")
+    vs["embed_http"] = ecode
+    vs["embed_final"] = efinal
+    vs["embed_bytes"] = len(ebody)
+    vs["embed_flags"] = {
+        "data_api": "data-api" in ebody,
+        "iframe": "<iframe" in ebody.lower(),
+        "cfg": "CFG" in ebody,
+        "config": "CONFIG" in ebody,
+        "player_iframe": "player_iframe" in ebody,
+        "turnstile": "turnstile" in ebody.lower(),
+        "maintenance": "maintenance" in ebody.lower(),
+        "m3u8": ebody.count(".m3u8"),
+        "pl_path": "/pl/" in ebody,
+    }
+    notice(f"vsembed embed http={ecode} bytes={len(ebody)} flags={vs['embed_flags']}")
+
+    api_match = re.search(r'data-api=["\']([^"\']+)["\']', ebody)
+    iframe_match = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', ebody, re.I)
+    vs["data_api"] = api_match.group(1) if api_match else None
+    vs["iframe"] = iframe_match.group(1) if iframe_match else None
+
+    landing = None
+    if vs["data_api"]:
+        acode, afinal, abody = fetch(urllib.parse.urljoin(efinal, vs["data_api"]), referer=efinal)
+        vs["api_http"] = acode
+        vs["api_body"] = abody[:400]
+        notice(f"vsembed data-api http={acode} body={abody[:160]}")
+        try:
+            landing = json.loads(abody).get("src")
+        except Exception:  # noqa: BLE001
+            landing = None
+    if not landing and vs["iframe"]:
+        landing = urllib.parse.urljoin(efinal, vs["iframe"])
+    vs["landing"] = landing
+    notice(f"vsembed landing={str(landing)[:120]}")
+
+    def assigned_object(text: str, marker: str) -> str | None:
+        idx = text.find(marker)
+        if idx < 0:
+            return None
+        start = text.find("{", idx)
+        if start < 0:
+            return None
+        depth = 0
+        for pos in range(start, min(len(text), start + 20000)):
+            char = text[pos]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start : pos + 1]
+        return None
+
+    if landing:
+        lcode, lfinal, lbody = fetch(landing, referer=efinal)
+        vs["landing_http"] = lcode
+        vs["landing_final"] = lfinal
+        vs["landing_bytes"] = len(lbody)
+        vs["landing_flags"] = {
+            "cfg": "CFG" in lbody,
+            "config": "CONFIG" in lbody,
+            "m3u8": lbody.count(".m3u8"),
+            "pl": "/pl/" in lbody,
+            "turnstile": "turnstile" in lbody.lower(),
+        }
+        notice(f"vsembed landing http={lcode} bytes={len(lbody)} flags={vs['landing_flags']}")
+        cfg_raw = assigned_object(lbody, "CONFIG") or assigned_object(lbody, "CFG")
+        if cfg_raw:
+            try:
+                cfg = json.loads(cfg_raw)
+                vs["config"] = {
+                    k: (v if isinstance(v, (int, float, bool)) else str(v)[:160])
+                    for k, v in cfg.items()
+                    if k in ("api", "apiToken", "turnstile", "cstCaptcha", "streamBase", "mediaType", "playerUrl", "season", "episode")
+                }
+            except Exception:  # noqa: BLE001
+                vs["config"] = {"raw": cfg_raw[:400]}
+            notice(f"vsembed config={json.dumps(vs.get('config'), ensure_ascii=False)[:400]}")
+            # Intentar la API de streams con el token (lo que hace el extractor sin WebView).
+            cfg = vs.get("config") or {}
+            api_url = cfg.get("api") or cfg.get("streamBase")
+            token = cfg.get("apiToken")
+            if isinstance(api_url, str) and api_url.startswith("http"):
+                sep = "&" if "?" in api_url else "?"
+                full = api_url if not isinstance(token, str) or not token else f"{api_url}{sep}api_token={urllib.parse.quote(token)}"
+                scode, sfinal, sbody = fetch(full, referer=lfinal)
+                vs["stream_api"] = {"url": full[:200], "http": scode, "bytes": len(sbody), "body": sbody[:600]}
+                notice(f"vsembed stream-api http={scode} bytes={len(sbody)}")
+    REPORT["vsembed_flow"] = vs
+
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
     try:
         servers = real_servers()
