@@ -126,11 +126,18 @@ internal object PelisJuanitaPlayGate {
         var solved: Pair<String, String>? = null
         repeat(maxSteps) {
             val form = parseForm(body, currentUrl) ?: return solved
+            // El origin del formulario debe viajar en Origin; el Referer es la página que
+            // incrusta el player (Vimeus), no la del propio embed.
+            val formOrigin = runCatching {
+                val uri = URI(form.first)
+                "${uri.scheme}://${uri.authority}"
+            }.getOrNull()
+            val postHeaders = if (formOrigin.isNullOrBlank()) headers else headers + ("Origin" to formOrigin)
             val res = try {
                 app.post(
                     form.first,
                     referer = stepReferer,
-                    headers = headers,
+                    headers = postHeaders,
                     data = form.second,
                     timeout = 12L,
                 )
@@ -396,7 +403,9 @@ class PelisJuanitaVimeusExtractor : ExtractorApi() {
         val effReferer = referer?.takeIf { it.isNotBlank() } ?: "${PelisJuanitaMarkup.MAIN_URL}/"
         val res = app.get(url, referer = effReferer, headers = headers, timeout = 12L)
         if (!res.isSuccessful) return
-        val embeds = PelisJuanitaVimeusParser.parseEmbeds(res.text)
+        val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, headers)
+        val pageHtml = gate?.second ?: res.text
+        val embeds = PelisJuanitaVimeusParser.parseEmbeds(pageHtml)
         for (embed in embeds) {
             val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val sink: (ExtractorLink) -> Unit = { collected.add(it) }
@@ -485,12 +494,34 @@ open class PelisJuanitaVimeosExtractor : ExtractorApi() {
 
             // Vimeos/Vimeus entregan «Loading video…» con un formulario pg_challenge: hay que
             // enviarlo por POST para recibir el HTML del reproductor.
-            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, res.url, headers)
+            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, headers)
             val pageUrl = gate?.first ?: res.url
             val pageHtml = gate?.second ?: res.text
 
-            val parsed = PelisJuanitaVidHideParser.parse(pageHtml, pageUrl)
-            if (parsed.streams.isEmpty()) return false
+            var parsed = PelisJuanitaVidHideParser.parse(pageHtml, pageUrl)
+            if (parsed.streams.isEmpty()) {
+                // El player nuevo de Vimeos publica `window.xvsPlayback = {... "url": "<master.m3u8>"}`.
+                val master = Regex("""(?s)["']url["']\s*:\s*["'](https?://[^"']+\.m3u8[^"']*)["']""")
+                    .find(pageHtml)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.replace("\\/", "/")
+                if (master != null) {
+                    parsed = PelisJuanitaParsedEmbed(
+                        origin = PelisJuanitaVidHideParser.originOf(pageUrl),
+                        streams = listOf(PelisJuanitaParsedStream("master", master)),
+                        subtitles = emptyList(),
+                    )
+                }
+            }
+            if (parsed.streams.isEmpty()) {
+                android.util.Log.w(
+                    "PelisJuanita",
+                    "vimeos sin streams: gate=${gate != null} challenge=${PelisJuanitaPlayGate.hasChallenge(pageHtml)} " +
+                        "bytes=${pageHtml.length} url=$pageUrl",
+                )
+                return false
+            }
 
             for (sub in parsed.subtitles) {
                 subtitleCallback(newSubtitleFile(sub.label, sub.url))
