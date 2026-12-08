@@ -305,6 +305,98 @@ def main() -> int:
         )
     REPORT["param_variants"] = variants
 
+    # ---------------------------------------------------------------- secciones del home
+    # ¿De dónde salen las filas de la portada (géneros, populares…)? `home.php` es la portada
+    # de la app; `movies.php`/`series.php` podrían aceptar filtros por género. Se comparan
+    # primeras posiciones con la línea base (`orden=recientes`) para detectar filtros ignorados.
+    home_sections: list[dict[str, object]] = []
+    try:
+        c, b = get(build("home.php", {}, seed))
+        parsed = json.loads(b)
+    except Exception:  # noqa: BLE001
+        c, b, parsed = 0, "", None
+    if isinstance(parsed, dict):
+        REPORT["home_parsed_keys"] = sorted(parsed.keys())[:12]
+    for entry in (parsed.get("secciones") or parsed.get("datos") or []) if isinstance(parsed, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("categoria") or entry.get("nombre") or entry.get("titulo") or ""
+        data = entry.get("data") or entry.get("datos") or entry.get("items") or []
+        slugs = [d.get("slug") for d in data if isinstance(d, dict) and d.get("slug")][:3]
+        home_sections.append({"name": name, "items": len(data), "slugs": slugs})
+    REPORT["home_sections"] = home_sections
+    notice(
+        "home secciones="
+        + " | ".join(f"{h['name']}({h['items']}):{','.join(str(x) for x in h['slugs'])}" for h in home_sections)[:800]
+    )
+
+    # Campos por ítem (¿hay género por registro para filtrar en el cliente?).
+    for label, endpoint in (("movie", "movies.php"), ("series", "series.php")):
+        c, b = get(build(endpoint, {"pagina": "1"}, seed))
+        try:
+            node = json.loads(b)
+            first_item = (node.get("datos") or [{}])[0]
+            REPORT.setdefault("item_fields", {})[label] = sorted(first_item.keys())
+            REPORT.setdefault("item_genero", {})[label] = first_item.get("genero")
+        except Exception:  # noqa: BLE001
+            REPORT.setdefault("item_fields", {})[label] = []
+    notice(
+        "campos movie="
+        + ",".join(str(x) for x in REPORT.get("item_fields", {}).get("movie", []))[:400]
+    )
+
+    # Filtros candidatos por género / populares.
+    genre_queries = [
+        ("genero-accion", {"genero": "accion", "pagina": "1"}),
+        ("genero-accion-tilde", {"genero": "Acción", "pagina": "1"}),
+        ("categoria-accion", {"categoria": "accion", "pagina": "1"}),
+        ("genre-accion", {"genre": "accion", "pagina": "1"}),
+        ("genero-id28", {"genero": "28", "pagina": "1"}),
+        ("orden-populares", {"orden": "populares", "pagina": "1"}),
+        ("orden-estrenos", {"orden": "estrenos", "pagina": "1"}),
+        ("orden-recientes", {"orden": "recientes", "pagina": "1"}),
+    ]
+    for endpoint in ("movies.php", "series.php"):
+        baseline = None
+        table: dict[str, object] = {}
+        for label, query in genre_queries:
+            c, b = get(build(endpoint, query, seed))
+            slugs = re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:3]
+            total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+            if label == "orden-recientes":
+                baseline = slugs
+            table[label] = {
+                "http": c,
+                "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+                "first": slugs,
+                "total": int(total.group(1)) if total else None,
+            }
+            time.sleep(0.35)
+        for label, row in table.items():
+            row["same_as_baseline"] = row["first"] == baseline
+        REPORT.setdefault("section_variants", {})[endpoint] = table
+        notice(
+            endpoint + " "
+            + " | ".join(
+                f"{k}:{v['items']}i/{v['total']}t/{','.join(v['first'][:1])}"
+                + ("" if k == "orden-recientes" else ("=base" if v["same_as_baseline"] else "*"))
+                for k, v in table.items()
+            )
+        )
+
+    # ¿buscar.php acepta filtros de género sin consulta?
+    for label, query in (
+        ("buscar-genero", {"q": "", "genero": "accion", "pagina": "1"}),
+        ("buscar-vacio", {"q": "", "pagina": "1"}),
+    ):
+        c, b = get(build("buscar.php", query, seed))
+        REPORT.setdefault("search_filters", {})[label] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "first": re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:3],
+        }
+        notice(f"{label} http={c} items={REPORT['search_filters'][label]['items']}")
+
     # Control negativo: token inválido debe ser 403.
     bad = f"{BASE}/movies.php?app_version=9&pj_token=deadbeef.1"
     code_bad, _ = get(bad)
