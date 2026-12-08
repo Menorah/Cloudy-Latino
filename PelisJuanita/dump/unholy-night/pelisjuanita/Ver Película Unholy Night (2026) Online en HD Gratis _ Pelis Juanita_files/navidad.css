@@ -1,0 +1,52 @@
+#pantalla-inicio video {
+    width: 210px; /*400*/
+    height: 210px;  /*400*/
+    background-color: black; 
+}
+
+html:not(.navidad-off) .group-header {
+    
+background-color: rgba(50, 50, 50, 0.4);
+/* 🎅 Fondo navideño ajustado */
+background-image:  url('luces.gif'),
+url('boa.png');        /* imagen inferior */
+background-repeat: repeat-x;       /* se repite horizontalmente */
+
+background-position: 
+    center center,  /* alinear la superior arriba */
+    center center; /* alinear la inferior abajo */
+
+background-size:
+    10%,    /* altura de la superior al 50% */
+    15%;    /* altura de la inferior al 50% */
+
+}
+
+/* 📱 En pantallas pequeñas (móviles) */
+@media (max-width: 768px) {
+    html:not(.navidad-off) .group-header {
+        background-size:
+            25%,    /* altura de la superior al 50% */
+            45%;    /* altura de la inferior al 50% */
+    }
+}
+    
+html:not(.navidad-off) .group-title {
+    background-color: rgba(0, 40, 0, 0.5);
+    padding: 5px;
+
+    margin:0;
+    border-top-right-radius: 5px;
+    border-bottom-right-radius: 5px;
+    padding-right: 10px;
+}
+
+html:not(.navidad-off) .group-header img {
+    background-color: rgba(0, 40, 0, 0.5); /* mismo color que .group-title */
+    padding: 5px;                         /* separa la imagen del borde */
+    display: inline-block;
+    margin-right:0;
+    border-top-left-radius: 5px;
+    border-bottom-left-radius: 5px;
+}
+
