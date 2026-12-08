@@ -362,24 +362,48 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     // ------------------------------------------------------------------ catálogo
 
-    suspend fun fetchMoviesCatalog(orden: String, page: Int): PelisJuanitaAppCatalogPage {
+    suspend fun fetchMoviesCatalog(orden: String, page: Int): PelisJuanitaAppCatalogPage =
+        fetchCatalog("movies.php", mapOf("orden" to orden), page, series = false)
+
+    suspend fun fetchSeriesCatalog(page: Int): PelisJuanitaAppCatalogPage =
+        fetchCatalog("series.php", emptyMap(), page, series = true)
+
+    /**
+     * Catálogo de películas con filtros arbitrarios del backend: `genero=`, `audio=`, `orden=`.
+     * Valores verificados en vivo contra el origen (ver `PelisJuanita/probe/api-report.json`).
+     */
+    suspend fun fetchMoviesCatalogBy(params: Map<String, String>, page: Int): PelisJuanitaAppCatalogPage =
+        fetchCatalog("movies.php", params, page, series = false)
+
+    /** Catálogo de series con filtros: `genero=`, `plataforma=`, `orden=`. */
+    suspend fun fetchSeriesCatalogBy(params: Map<String, String>, page: Int): PelisJuanitaAppCatalogPage =
+        fetchCatalog("series.php", params, page, series = true)
+
+    private suspend fun fetchCatalog(
+        endpoint: String,
+        params: Map<String, String>,
+        page: Int,
+        series: Boolean,
+    ): PelisJuanitaAppCatalogPage {
         // El backend ignora `filtro=` (devuelve siempre "recientes"); el parámetro válido es `orden=`.
-        val root = fetchJsonTree("movies.php?orden=${orden}&pagina=${page.coerceAtLeast(1)}")
+        val safePage = page.coerceAtLeast(1)
+        val query = buildList {
+            for ((key, value) in params) {
+                if (value.isBlank()) continue
+                add("$key=${java.net.URLEncoder.encode(value.trim(), "UTF-8")}")
+            }
+            add("pagina=$safePage")
+        }.joinToString("&")
+        val root = fetchJsonTree("$endpoint?$query")
         return PelisJuanitaAppCatalogPage(
-            items = root.arrayOrEmpty("datos").mapNotNull { it.toMovieCatalogItem() },
-            page = root.intOr("pagina_actual", page),
-            totalPages = root.intOr("total_paginas", page),
+            items = root.arrayOrEmpty("datos").mapNotNull {
+                if (series) it.toSeriesCatalogItem() else it.toMovieCatalogItem()
+            },
+            page = root.intOr("pagina_actual", safePage),
+            totalPages = root.intOr("total_paginas", safePage),
         )
     }
 
-    suspend fun fetchSeriesCatalog(page: Int): PelisJuanitaAppCatalogPage {
-        val root = fetchJsonTree("series.php?pagina=${page.coerceAtLeast(1)}")
-        return PelisJuanitaAppCatalogPage(
-            items = root.arrayOrEmpty("datos").mapNotNull { it.toSeriesCatalogItem() },
-            page = root.intOr("pagina_actual", page),
-            totalPages = root.intOr("total_paginas", page),
-        )
-    }
 
     suspend fun search(query: String, page: Int): PelisJuanitaAppCatalogPage {
         val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")

@@ -80,6 +80,76 @@ internal data class PelisJuanitaParsedEmbed(
     val subtitles: List<PelisJuanitaParsedSubtitle>,
 )
 
+/**
+ * Resuelve el challenge «pg» de los reproductores (formulario `pg_challenge` + `pg_credential`
+ * que se autoenvía por POST). Varios hosts de la familia VidHide/Vimeos dejaron de renderizar el
+ * player en el primer GET: ahora responden «Loading video…» con ese formulario. Al enviarlo se
+ * obtiene el HTML real (packer/`sources`/`file`) que ya sabe leer [PelisJuanitaVidHideParser].
+ */
+internal object PelisJuanitaPlayGate {
+
+    fun hasChallenge(html: String): Boolean =
+        html.contains("pg_challenge", ignoreCase = true) ||
+            html.contains("pg_credential", ignoreCase = true)
+
+    private fun parseForm(html: String, baseUrl: String): Pair<String, Map<String, String>>? {
+        val doc = runCatching { Jsoup.parse(html, baseUrl) }.getOrNull() ?: return null
+        val form = doc.selectFirst("form#playback")
+            ?: doc.selectFirst("form")
+            ?: return null
+        val fields = linkedMapOf<String, String>()
+        for (input in form.select("input[name]")) {
+            val name = input.attr("name").trim()
+            if (name.isEmpty()) continue
+            fields[name] = input.attr("value")
+        }
+        if (!fields.containsKey("pg_challenge")) return null
+        val action = form.attr("abs:action").ifBlank { baseUrl }
+        return action to fields
+    }
+
+    /**
+     * Envía el formulario del challenge (hasta [maxSteps] veces: algunos hosts encadenan dos) y
+     * devuelve el par URL/HTML finales, o `null` si no había challenge o no se pudo resolver.
+     */
+    suspend fun solve(
+        pageUrl: String,
+        html: String,
+        referer: String,
+        headers: Map<String, String>,
+        maxSteps: Int = 2,
+    ): Pair<String, String>? {
+        if (!hasChallenge(html)) return null
+        var currentUrl = pageUrl
+        var body = html
+        var stepReferer = referer
+        var solved: Pair<String, String>? = null
+        repeat(maxSteps) {
+            val form = parseForm(body, currentUrl) ?: return solved
+            val res = try {
+                app.post(
+                    form.first,
+                    referer = stepReferer,
+                    headers = headers,
+                    data = form.second,
+                    timeout = 12L,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return solved
+            if (!res.isSuccessful) return solved
+            currentUrl = res.url
+            body = res.text
+            stepReferer = form.first
+            solved = currentUrl to body
+            if (!hasChallenge(body)) return solved
+        }
+        return solved
+    }
+}
+
 internal object PelisJuanitaVimeusParser {
     fun parseEmbeds(html: String): List<PelisJuanitaVimeusEmbed> {
         val doc = Jsoup.parse(html)
@@ -413,7 +483,13 @@ open class PelisJuanitaVimeosExtractor : ExtractorApi() {
             val res = app.get(url, referer = effReferer, headers = headers, timeout = 12L)
             if (!res.isSuccessful) return false
 
-            val parsed = PelisJuanitaVidHideParser.parse(res.text, res.url)
+            // Vimeos/Vimeus entregan «Loading video…» con un formulario pg_challenge: hay que
+            // enviarlo por POST para recibir el HTML del reproductor.
+            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, res.url, headers)
+            val pageUrl = gate?.first ?: res.url
+            val pageHtml = gate?.second ?: res.text
+
+            val parsed = PelisJuanitaVidHideParser.parse(pageHtml, pageUrl)
             if (parsed.streams.isEmpty()) return false
 
             for (sub in parsed.subtitles) {
@@ -659,7 +735,12 @@ open class PelisJuanitaSavefilesExtractor : LuluStream() {
 
         val getRes = runCatching { app.get(url, referer = effReferer, headers = headers, timeout = 8L) }.getOrNull()
         if (getRes != null && getRes.isSuccessful) {
-            val parsedGet = PelisJuanitaVidHideParser.parse(getRes.text, getRes.url)
+            val gate = PelisJuanitaPlayGate.solve(getRes.url, getRes.text, effReferer, headers)
+            val parsedGet = if (gate != null) {
+                PelisJuanitaVidHideParser.parse(gate.second, gate.first)
+            } else {
+                PelisJuanitaVidHideParser.parse(getRes.text, getRes.url)
+            }
             if (emitParsed(parsedGet)) return
         }
 
@@ -2222,6 +2303,16 @@ open class PelisJuanitaStreamWishExtractor : ExtractorApi() {
                 return PelisJuanitaVidSrcSuExtractor.extract(res.url, referer, "Vidsrc", subtitleCallback, callback)
             }
 
+            val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, baseHeaders)
+            if (gate != null) {
+                val gateParsed = PelisJuanitaVidHideParser.parse(gate.second, gate.first)
+                if (gateParsed.streams.isNotEmpty() &&
+                    emitParsedStreams(gateParsed, sourceName, subtitleCallback, callback)
+                ) {
+                    return true
+                }
+            }
+
             val unpacked = PelisJuanitaVidHideParser.parse(res.text, res.url)
             if (unpacked.streams.isNotEmpty() && emitParsedStreams(unpacked, sourceName, subtitleCallback, callback)) {
                 return true
@@ -2542,7 +2633,10 @@ open class PelisJuanitaVidHideExtractor : ExtractorApi() {
                 if (res.code == 404 || res.code == 410) break
                 if (!res.isSuccessful) continue
 
-                val attempt = PelisJuanitaVidHideParser.parse(res.text, res.url)
+                val gate = PelisJuanitaPlayGate.solve(res.url, res.text, effReferer, reqHeaders)
+                val candidateUrl = gate?.first ?: res.url
+                val candidateHtml = gate?.second ?: res.text
+                val attempt = PelisJuanitaVidHideParser.parse(candidateHtml, candidateUrl)
                 if (attempt.streams.isEmpty()) {
                     if (res.text.contains("File was deleted", ignoreCase = true) ||
                         res.text.contains("File not found", ignoreCase = true) ||

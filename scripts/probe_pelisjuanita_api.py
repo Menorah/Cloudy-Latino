@@ -450,6 +450,42 @@ def main() -> int:
         notice(f"{endpoint} populares p2 items={REPORT['populares_page2'][endpoint]['items']}")
         time.sleep(0.3)
 
+    # Valores de filtros que usa el home del complemento (audio, plataforma, ordenes).
+    home_filters: dict[str, object] = {}
+    for label, endpoint, query in (
+        ("pelis-audio-latino", "movies.php", {"audio": "latino"}),
+        ("pelis-audio-espanol", "movies.php", {"audio": "espanol"}),
+        ("pelis-audio-castellano", "movies.php", {"audio": "castellano"}),
+        ("pelis-audio-subtitulado", "movies.php", {"audio": "subtitulado"}),
+        ("series-audio-latino", "series.php", {"audio": "latino"}),
+        ("series-plataforma-netflix", "series.php", {"plataforma": "netflix"}),
+        ("series-plataforma-hbo", "series.php", {"plataforma": "hbo max"}),
+        ("series-plataforma-disney", "series.php", {"plataforma": "disney plus"}),
+        ("series-plataforma-amazon", "series.php", {"plataforma": "amazon video"}),
+        ("series-plataforma-prime", "series.php", {"plataforma": "prime video"}),
+        ("series-orden-ultimos-episodios", "series.php", {"orden": "ultimos-episodios"}),
+        ("series-orden-recientes", "series.php", {"orden": "recientes"}),
+        ("pelis-orden-recientes", "movies.php", {"orden": "recientes"}),
+        ("pelis-genero-ciencia-ficcion", "movies.php", {"genero": "ciencia ficcion"}),
+        ("pelis-genero-animacion-p2", "movies.php", {"genero": "animacion", "pagina": "2"}),
+    ):
+        q = dict(query)
+        q.setdefault("pagina", "1")
+        c, b = get(build(endpoint, q, seed))
+        total = re.search(r'"total_registros"\s*:\s*(\d+)', b)
+        first = re.findall(r'"slug"\s*:\s*"([^"]+)"', b)[:2]
+        home_filters[label] = {
+            "endpoint": endpoint,
+            "query": q,
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "total": int(total.group(1)) if total else None,
+            "first": first,
+        }
+        notice(f"{label} http={c} items={home_filters[label]['items']} total={home_filters[label]['total']} first={first[:1]}")
+        time.sleep(0.35)
+    REPORT["home_filters"] = home_filters
+
     # ¿buscar.php acepta filtros de género sin consulta?
     for label, query in (
         ("buscar-genero", {"q": "", "genero": "accion", "pagina": "1"}),
