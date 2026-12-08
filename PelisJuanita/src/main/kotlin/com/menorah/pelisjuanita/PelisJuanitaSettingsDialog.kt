@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -290,6 +291,19 @@ internal object PelisJuanitaSettingsDialog {
             content.addView(seedRow)
             content.addView(ruleRow)
 
+            // ---------------------------------------------------------------- 3b. Catálogo
+
+            content.addView(sectionLabel("CATÁLOGO"))
+            val adultCheck = CheckBox(activity).apply {
+                text = "Mostrar contenido para adultos"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isChecked = PelisJuanitaPreferences.showAdult(activity)
+                val padH = dp(16)
+                setPadding(padH, dp(4), padH, dp(4))
+            }
+            content.addView(adultCheck)
+
             // ---------------------------------------------------------------- 4. AES servidores
 
             content.addView(sectionLabel("CIFRADO DE SERVIDORES (AES)"))
@@ -415,6 +429,7 @@ internal object PelisJuanitaSettingsDialog {
             fun saveFromUi(silent: Boolean): PelisJuanitaAppApiConfig {
                 val config = collectConfig()
                 appApi.saveConfig(config)
+                PelisJuanitaPreferences.setShowAdult(activity, adultCheck.isChecked)
                 if (!silent) {
                     Toast.makeText(activity, "Ajustes guardados", Toast.LENGTH_SHORT).show()
                 }

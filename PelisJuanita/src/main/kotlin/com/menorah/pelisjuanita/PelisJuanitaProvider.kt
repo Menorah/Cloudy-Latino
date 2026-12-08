@@ -95,6 +95,31 @@ class PelisJuanitaProvider internal constructor(
         seriesIdCache.clear()
     }
 
+    // ------------------------------------------------------------ filtro de adultos
+
+    /** Slugs marcados como adultos (la API lo informa en el detalle con `es_adulto=1`). */
+    private val adultSlugCache = ConcurrentHashMap<String, Boolean>()
+
+    /** `true` si el título debe mostrarse según la preferencia «contenido para adultos». */
+    private fun includeInCatalog(slug: String): Boolean {
+        val ctx = appContext ?: return true
+        if (PelisJuanitaPreferences.showAdult(ctx)) return true
+        return adultSlugCache[slug] != true
+    }
+
+    private fun includeInCatalogUrl(url: String): Boolean {
+        val slug = PelisJuanitaMarkup.parseTargetUrl(url)?.slug ?: return true
+        return includeInCatalog(slug)
+    }
+
+    /** Aprende del detalle si el título es adulto (la API de la app expone `es_adulto`). */
+    private fun rememberAdultFlag(slug: String, detail: com.fasterxml.jackson.databind.JsonNode?) {
+        if (detail == null || adultSlugCache.containsKey(slug)) return
+        val raw = detail.get("es_adulto")?.asText("").orEmpty().trim()
+        if (raw.isEmpty()) return
+        adultSlugCache[slug] = raw == "1" || raw.equals("true", true)
+    }
+
     // ------------------------------------------------------------ App API (pj_token)
 
     private fun appApiOrNull(): PelisJuanitaAppApi? = appApi?.takeIf { it.isEnabled() }
@@ -387,7 +412,7 @@ class PelisJuanitaProvider internal constructor(
             return newHomePageResponse(
                 list = HomePageList(
                     name = request.name,
-                    list = appPage.items.map(::toSearchResponse),
+                    list = appPage.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
                     isHorizontalImages = request.horizontalImages,
                 ),
                 hasNext = appPage.hasNext,
@@ -413,7 +438,7 @@ class PelisJuanitaProvider internal constructor(
                 return newHomePageResponse(
                     list = HomePageList(
                         name = request.name,
-                        list = parsed.items.map(::toSearchResponse),
+                        list = parsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
                         isHorizontalImages = request.horizontalImages,
                     ),
                     hasNext = parsed.hasNext,
@@ -434,7 +459,7 @@ class PelisJuanitaProvider internal constructor(
         return newHomePageResponse(
             list = HomePageList(
                 name = request.name,
-                list = filtered.map(::toSearchResponse),
+                list = filtered.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
                 isHorizontalImages = request.horizontalImages,
             ),
             hasNext = if (wantSeries) filtered.isNotEmpty() else publicPage.hasNext,
@@ -476,7 +501,7 @@ class PelisJuanitaProvider internal constructor(
         }?.takeIf { it.items.isNotEmpty() || !sessionStore.read().hasPhpSession() }
         if (appResult != null) {
             return newSearchResponseList(
-                list = appResult.items.map(::toSearchResponse),
+                list = appResult.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
                 hasNext = appResult.hasNext,
             )
         }
@@ -486,7 +511,7 @@ class PelisJuanitaProvider internal constructor(
         if (jsonPage != null && (jsonPage.items.isNotEmpty() || !sessionStore.read().hasPhpSession())) {
             cachePublicRecords(jsonPage.items)
             return newSearchResponseList(
-                list = jsonPage.items.map(::toSearchResponse),
+                list = jsonPage.items.filter { includeInCatalog(it.slug) }.map(::toSearchResponse),
                 hasNext = jsonPage.hasNext,
             )
         }
@@ -504,7 +529,10 @@ class PelisJuanitaProvider internal constructor(
                 null
             }
             if (unifiedParsed != null && unifiedParsed.items.isNotEmpty()) {
-                return newSearchResponseList(unifiedParsed.items.map(::toSearchResponse), hasNext = unifiedParsed.hasNext)
+                return newSearchResponseList(
+                    unifiedParsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = unifiedParsed.hasNext,
+                )
             }
 
             val searchPageRes = fetchSite(
@@ -518,7 +546,10 @@ class PelisJuanitaProvider internal constructor(
                 null
             }
             if (searchPageParsed != null && searchPageParsed.items.isNotEmpty()) {
-                return newSearchResponseList(searchPageParsed.items.map(::toSearchResponse), hasNext = searchPageParsed.hasNext)
+                return newSearchResponseList(
+                    searchPageParsed.items.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = searchPageParsed.hasNext,
+                )
             }
 
             val (mRes, sRes) = coroutineScope {
@@ -537,7 +568,10 @@ class PelisJuanitaProvider internal constructor(
             val hasMore = (mRes.text.isNotBlank() && PelisJuanitaMarkup.parseCatalogHtml(mRes.text, page).hasNext) ||
                 (sRes.text.isNotBlank() && PelisJuanitaMarkup.parseCatalogHtml(sRes.text, page).hasNext)
             if (cards.isNotEmpty() || jsonPage == null) {
-                return newSearchResponseList(cards.map(::toSearchResponse), hasNext = hasMore)
+                return newSearchResponseList(
+                    cards.filter { includeInCatalogUrl(it.url) }.map(::toSearchResponse),
+                    hasNext = hasMore,
+                )
             }
         }
 
@@ -597,6 +631,7 @@ class PelisJuanitaProvider internal constructor(
         publicUrl: String,
     ): LoadResponse? {
         val detail = api.fetchMovieDetail(slug) ?: return null
+        rememberAdultFlag(slug, detail)
         val title = detail.textOr("titulo").ifBlank { detail.textOr("titulo2") }
         if (title.isBlank()) return null
         val genres = detail.textOr("genero").split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
@@ -624,6 +659,7 @@ class PelisJuanitaProvider internal constructor(
         slug: String,
     ): LoadResponse? {
         val detail = api.fetchSeriesDetail(slug) ?: return null
+        rememberAdultFlag(slug, detail)
         val title = detail.textOr("nombre")
         if (title.isBlank()) return null
         val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 40) ?: 1
