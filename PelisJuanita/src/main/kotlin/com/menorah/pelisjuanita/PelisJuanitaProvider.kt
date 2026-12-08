@@ -997,7 +997,7 @@ class PelisJuanitaProvider(
         val detail = PelisJuanitaApi.parseSeriesDetail(shell.text) ?: return null
 
         val seasonCount = detail.seasons.coerceIn(1, 40)
-        val episodes = Collections.synchronizedList(mutableListOf<com.lagradost.cloudstream3.TvSeriesEpisode>())
+        val episodes = Collections.synchronizedList(mutableListOf<com.lagradost.cloudstream3.Episode>())
         coroutineScope {
             seasonCount.let { count ->
                 (1..count).map { season ->

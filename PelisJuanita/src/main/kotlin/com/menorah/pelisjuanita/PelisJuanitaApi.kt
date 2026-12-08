@@ -1,7 +1,6 @@
 package com.menorah.pelisjuanita
 
 import android.content.Context
-import android.util.Base64
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
@@ -462,9 +461,9 @@ internal object PelisJuanitaApi {
         if (cleaned.isEmpty()) return emptyList()
         return try {
             // El JS hace doble base64: atob(blob) -> bytes -> atob(bytes) -> ciphertext
-            val inner = Base64.decode(cleaned, Base64.DEFAULT)
+            val inner = base64Decode(cleaned) ?: return emptyList()
             val innerText = inner.toString(Charsets.ISO_8859_1).filterNot { it.isWhitespace() }
-            val cipherBytes = Base64.decode(innerText, Base64.DEFAULT)
+            val cipherBytes = base64Decode(innerText) ?: return emptyList()
             val key = SERVERS_AES_KEY.toByteArray(Charsets.UTF_8).copyOfRange(0, 32)
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
             cipher.init(
@@ -493,6 +492,33 @@ internal object PelisJuanitaApi {
         } catch (t: Throwable) {
             emptyList()
         }
+    }
+
+    private const val B64_ALPHABET =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    /**
+     * Base64 estándar en Kotlin puro: `android.util.Base64` no existe en las pruebas unitarias
+     * (JVM) y el descifrado de `servidores` se verifica ahí.
+     */
+    fun base64Decode(raw: String): ByteArray? {
+        val clean = raw.filterNot { it.isWhitespace() }
+        if (clean.isEmpty()) return null
+        val out = java.io.ByteArrayOutputStream(clean.length * 3 / 4)
+        var buffer = 0
+        var bits = 0
+        for (c in clean) {
+            if (c == '=') break
+            val value = B64_ALPHABET.indexOf(c)
+            if (value < 0) return null
+            buffer = ((buffer shl 6) or value) and 0xFFFFFF
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buffer shr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
     }
 
     private fun unescapeHtml(value: String): String = value
