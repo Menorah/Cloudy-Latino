@@ -533,19 +533,23 @@ def main() -> int:
                     for k in ("backupPlayer", "backupPrimary", "backupMulti", "spinnerSrc", "landing")
                     if pcfg.get(k)
                 }
-                for bkey in ("backupPlayer", "backupPrimary"):
+                for bkey in ("backupPlayer", "backupPrimary", "cacheBase"):
                     raw = pcfg.get(bkey)
-                    if not isinstance(raw, str) or not raw.startswith("http"):
+                    if not isinstance(raw, str) or not raw:
                         continue
+                    if not raw.startswith("http"):
+                        raw = urllib.parse.urljoin(pfinal, raw)
                     bcode, bfinal, bbody = fetch(raw, referer=pfinal)
                     vs[f"{bkey}_probe"] = {
-                        "url": raw[:200],
+                        "url": raw[:250],
                         "http": bcode,
                         "bytes": len(bbody),
                         "turnstile": "turnstile" in bbody.lower(),
                         "m3u8": bbody.count(".m3u8"),
                         "config": "CONFIG" in bbody,
-                        "preview": re.sub(r"\s+", " ", bbody)[:300],
+                        "iframes": re.findall(r'<iframe[^>]+src=["\']([^"\']+)["\']', bbody)[:8],
+                        "http_urls": re.findall(r"https?://[A-Za-z0-9.-]+/[A-Za-z0-9._/?=&%-]{0,120}", bbody)[:12],
+                        "preview": re.sub(r"\s+", " ", bbody)[:900],
                     }
                     notice(f"vsembed {bkey} http={bcode} bytes={len(bbody)} ts={'turnstile' in bbody.lower()}")
                 notice(
