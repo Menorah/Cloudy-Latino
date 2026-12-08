@@ -116,6 +116,23 @@ object PlaybackProbe {
                     }
                     check(overlaps.isEmpty()) { "filas con el mismo contenido: ${overlaps.joinToString("; ")}" }
 
+                    // Coherencia del filtro: el primer título de cada fila de género debe tener
+                    // ese género en su detalle (lo informa `genero` de la API).
+                    val genreChecks = listOf("Acción" to "Acci", "Terror" to "Terror", "Comedia" to "Comedia", "Anime (Series)" to "Animan")
+                    for ((rowName, token) in genreChecks) {
+                        val card = homePages.firstOrNull { it.first == rowName }?.second?.firstOrNull() ?: continue
+                        val detail = runCatching { provider.load(card.url) }.getOrNull()
+                        val tags = when (detail) {
+                            is MovieLoadResponse -> detail.tags
+                            is TvSeriesLoadResponse -> detail.tags
+                            else -> null
+                        }.orEmpty()
+                        Log.i("CSPlaybackProbe", "género fila=$rowName título=${card.name} tags=$tags")
+                        check(tags.any { it.contains(token, ignoreCase = true) }) {
+                            "la fila $rowName muestra «${card.name}» con géneros $tags"
+                        }
+                    }
+
                     // Check page 2 on movie and series tabs
                     for (secName in listOf("Películas Estrenos", "Series Estrenos")) {
                         val section = provider.mainPage.first { it.name == secName }
