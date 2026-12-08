@@ -1290,7 +1290,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 "Referer" to "$wvOrigin/",
                 "User-Agent" to captured.second.ifBlank { DESKTOP_USER_AGENT },
             )
-            emitPlayablePliUrl(
+            val emitted = emitPlayablePliUrl(
                 client = client,
                 pliUrl = captured.first,
                 playerOrigin = wvOrigin,
@@ -1298,6 +1298,26 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 sourceName = sourceName,
                 callback = callback,
             )
+            if (!emitted) {
+                // Algunos CDN exigen el Referer del embed y no el del player.
+                val landingOrigin = runCatching {
+                    PelisJuanitaVidSrcSuParser.originOf(handshake.landingUrl)
+                }.getOrDefault(wvOrigin)
+                if (landingOrigin != wvOrigin) {
+                    PelisJuanitaVidsrcDiag.log("reintento con origin=$landingOrigin")
+                    emitPlayablePliUrl(
+                        client = client,
+                        pliUrl = captured.first,
+                        playerOrigin = landingOrigin,
+                        streamHeaders = wvHeaders + mapOf(
+                            "Origin" to landingOrigin,
+                            "Referer" to "$landingOrigin/",
+                        ),
+                        sourceName = sourceName,
+                        callback = callback,
+                    )
+                }
+            }
         }
 
         private suspend fun performHandshake(
@@ -1770,10 +1790,20 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                                 return super.shouldInterceptRequest(view, request)
                             }
                             val rewritten = PelisJuanitaVidSrcSuParser.rewriteInterceptedPlaylistUrl(reqUrl)
+                            val isPlaylist = reqUrl.contains(".m3u8", ignoreCase = true) &&
+                                !reqUrl.startsWith("blob:") &&
+                                !reqUrl.startsWith("data:") &&
+                                !reqUrl.contains("audio", ignoreCase = true)
                             if (rewritten != null) {
                                 PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
                                 finish(rewritten to uaString)
-                            } else if (reqUrl.contains("/pl") || reqUrl.contains("m3u8") || reqUrl.contains(".php")) {
+                            } else if (isPlaylist) {
+                                // Los reproductores actuales piden el HLS directamente al CDN
+                                // (`.../vd/<token>/index-s1080p-v1-a1.m3u8`), sin pasar por la ruta
+                                // `/pl/` de antes. Se captura cualquier `.m3u8`.
+                                PelisJuanitaVidsrcDiag.log("interceptado m3u8: ${reqUrl.take(160)}")
+                                finish(reqUrl to uaString)
+                            } else if (reqUrl.contains("/pl") || reqUrl.contains(".php")) {
                                 PelisJuanitaVidsrcDiag.log("request ${request?.method} ${reqUrl.take(140)}")
                             }
                             return super.shouldInterceptRequest(view, request)
