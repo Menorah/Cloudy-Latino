@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -61,6 +62,7 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 internal object PelisJuanitaAppContextHolder {
@@ -1571,6 +1573,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             var dialog: Dialog? = null
             var webView: WebView? = null
             var uaString = ""
+            // Contadores de diagnóstico: peticiones totales, retos de Cloudflare y verificaciones.
+            val reqTotal = AtomicInteger(0)
+            val reqCf = AtomicInteger(0)
+            val reqVerify = AtomicInteger(0)
+            val reqSamples = Collections.synchronizedList(mutableListOf<String>())
 
             fun cleanup() {
                 handler.post {
@@ -1644,6 +1651,17 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     }
 
                     wv.webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                            val text = msg?.message().orEmpty()
+                            if (text.contains("turnstile", ignoreCase = true) ||
+                                text.contains("error", ignoreCase = true) ||
+                                text.contains("captcha", ignoreCase = true)
+                            ) {
+                                PelisJuanitaVidsrcDiag.log("console: ${text.take(160)}")
+                            }
+                            return super.onConsoleMessage(msg)
+                        }
+
                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                             result?.confirm()
                             return true
@@ -1672,6 +1690,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             request: WebResourceRequest?,
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString().orEmpty()
+                            reqTotal.incrementAndGet()
+                            if (reqUrl.contains("challenges.cloudflare.com")) reqCf.incrementAndGet()
+                            if (reqUrl.contains("verify")) reqVerify.incrementAndGet()
+                            if (reqSamples.size < 12 && !reqUrl.isEmpty()) {
+                                reqSamples.add(reqUrl.substringBefore('?').take(90))
+                            }
                             // El player pide `.../api.php?...&stream_urls&api_token=<token>` justo
                             // después de resolver Turnstile; con esa URL ya no hace falta esperar
                             // a que arranque el vídeo (autoplay suele estar bloqueado).
@@ -1692,7 +1716,23 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             return super.shouldInterceptRequest(view, request)
                         }
 
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                PelisJuanitaVidsrcDiag.log(
+                                    "webview error ${request?.url?.toString()?.take(90)}: ${error?.description}",
+                                )
+                            }
+                        }
+
                         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                            PelisJuanitaVidsrcDiag.log(
+                                "webview page finished total=${reqTotal.get()} cf=${reqCf.get()} " +
+                                    "verify=${reqVerify.get()} samples=${reqSamples.joinToString(" , ")}",
+                            )
                             if (finished.get() || view == null) return
                             fun pollDom(attempt: Int) {
                                 if (finished.get()) return
@@ -1718,7 +1758,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
 
                     PelisJuanitaVidsrcDiag.log("webview load $playerUrl")
                     handler.postDelayed({
-                        PelisJuanitaVidsrcDiag.log("webview timeout sin playlist")
+                        PelisJuanitaVidsrcDiag.log(
+                            "webview timeout sin playlist total=${reqTotal.get()} cf=${reqCf.get()} " +
+                                "verify=${reqVerify.get()} samples=${reqSamples.joinToString(" , ")}",
+                        )
                         finish(null)
                     }, WEBVIEW_TIMEOUT_MS)
                     wv.loadUrl(playerUrl, mapOf("Referer" to landingUrl))
