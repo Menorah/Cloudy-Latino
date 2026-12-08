@@ -1,0 +1,552 @@
+package com.menorah.sololatino
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Utilidades de parseo y datos de sololatino.net.
+ *
+ * Toda la estructura aquí fue verificada contra páginas reales del sitio:
+ * - Listados: `.card` con `.card__title`, `.card__year`, `.card__badge.badge-{movie,series,anime,dorama}`,
+ *   `.card__rating`, `img.card__poster`.
+ * - Episodios de una serie: `a.ep-item` con `img.ep-thumb`, `p.ep-num`, `p.font-semibold` (título),
+ *   `p.line-clamp-2` (sinopsis) y un `p.text-xs` final con la fecha; todas las temporadas están en el DOM.
+ * - Home: `a.ep-card` con `.ep-card__series` y `.ep-card__ep` («T4E2 — Título»).
+ * - Reproductores: `[data-lang-group]` > `[data-server-btn]` con `data-player-token` (payload cifrado
+ *   de Laravel) y, opcionalmente, `data-resolved-url` inyectado por el JS del sitio.
+ * - Paginación: `a[rel=next]` dentro de `nav.pagination`.
+ * - Metadatos: JSON-LD (`Movie`/`TVSeries`) en `script[type="application/ld+json"]`, breadcrumb
+ *   `nav[aria-label=breadcrumb]` y badge de tipo en `.badge:not(.card__badge)`.
+ */
+internal object SoloLatinoMarkup {
+    const val DEFAULT_MAIN_URL = "https://sololatino.net"
+
+    /** Sal del escudo del render de la API de reproductores (app.js de sololatino.net, `_slP`). */
+    const val RENDER_SHIELD_SALT = "sololatino_render_shield_2026"
+
+    /** Marcador de la sección del home con los últimos episodios. */
+    const val SECTION_HOME_EPISODES = "@home-episodes"
+
+    val JSON = jacksonObjectMapper()
+
+    const val UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    val defaultHeaders = mapOf(
+        "User-Agent" to UA,
+        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+    )
+
+    enum class SoloCardKind { MOVIE, SERIES, ANIME, DORAMA }
+
+    data class SoloCard(
+        val kind: SoloCardKind,
+        val title: String,
+        val url: String,
+        val posterUrl: String?,
+        val year: Int?,
+        val rating: Int?,
+    )
+
+    data class SoloHomeEpisode(
+        val seriesTitle: String,
+        val episodeName: String?,
+        val url: String,
+        val seriesUrl: String,
+        val season: Int?,
+        val episode: Int?,
+        val posterUrl: String?,
+    )
+
+    data class SoloEpisode(
+        val url: String,
+        val season: Int,
+        val episode: Int,
+        val name: String?,
+        val description: String?,
+        val posterUrl: String?,
+        val date: String?,
+    )
+
+    data class SoloPlayerServer(
+        val lang: String,
+        val label: String,
+        val token: String?,
+        val resolvedUrl: String?,
+        val endpoint: String,
+    )
+
+    data class SoloDetail(
+        val kind: SoloCardKind,
+        val title: String,
+        val url: String,
+        val posterUrl: String?,
+        val backgroundUrl: String?,
+        val plot: String?,
+        val year: Int?,
+        val tags: List<String>,
+        val cast: List<String>,
+        val rating: Int?,
+        val duration: String?,
+        val contentRating: String?,
+        val showStatusText: String?,
+        val episodes: List<SoloEpisode>,
+    )
+
+    private val SEASON_EPISODE_URL_REGEX = Regex("""/temporada-(\d+)/episodio-(\d+)""")
+    private val BADGE_LABELS = listOf(
+        "badge-movie" to SoloCardKind.MOVIE,
+        "badge-series" to SoloCardKind.SERIES,
+        "badge-anime" to SoloCardKind.ANIME,
+        "badge-dorama" to SoloCardKind.DORAMA,
+    )
+    private val PLAYER_TOKEN_ENDPOINT = "/api/player-url"
+    private val PLAYER_EMBED_ENDPOINT = "/api/player-embed"
+    private val TRAILER_LABEL_REGEX = Regex("""(?i)trailer|preview|pr[óo]xim|coming""")
+
+    // ------------------------------------------------------------------ URLs
+
+    fun resolveUrl(base: String, url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return trimmed
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+        if (trimmed.startsWith("//")) return "https:$trimmed"
+        val origin = Regex("""^(https?://[^/]+)""").find(base.trim())?.groupValues?.getOrNull(1)
+        return when {
+            trimmed.startsWith("/") && origin != null -> origin + trimmed
+            origin != null -> "$origin/$trimmed"
+            else -> trimmed
+        }
+    }
+
+    fun hostOf(url: String): String = runCatching {
+        Regex("""^https?://([^/]+)""").find(url.trim())?.groupValues?.getOrNull(1) ?: ""
+    }.getOrDefault("")
+
+    fun isEpisodeUrl(url: String): Boolean = SEASON_EPISODE_URL_REGEX.containsMatchIn(url)
+
+    /** Convierte `/serie/x/temporada-1/episodio-2` en `/serie/x` para no repetir peticiones. */
+    fun seriesUrlFromEpisodeUrl(url: String): String {
+        val m = SEASON_EPISODE_URL_REGEX.find(url) ?: return url
+        return url.substring(0, m.range.first)
+    }
+
+    private fun Element.absolutizedAttr(attr: String): String {
+        val abs = absUrl(attr)
+        return abs.ifBlank { attr(attr).orEmpty() }
+    }
+
+    // ------------------------------------------------------- Escudo X-SL-Render
+
+    fun sha256Hex(input: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /**
+     * Calcula la cabecera `X-SL-Render` que exige `POST /api/player-url`.
+     * Reproduce `_slP(t)` del app.js del sitio: SHA-256 de
+     * `<token>:<minuto-epoch>:<sal>` truncado a 16 caracteres hexadecimales,
+     * con el minuto calculado sobre la hora del **servidor** (cabecera `Date`).
+     */
+    fun renderShieldHeader(token: String, epochMinute: Long): String =
+        sha256Hex("$token:$epochMinute:$RENDER_SHIELD_SALT").take(16)
+
+    fun epochMinute(nowMs: Long, serverOffsetMs: Long = 0L): Long = (nowMs + serverOffsetMs) / 60_000L
+
+    /** Offset (ms) del reloj del servidor respecto al local, a partir de la cabecera `Date`. */
+    fun serverOffsetMs(dateHeader: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+        if (dateHeader.isNullOrBlank()) return null
+        return runCatching {
+            val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+            fmt.timeZone = TimeZone.getTimeZone("GMT")
+            fmt.parse(dateHeader.trim())?.time?.let { serverDate -> serverDate - nowMs }
+        }.getOrNull()
+    }
+
+    /** Laravel guarda el XSRF-TOKEN URL-encoded; la cabecera X-XSRF-TOKEN lleva el valor decodificado. */
+    fun decodeXsrfCookie(raw: String?): String? = raw?.takeIf { it.isNotBlank() }?.let {
+        runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+    }
+
+    // ------------------------------------------------------------------- cards
+
+    fun kindFromBadgeElement(badge: Element?): SoloCardKind? {
+        val classes = badge?.classNames() ?: return null
+        for ((cls, kind) in BADGE_LABELS) {
+            if (cls in classes) return kind
+        }
+        return null
+    }
+
+    fun parseCards(doc: Document): List<SoloCard> {
+        return doc.select(".card").mapNotNull { card ->
+            val link = card.selectFirst("a[href]") ?: return@mapNotNull null
+            val url = link.absolutizedAttr("href")
+            if (url.isBlank()) return@mapNotNull null
+
+            val img = card.selectFirst("img.card__poster") ?: card.selectFirst("img")
+            val posterUrl = img?.absolutizedAttr("src")?.ifBlank { img.attr("data-src") }?.ifBlank { null }
+
+            val title = card.selectFirst(".card__title")?.text()?.trim()
+                ?: img?.attr("alt")?.trim()
+                ?: return@mapNotNull null
+
+            val year = card.selectFirst(".card__year")?.text()?.trim()?.take(4)?.toIntOrNull()
+            val rating = card.selectFirst(".card__rating")?.text()
+                ?.replace(Regex("""[^\d.,]"""), "")
+                ?.replace(',', '.')
+                ?.toDoubleOrNull()
+                ?.let { (it * 1000).toInt() }
+
+            val kind = kindFromBadgeElement(card.selectFirst(".card__badge"))
+                ?: when {
+                    "/pelicula/" in url -> SoloCardKind.MOVIE
+                    "/serie/" in url -> SoloCardKind.SERIES
+                    else -> return@mapNotNull null
+                }
+
+            SoloCard(kind, title, url, posterUrl, year, rating)
+        }
+    }
+
+    fun parseHomeEpisodes(doc: Document): List<SoloHomeEpisode> {
+        return doc.select("a.ep-card").mapNotNull { link ->
+            val url = link.absolutizedAttr("href")
+            val m = SEASON_EPISODE_URL_REGEX.find(url) ?: return@mapNotNull null
+            val season = m.groupValues.getOrNull(1)?.toIntOrNull()
+            val episode = m.groupValues.getOrNull(2)?.toIntOrNull()
+
+            val seriesTitle = link.selectFirst(".ep-card__series")?.text()?.trim() ?: return@mapNotNull null
+            val epText = link.selectFirst(".ep-card__ep")?.text()?.trim()
+            val episodeName = epText
+                ?.replace(Regex("""^T\d+E\d+\s*(?:—|-|–)?\s*"""), "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: epText
+
+            val posterUrl = link.selectFirst(".ep-card__thumb img")?.absolutizedAttr("src")?.ifBlank { null }
+
+            SoloHomeEpisode(
+                seriesTitle = seriesTitle,
+                episodeName = episodeName,
+                url = url,
+                seriesUrl = seriesUrlFromEpisodeUrl(url),
+                season = season,
+                episode = episode,
+                posterUrl = posterUrl,
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- detalle
+
+    fun firstJsonLdNode(doc: Document, vararg types: String): JsonNode? {
+        for (script in doc.select("""script[type="application/ld+json"]""")) {
+            val node = runCatching { JSON.readTree(script.data()) }.getOrNull() ?: continue
+            val graph: List<JsonNode> = when {
+                node.isArray -> node.toList()
+                else -> node.get("@graph")?.toList() ?: listOf(node)
+            }
+            for (n in graph) {
+                val type = n?.get("@type")?.asText() ?: continue
+                if (type in types) return n
+            }
+        }
+        return null
+    }
+
+    private fun JsonNode.stringOrFirst(): String? = when {
+        isNull -> null
+        isTextual -> asText()
+        isArray -> firstOrNull()?.asText()
+        else -> null
+    }
+
+    private fun JsonNode.stringList(): List<String> = when {
+        isNull -> emptyList()
+        isTextual -> listOf(asText())
+        isArray -> mapNotNull { runCatching { it.asText() }.getOrNull() }
+        else -> emptyList()
+    }
+
+    fun kindFromDocument(doc: Document, url: String, cachedKind: SoloCardKind?): SoloCardKind {
+        cachedKind?.let { return it }
+
+        // 1) Breadcrumb: el segundo enlace apunta a la sección (Series/Animes/Doramas/Películas).
+        val breadcrumbLinks = doc.select("nav[aria-label=breadcrumb] a[href]")
+        for (link in breadcrumbLinks) {
+            val href = link.absolutizedAttr("href")
+            val section = Regex("""/(series|animes|doramas|peliculas)(?:[/?#]|$)""").find(href)?.groupValues?.getOrNull(1)
+            when (section) {
+                "series" -> return SoloCardKind.SERIES
+                "animes" -> return SoloCardKind.ANIME
+                "doramas" -> return SoloCardKind.DORAMA
+                "peliculas" -> return SoloCardKind.MOVIE
+            }
+        }
+
+        // 2) Badge de tipo del encabezado del detalle (`.badge` sin `.card__badge`, que es de fichas).
+        val headerBadge = doc.selectFirst(".badge:not(.card__badge)")
+        kindFromBadgeElement(headerBadge)?.let { return it }
+
+        // 3) Por URL.
+        return when {
+            "/pelicula/" in url -> SoloCardKind.MOVIE
+            else -> SoloCardKind.SERIES
+        }
+    }
+
+    /** URL de la serie padre desde el breadcrumb de una página de episodio. */
+    fun parentSeriesUrl(doc: Document, episodeUrl: String): String? {
+        doc.select("nav[aria-label=breadcrumb] a[href]").forEach { link ->
+            val href = link.absolutizedAttr("href")
+            if ("/serie/" in href && !isEpisodeUrl(href)) return href
+        }
+        // Respaldo: enlace «Todos los episodios».
+        doc.selectFirst("a[href*='/serie/']")?.let { link ->
+            val href = link.absolutizedAttr("href")
+            if ("/serie/" in href && !isEpisodeUrl(href)) return href
+        }
+        return seriesUrlFromEpisodeUrl(episodeUrl).takeIf { it != episodeUrl }
+    }
+
+    fun parseEpisodes(doc: Document): List<SoloEpisode> {
+        return doc.select("a.ep-item").mapNotNull { link ->
+            val url = link.absolutizedAttr("href")
+            val m = SEASON_EPISODE_URL_REGEX.find(url) ?: return@mapNotNull null
+            val season = m.groupValues.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            val episode = m.groupValues.getOrNull(2)?.toIntOrNull()
+                ?: link.selectFirst(".ep-num")?.text()?.removePrefix("E")?.trim()?.toIntOrNull()
+                ?: return@mapNotNull null
+
+            val name = link.selectFirst("p.font-semibold")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val description = link.selectFirst("p.line-clamp-2")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val date = link.selectFirst("p.text-xs:not(.line-clamp-2)")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val posterUrl = link.selectFirst("img.ep-thumb")?.absolutizedAttr("src")?.ifBlank { null }
+
+            SoloEpisode(url, season, episode, name, description, posterUrl, date)
+        }.sortedWith(compareBy({ it.season }, { it.episode }))
+    }
+
+    private fun ogContent(doc: Document, property: String): String? =
+        doc.selectFirst("""meta[property="$property"]""")?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun metaContent(doc: Document, name: String): String? =
+        doc.selectFirst("""meta[name="$name"]""")?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun parseDetail(doc: Document, url: String, cachedKind: SoloCardKind?): SoloDetail? {
+        val jsonLd = firstJsonLdNode(doc, "Movie", "TVSeries")
+
+        val h1 = doc.selectFirst("h1")?.text()?.trim()
+        val jsonLdName = jsonLd?.get("name")?.asText()?.trim()
+        val ogTitle = ogContent(doc, "og:title")
+            ?.replace(Regex("""\s*\|[^|]*$"""), "")
+            ?.replace(Regex("""^Ver\s+""", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("""\s+Online.*$""", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+        val title = h1?.takeIf { it.isNotEmpty() }
+            ?: jsonLdName?.takeIf { it.isNotEmpty() }
+            ?: ogTitle?.takeIf { it.isNotEmpty() }
+            ?: return null
+
+        val kind = kindFromDocument(doc, url, cachedKind)
+
+        val posterUrl = jsonLd?.get("image")?.stringOrFirst()
+            ?: ogContent(doc, "og:image")
+            ?: doc.selectFirst("meta[property='og:image']")?.attr("content")
+        val backgroundUrl = ogContent(doc, "og:image")
+
+        val plot = jsonLd?.get("description")?.asText()?.trim()
+            ?: ogContent(doc, "og:description")
+            ?: metaContent(doc, "description")
+
+        val year = jsonLd?.get("datePublished")?.asText()?.take(4)?.toIntOrNull()
+
+        val tags = jsonLd?.get("genre")?.stringList().orEmpty().ifEmpty {
+            doc.select(".badge:not(.card__badge)").mapNotNull { it.text().trim().takeIf { t -> t.isNotEmpty() } }
+                .filterNot { it.equals("serie", true) || it.equals("película", true) || it.equals("anime", true) || it.equals("dorama", true) }
+        }.distinct().take(10)
+
+        val cast = jsonLd?.get("actor")?.mapNotNull { it?.get("name")?.asText() }.orEmpty()
+            .filter { it.isNotBlank() }
+            .take(10)
+
+        val rating = jsonLd?.get("aggregateRating")?.get("ratingValue")?.asText()?.toDoubleOrNull()
+            ?.let { (it * 1000).toInt() }
+
+        val duration = jsonLd?.get("duration")?.asText()?.let { iso ->
+            Regex("""PT(?:(\d+)H)?(?:(\d+)M)?""").find(iso)?.let { m ->
+                val h = m.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
+                val min = m.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+                val total = h * 60 + min
+                val hours = total / 60
+                val minutes = total % 60
+                listOfNotNull(
+                    hours.takeIf { it > 0 }?.let { "${it}h" },
+                    minutes.takeIf { it > 0 }?.let { "${it}m" },
+                ).joinToString(" ").ifEmpty { null }
+            }
+        } ?: doc.select(".detail-field").firstOrNull {
+            it.text().startsWith("Duración", ignoreCase = true)
+        }?.ownText()?.trim()
+
+        val contentRating = jsonLd?.get("contentRating")?.asText()
+            ?: doc.select(".detail-field").firstOrNull {
+                it.text().startsWith("Certificación", ignoreCase = true)
+            }?.ownText()?.trim()
+
+        val showStatusText = doc.select(".detail-field").firstOrNull {
+            it.text().startsWith("Estado", ignoreCase = true)
+        }?.ownText()?.trim()
+
+        val episodes = if (kind == SoloCardKind.MOVIE) {
+            emptyList()
+        } else {
+            parseEpisodes(doc)
+        }
+
+        return SoloDetail(
+            kind = kind,
+            title = title,
+            url = url,
+            posterUrl = posterUrl,
+            backgroundUrl = backgroundUrl,
+            plot = plot,
+            year = year,
+            tags = tags,
+            cast = cast,
+            rating = rating,
+            duration = duration,
+            contentRating = contentRating,
+            showStatusText = showStatusText,
+            episodes = episodes,
+        )
+    }
+
+    // -------------------------------------------------------------- reproductores
+
+    /**
+     * Botones de servidor agrupados por idioma. Cada botón lleva `data-player-token`
+     * (payload cifrado) y resuelve con `POST /api/player-url`; el JS del sitio guarda el
+     * resultado en `data-resolved-url`, que reutilizamos si el usuario ya resolvió ese
+     * episodio en el navegador interno.
+     */
+    fun parsePlayerServers(doc: Document): List<SoloPlayerServer> {
+        val out = mutableListOf<SoloPlayerServer>()
+
+        for (group in doc.select("[data-lang-group]")) {
+            val lang = group.attr("data-lang-group").ifBlank { "mx" }
+            for (btn in group.select("[data-server-btn]")) {
+                val label = btn.text().trim()
+                if (label.isEmpty()) continue
+                if (TRAILER_LABEL_REGEX.containsMatchIn(label)) continue
+
+                val token = btn.attr("data-player-token").trim().takeIf { it.isNotEmpty() }
+                val resolvedUrl = btn.attr("data-resolved-url").trim().takeIf { it.isNotEmpty() }
+                if (token == null && resolvedUrl == null) continue
+
+                out += SoloPlayerServer(
+                    lang = lang,
+                    label = label,
+                    token = token,
+                    resolvedUrl = resolvedUrl,
+                    endpoint = PLAYER_TOKEN_ENDPOINT,
+                )
+            }
+        }
+
+        // Reproductor perezoso (`data-lazy-embed` resuelve con /api/player-embed).
+        for (el in doc.select("[data-lazy-embed]")) {
+            val token = el.attr("data-lazy-embed").trim()
+            if (token.isEmpty()) continue
+            out += SoloPlayerServer(
+                lang = "mx",
+                label = "Principal",
+                token = token,
+                resolvedUrl = null,
+                endpoint = PLAYER_EMBED_ENDPOINT,
+            )
+        }
+
+        return out.distinctBy { it.token ?: it.resolvedUrl ?: it.label }
+    }
+
+    // ------------------------------------------------------------------ varios
+
+    fun hasNextPage(doc: Document): Boolean = doc.selectFirst("a[rel=next]") != null
+
+    // ------------------------------------------------- player pelisserieshoy
+
+    private val PELIS_TOKEN_REGEX = Regex("""const\s+_t\s*=\s*['"]([A-Za-z0-9]+)['"]""")
+
+    /** Extrae `const _t = '<token>'` del reproductor de player.pelisserieshoy.com. */
+    fun extractPelisToken(html: String): String? =
+        PELIS_TOKEN_REGEX.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+
+    /** Parsea la respuesta de `POST /s.php` con `a=1`: `{"s": [["Etiqueta", "url"], ...]}`. */
+    fun parsePelisScanServers(jsonText: String): List<Pair<String, String>> = runCatching {
+        val node = JSON.readTree(jsonText)
+        if (node.has("error")) return emptyList()
+        node.path("s").mapNotNull { entry ->
+            val label = entry.get(0)?.asText() ?: return@mapNotNull null
+            val serverUrl = entry.get(1)?.asText() ?: return@mapNotNull null
+            if (serverUrl.startsWith("http")) label to serverUrl else null
+        }
+    }.getOrDefault(emptyList())
+
+    /** Parsea la respuesta de `POST /s.php` con `a=2`: `{"u": "<stream>", "sig": "..."}`. */
+    fun parsePelisResolveResponse(jsonText: String): Pair<String, String>? = runCatching {
+        val node = JSON.readTree(jsonText)
+        if (node.has("error")) return null
+        val streamUrl = node.path("u").asText("").trim()
+        if (!streamUrl.startsWith("http")) return null
+        streamUrl to node.path("sig").asText("").trim()
+    }.getOrNull()
+
+    /** Construye la URL del proxy del player, tal como hace `playStream` en su JS. */
+    fun buildPelisProxyUrl(base: String, streamUrl: String, sig: String): String = buildString {
+        append(base.trimEnd('/'))
+        append("/p.php?url=")
+        append(encodeURIComponent(streamUrl))
+        if (sig.isNotEmpty()) {
+            append("&sig=")
+            append(encodeURIComponent(sig))
+        }
+    }
+
+    /**
+     * Equivalente de `encodeURIComponent` de JavaScript (el player del sitio usa esa
+     * función al montar `/p.php?url=...&sig=...`): espacio como `%20`, sin tocar
+     * `! ~ * ' ( )`. `URLEncoder.encode` de Java produce `+` para los espacios y
+     * escapa `!'()~`, así que se corrige aquí.
+     */
+    fun encodeURIComponent(input: String): String =
+        java.net.URLEncoder.encode(input, "UTF-8")
+            .replace("+", "%20")
+            .replace("%21", "!")
+            .replace("%27", "'")
+            .replace("%28", "(")
+            .replace("%29", ")")
+            .replace("%7E", "~")
+
+    fun isCloudflareChallenge(code: Int, body: String, cfMitigatedHeader: String?): Boolean {
+        if (cfMitigatedHeader?.contains("challenge", ignoreCase = true) == true) return true
+        if (code !in listOf(403, 429, 503)) return false
+        return listOf(
+            "just a moment",
+            "challenge-platform",
+            "cf-browser-verification",
+            "attention required",
+            "cloudflare ray id",
+        ).any { body.contains(it, ignoreCase = true) }
+    }
+}
