@@ -1,0 +1,86 @@
+{
+  "corsproxy": {
+    "streams_plain": {
+      "url": "https://pelisjuanita.com/vidsrc/corsproxy.php?url=https://data.vidsrc.sh/api.php?type=movie&tmdb=1629109&stream_urls",
+      "http": 200,
+      "bytes": 19,
+      "preview": "{\"status_code\":404}",
+      "m3u8": 0
+    },
+    "streams_enc": {
+      "url": "https://pelisjuanita.com/vidsrc/corsproxy.php?url=https%3A%2F%2Fdata.vidsrc.sh%2Fapi.php%3Ftype%3Dmovie%26tmdb%3D1629109%26stream_urls",
+      "http": 403,
+      "bytes": 49,
+      "preview": "{\"status_code\":\"403\",\"error\":\"invalid api token\"}",
+      "m3u8": 0
+    },
+    "meta_plain": {
+      "url": "https://pelisjuanita.com/vidsrc/corsproxy.php?url=https://data.vidsrc.sh/api.php?type=movie&tmdb=1629109",
+      "http": 200,
+      "bytes": 19,
+      "preview": "{\"status_code\":404}",
+      "m3u8": 0
+    },
+    "meta_enc": {
+      "url": "https://pelisjuanita.com/vidsrc/corsproxy.php?url=https%3A%2F%2Fdata.vidsrc.sh%2Fapi.php%3Ftype%3Dmovie%26tmdb%3D1629109",
+      "http": 200,
+      "bytes": 492,
+      "preview": "{\"status_code\":\"200\",\"data\":{\"title\":\"Unholy Night 2026\",\"imdb_id\":\"tt39386269\",\"file_name\":\"Unholy Night (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Unholy.Night.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4\",\"stream_urls_api_host\":\"meditationandmen",
+      "m3u8": 0
+    }
+  },
+  "mirrors": {
+    "111movies": {
+      "http": 200,
+      "bytes": 441038,
+      "m3u8_ctx": [
+        "arse(j) { var s = j && j.stream, u = s && (s.hls || s.original); if (typeof u !== 'string' || u.indexOf('https://') !== 0 || !/\\.m3u8(\\?|$)/.test(u)) return { r: 'nohls' }; var q = (j && j.quality) || {}, vc = String(q.video_codec || '').toLowerCase(); if ",
+        ".source; if (src === 's4' && s && !s.manifest && typeof s.url === 'string' && /^https:\\/\\/[^/]+\\/.+\\.m3u8(\\?|$)/.test(s.url) && !/\\/api\\?/.test(s.url)) { window.__preMaster = { url: s.url, "
+      ],
+      "api_ctx": [],
+      "embed_urls": [
+        "https://player.vidmario.net/embed/movie/155",
+        "https://player.vidmario.net/embed/movie/155.",
+        "https://player.vidmario.net/embed/tv/1396/1/1",
+        "https://player.vidmario.net/embed/tv/1396/1/1."
+      ]
+    },
+    "nontongo": {
+      "http": 200,
+      "bytes": 133144,
+      "m3u8_ctx": [],
+      "api_ctx": [],
+      "embed_urls": []
+    },
+    "2embed": {
+      "http": 200,
+      "bytes": 12088,
+      "m3u8_ctx": [],
+      "api_ctx": [],
+      "embed_urls": []
+    },
+    "vidy.st": {
+      "http": 200,
+      "bytes": 17706,
+      "m3u8_ctx": [],
+      "api_ctx": [],
+      "embed_urls": []
+    },
+    "cinemaos": {
+      "http": 200,
+      "bytes": 53580,
+      "m3u8_ctx": [],
+      "api_ctx": [],
+      "embed_urls": []
+    },
+    "primesrc": {
+      "http": 200,
+      "bytes": 4899,
+      "m3u8_ctx": [],
+      "api_ctx": [
+        "Obj[\"type\"] = \"tv\" } paramObj[\"type\"] = paramObj[\"type\"] || props.type; let url = \"/api/v1/s?\" + new URLSearchParams(paramObj).toString(); fetch(url) .then(response =>"
+      ],
+      "embed_urls": []
+    }
+  }
+}
