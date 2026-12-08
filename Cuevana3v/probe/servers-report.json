@@ -1,0 +1,274 @@
+{
+ "episodio": {
+  "url": "https://cuevana3v.pro/serie/los-altruistas/episodio-1x4",
+  "http": 200,
+  "rows": [
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Hyper Reproducir <span",
+    "kind": "token",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?token=1D0xQCUpCGxFJBEEL",
+    "resolved": "https://morencius.com/v/nxeozvxtd6r2",
+    "probe": {
+     "http": 200,
+     "final": "https://morencius.com/v/nxeozvxtd6r2",
+     "bytes": 22146,
+     "m3u8": 0,
+     "sources": true,
+     "packer": true,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Nebula Reproducir",
+    "kind": "token",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?token=3CgdAHFcAERxcClRR",
+    "resolved": "https://vibuxer.com/e/k3uzg4ryq8gh",
+    "probe": {
+     "http": 200,
+     "final": "https://vibuxer.com/e/k3uzg4ryq8gh",
+     "bytes": 15841,
+     "m3u8": 0,
+     "sources": true,
+     "packer": true,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Vimes Reproducir <li role",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aW1ldXMubmV0L2Uvc2VyaWU/dG1kYj0zMDgwMDcmc2U9MSZlcD00JnZpZXdfa2V5PXJYZ",
+    "resolved": "https://vimeus.net/e/serie?tmdb=308007&se=1&ep=4&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+    "probe": {
+     "http": 404,
+     "final": "https://vimeus.net/e/serie?tmdb=308007&se=1&ep=4&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+     "bytes": 385,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Goldmember Reproducir <li",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92c2VtYmVkLnJ1L2VtYmVkL3R2P3RtZGI9MzA4MDA3JnNlYXNvbj0xJmVwaXNvZGU9NCZkc",
+    "resolved": "https://vsembed.ru/embed/tv?tmdb=308007&season=1&episode=4&ds_lang=es",
+    "probe": {
+     "http": 200,
+     "final": "https://vsembed.ru/embed/tv?tmdb=308007&season=1&episode=4&ds_lang=es",
+     "bytes": 81614,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 1,
+     "file:": 1
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Death Star Reproducir <li",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aWRsaW5rLnByby90di8zMDgwMDcvMS80P3N1Yl9sYWJlbD1TcGFuaXNoJnByaW1hcnlDb",
+    "resolved": "https://vidlink.pro/tv/308007/1/4?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+    "probe": {
+     "http": 200,
+     "final": "https://vidlink.pro/tv/308007/1/4?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+     "bytes": 17906,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Trinity Reproducir <li ro",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly9wbGF5ZXIudmlkZWFzeS5uZXQvdHYvMzA4MDA3LzEvNA==",
+    "resolved": "https://player.videasy.net/tv/308007/1/4",
+    "probe": {
+     "http": 0,
+     "final": "https://player.videasy.net/tv/308007/1/4",
+     "bytes": 67,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Mahoutokoro Reproducir",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aWRhcGkueHl6L2VtYmVkL3R2LzMwODAwNy8xLzQ=",
+    "resolved": "https://vidapi.xyz/embed/tv/308007/1/4",
+    "probe": {
+     "http": 403,
+     "final": "https://vidapi.xyz/embed/tv/308007/1/4",
+     "bytes": 1781,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   }
+  ]
+ },
+ "pelicula": {
+  "url": "https://cuevana3v.pro/pelicula/encontrando-la-navidad",
+  "http": 200,
+  "rows": [
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Matrix Reproducir <spa",
+    "kind": "token",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?token=0D0RFU0dbDAAbX11e",
+    "resolved": "https://lplaygo.com/e/npp5wooe6mng",
+    "probe": {
+     "http": 200,
+     "final": "https://lplaygo.com/e/npp5wooe6mng",
+     "bytes": 81175,
+     "m3u8": 0,
+     "sources": true,
+     "packer": true,
+     "iframe": 0,
+     "file:": 1
+    }
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Hyper Reproducir <span",
+    "kind": "token",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?token=1Ul0EX0BbBRUZUUZU",
+    "resolved": "https://morencius.com/v/3i19pofp4cum",
+    "probe": {
+     "http": 200,
+     "final": "https://morencius.com/v/3i19pofp4cum",
+     "bytes": 22201,
+     "m3u8": 0,
+     "sources": true,
+     "packer": true,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Nebula Reproducir",
+    "kind": "token",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?token=3F01QEVxFWlNFS1ZN",
+    "resolved": "https://vibuxer.com/e/vyewlq96hyet",
+    "probe": {
+     "http": 200,
+     "final": "https://vibuxer.com/e/vyewlq96hyet",
+     "bytes": 15773,
+     "m3u8": 0,
+     "sources": true,
+     "packer": true,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Vimes Reproducir <li role",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aW1ldXMubmV0L2UvbW92aWU/dG1kYj0xNTc4NDg4JnZpZXdfa2V5PXJYZFBsQ2JMZ2tBT",
+    "resolved": "https://vimeus.net/e/movie?tmdb=1578488&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+    "probe": {
+     "http": 404,
+     "final": "https://vimeus.net/e/movie?tmdb=1578488&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+     "bytes": 385,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Goldmember Reproducir <li",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92c2VtYmVkLnJ1L2VtYmVkL21vdmllP3RtZGI9MTU3ODQ4OCZkc19sYW5nPWVz",
+    "resolved": "https://vsembed.ru/embed/movie?tmdb=1578488&ds_lang=es",
+    "probe": {
+     "http": 200,
+     "final": "https://vsembed.ru/embed/movie?tmdb=1578488&ds_lang=es",
+     "bytes": 81591,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 1,
+     "file:": 1
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Death Star Reproducir <li",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aWRsaW5rLnByby9tb3ZpZS8xNTc4NDg4P3N1Yl9sYWJlbD1TcGFuaXNoJnByaW1hcnlDb",
+    "resolved": "https://vidlink.pro/movie/1578488?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+    "probe": {
+     "http": 200,
+     "final": "https://vidlink.pro/movie/1578488?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+     "bytes": 16971,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Trinity Reproducir <li ro",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly9wbGF5ZXIudmlkZWFzeS5uZXQvbW92aWUvMTU3ODQ4OA==",
+    "resolved": "https://player.videasy.net/movie/1578488",
+    "probe": {
+     "http": 0,
+     "final": "https://player.videasy.net/movie/1578488",
+     "bytes": 67,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": "> Servidor Mahoutokoro Reproducir",
+    "kind": "v",
+    "raw": "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aWRhcGkueHl6L2VtYmVkL21vdmllLzE1Nzg0ODg=",
+    "resolved": "https://vidapi.xyz/embed/movie/1578488",
+    "probe": {
+     "http": 403,
+     "final": "https://vidapi.xyz/embed/movie/1578488",
+     "bytes": 1781,
+     "m3u8": 0,
+     "sources": false,
+     "packer": false,
+     "iframe": 0,
+     "file:": 0
+    }
+   }
+  ]
+ },
+ "serie": {
+  "url": "https://cuevana3v.pro/serie/euphoria",
+  "http": 200,
+  "rows": []
+ }
+}

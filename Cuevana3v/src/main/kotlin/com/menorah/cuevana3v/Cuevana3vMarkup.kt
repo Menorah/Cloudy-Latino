@@ -88,14 +88,45 @@ internal object Cuevana3vMarkup {
     const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+    /**
+     * Semilla usada solo mientras la configuración en vivo de `TUNG_URL` no se haya podido leer.
+     * Diciembre 2026: el router publica las claves `0`, `1` y `3`.
+     */
     val defaultTungConfig = TungServerConfig(
         servers = mapOf(
-            '1' to "https://lkhjerbhye3wikhoduh5xiczuvd.lol/v/",
+            '0' to "https://lplaygo.com/e/",
+            '1' to "https://morencius.com/v/",
             '2' to "https://filemoon.sx/e/",
             '3' to "https://vibuxer.com/e/",
             '4' to "https://dood.li/e/",
         ),
         xorKey = "a45f04ce-2394-47c3-b718-0ecd97ce51d6",
+    )
+
+    /**
+     * Embeds que conviene dejar a los extractores que trae la propia app: CloudStream los actualiza
+     * con cada versión y sabe resolver hosts como VidLink o Videasy mejor que nosotros.
+     */
+    val APP_EXTRACTOR_HOSTS = setOf(
+        "vidlink.pro",
+        "player.videasy.net",
+        "vidapi.xyz",
+        "vimeus.net",
+        "vsembed.ru",
+        "stellarconductornexus.com",
+        "embed.su",
+        "vidsrc",
+    )
+
+    /** Nombres de servidor de los reproductores por token (no requieren validación previa). */
+    val TOKEN_PLAYER_SOURCE_NAMES = setOf("Hyper", "Nebula", "FileMoon")
+
+    /** Prefijos de los reproductores resueltos por token (VidHide y parientes). */
+    val TOKEN_PLAYER_HOSTS = setOf(
+        "lkhjerbhye3wikhoduh5xiczuvd.lol",
+        "morencius.com",
+        "lplaygo.com",
+        "vibuxer.com",
     )
 
     val jsonMapper = jacksonObjectMapper().apply {
@@ -112,7 +143,9 @@ internal object Cuevana3vMarkup {
     private val TMDB_SIZE_REGEX = Regex("""(https?://image\.tmdb\.org/t/p/)(w\d+|original)(/.*)""", RegexOption.IGNORE_CASE)
     private val TUNG_SERVERS_BLOCK_REGEX = Regex("""const\s+servers\s*=\s*\{([^}]+)\}""", RegexOption.DOT_MATCHES_ALL)
     private val TUNG_SERVER_ENTRY_REGEX = Regex("""['"]?([0-9A-Za-z])['"]?\s*:\s*['"]([^'"]+)['"]""")
-    private val TUNG_KEY_REGEX = Regex("""const\s+key\s*=\s*['"]([^'"]+)['"]""")
+    private val TUNG_KEY_REGEX = Regex("""const\s+key\s*=\s*([^;\n]+)""")
+    private val STRING_LITERAL_REGEX = Regex("""['"]([^'"]*)['"]""")
+    private val TOKEN_ID_REGEX = Regex("""^[0-9A-Za-z_-]{2,64}$""")
 
     fun resolveSiteUrl(raw: String?, base: String = MAIN_URL): String? {
         val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -211,9 +244,19 @@ internal object Cuevana3vMarkup {
             }
         }
         if (servers.isEmpty()) return null
-        val key = TUNG_KEY_REGEX.find(html)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
-            ?: defaultTungConfig.xorKey
-        return TungServerConfig(servers = servers, xorKey = key)
+        return TungServerConfig(servers = servers, xorKey = parseTungKey(html) ?: defaultTungConfig.xorKey)
+    }
+
+    /**
+     * El sitio arma la clave por concatenación:
+     * `const key = 'a45f04ce'+'-'+'2394'+'-'+'47c3'+'-'+'b718'+'-'+'0ecd97ce51d6';`
+     * Hay que unir todos los literales; tomar solo el primero produce una clave de 8 caracteres y
+     * una URL descifrada inválida.
+     */
+    fun parseTungKey(html: String): String? {
+        val assignment = TUNG_KEY_REGEX.find(html)?.groupValues?.get(1) ?: return null
+        val joined = STRING_LITERAL_REGEX.findAll(assignment).joinToString("") { it.groupValues[1] }
+        return joined.takeIf { it.isNotEmpty() }
     }
 
     fun extractTokenParam(serverUrl: String): String? = queryParam(serverUrl, "token")
@@ -239,7 +282,9 @@ internal object Cuevana3vMarkup {
                 sb.append(decodedCode.toChar())
             }
             val id = sb.toString().trim()
-            if (id.isEmpty()) return null
+            // Un id con basura significa clave desfasada: se descarta para forzar la recarga de
+            // la configuración del router.
+            if (!TOKEN_ID_REGEX.matches(id)) return null
             return prefix + id
         }
 

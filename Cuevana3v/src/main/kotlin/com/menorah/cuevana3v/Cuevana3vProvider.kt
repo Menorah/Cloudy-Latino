@@ -55,7 +55,7 @@ class Cuevana3vProvider : MainAPI() {
 
     private val tungConfigRef = AtomicReference(Cuevana3vMarkup.defaultTungConfig)
     private val tungConfigMutex = Mutex()
-    private val tungRefreshedOnce = AtomicReference(false)
+    private val tungConfigFetchedAtMs = AtomicLong(0L)
     private val htmlCache = ConcurrentHashMap<String, CachedHtml>()
     private val nextRequestAllowedAtMs = AtomicLong(0L)
     private val siteGate = Semaphore(3)
@@ -252,34 +252,66 @@ class Cuevana3vProvider : MainAPI() {
         }
     }
 
-    private suspend fun refreshTungConfigIfNeeded(rawServerUrl: String): TungServerConfig {
-        val current = tungConfigRef.get()
-        val token = Cuevana3vMarkup.extractTokenParam(rawServerUrl)
-        val needsRefresh = token != null &&
-            token.isNotEmpty() &&
-            !current.servers.containsKey(token[0]) &&
-            !tungRefreshedOnce.get()
-        if (!needsRefresh) return current
+    /**
+     * Configuración del router de tokens (`tungtungsahur`): tabla de prefijos por clave y clave XOR.
+     * Se refresca cuando caduca ([TUNG_CONFIG_TTL_MS]) o cuando el token no se puede descifrar con
+     * la copia actual, que es lo que ocurre cada vez que el sitio rota los servidores.
+     */
+    private suspend fun currentTungConfig(forceRefresh: Boolean = false): TungServerConfig {
+        val cached = tungConfigRef.get()
+        val age = System.currentTimeMillis() - tungConfigFetchedAtMs.get()
+        if (!forceRefresh && age in 0 until TUNG_CONFIG_TTL_MS) return cached
 
         return tungConfigMutex.withLock {
             val latest = tungConfigRef.get()
-            if (token != null && token.isNotEmpty() && latest.servers.containsKey(token[0])) {
+            val latestAge = System.currentTimeMillis() - tungConfigFetchedAtMs.get()
+            if (!forceRefresh && latestAge in 0 until TUNG_CONFIG_TTL_MS) return@withLock latest
+            if (forceRefresh && System.currentTimeMillis() - tungConfigFetchedAtMs.get() < 5_000L) {
                 return@withLock latest
             }
-            if (tungRefreshedOnce.compareAndSet(false, true)) {
-                val html = getHtml("${Cuevana3vMarkup.TUNG_URL}/", referer = "$mainUrl/", timeoutSec = 10L)
-                val parsed = html?.let { Cuevana3vMarkup.parseTungConfig(it) }
-                if (parsed != null) {
-                    tungConfigRef.set(parsed)
-                    return@withLock parsed
-                }
+            val html = getHtml(
+                "${Cuevana3vMarkup.TUNG_URL}/",
+                referer = "$mainUrl/",
+                timeoutSec = 12L,
+                useCache = false,
+            )
+            val parsed = html?.let { Cuevana3vMarkup.parseTungConfig(it) }
+            if (parsed != null) {
+                tungConfigRef.set(parsed)
+                tungConfigFetchedAtMs.set(System.currentTimeMillis())
+                parsed
+            } else {
+                latest
             }
-            latest
         }
     }
 
+    /** Descifra un `data-server` y, si falla, reintenta con la configuración recién descargada. */
+    private suspend fun resolveServerUrl(rawServerUrl: String): String? {
+        val cachedConfig = currentTungConfig()
+        Cuevana3vMarkup.decodeTungUrl(rawServerUrl, cachedConfig)?.let { return it }
+        val freshConfig = currentTungConfig(forceRefresh = true)
+        if (freshConfig === cachedConfig) return null
+        return Cuevana3vMarkup.decodeTungUrl(rawServerUrl, freshConfig)
+    }
+
     private suspend fun labelExtractorLink(langLabel: String, serverFallbackName: String, link: ExtractorLink): ExtractorLink {
-        val baseName = link.name.ifBlank { serverFallbackName }
+        val rawName = link.name.ifBlank { serverFallbackName }.let { name ->
+            // Los masters HLS entregan una variante por resolución con el mismo nombre; se anota la
+            // calidad para que la lista no muestre varias filas idénticas.
+            // `Qualities.Unknown.value` vale 400 en CloudStream: no debe mostrarse como "400p".
+            val qualityLabel = if (link.quality > 0 && link.quality != Qualities.Unknown.value) {
+                "${link.quality}p"
+            } else {
+                null
+            }
+            if (qualityLabel == null || name.contains(qualityLabel, ignoreCase = true)) {
+                name
+            } else {
+                "$name · $qualityLabel"
+            }
+        }
+        val baseName = rawName
         val taggedName = if (baseName.startsWith("[")) baseName else "[$langLabel] $baseName"
         if (link is DrmExtractorLink) {
             return newDrmExtractorLink(link.source, taggedName, link.url, link.type, link.uuid) {
@@ -304,6 +336,125 @@ class Cuevana3vProvider : MainAPI() {
         }
     }
 
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+
+    /**
+     * Sigue los envoltorios de la pestaña "Multilenguaje [CC]" hasta el reproductor real:
+     *
+     * - `vsembed.ru` publica un iframe con `data-api="/vs_src.php?...&id=…"` cuyo JSON trae `src`.
+     * - `vidapi.xyz` publica un iframe relativo a `stream.vidapi.site`, que es otro envoltorio.
+     * - Cualquier página con el empaquetado de VidHide se extrae directamente.
+     */
+    private suspend fun extractFromEmbedChain(
+        url: String,
+        sourceName: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        sink: (ExtractorLink) -> Unit,
+        depth: Int,
+        referer: String = "${Cuevana3vMarkup.TUNG_URL}/",
+    ): Boolean {
+        if (depth > 2) return false
+        // Primero se lo damos a los extractores de la app (los mantiene CloudStream, no nosotros).
+        if (Cuevana3vMarkup.APP_EXTRACTOR_HOSTS.any { url.contains(it, ignoreCase = true) }) {
+            if (tryAppExtractors(url, referer, subtitleCallback, sink)) return true
+        }
+        val response = try {
+            app.get(
+                url,
+                referer = referer,
+                headers = siteHeaders,
+                timeout = 18,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        if (!response.isSuccessful) return false
+        val html = response.text
+        if (html.isBlank()) return false
+
+        if (CuevanaVidHideParser.parse(html, response.url).streams.isNotEmpty()) {
+            return CuevanaVidHideExtractor.extractFromHtml(
+                html,
+                response.url,
+                sourceName,
+                subtitleCallback,
+                sink,
+            )
+        }
+
+        val doc = org.jsoup.Jsoup.parse(html, response.url)
+        // vsembed: JSON con la URL real del reproductor.
+        val apiPath = doc.selectFirst("iframe[data-api]")?.attr("data-api")?.takeIf { it.isNotBlank() }
+        if (apiPath != null) {
+            val apiUrl = Cuevana3vMarkup.resolveSiteUrl(apiPath, response.url) ?: return false
+            val json = try {
+                app.get(apiUrl, referer = response.url, headers = siteHeaders, timeout = 15).text
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val src = json
+                ?.let { runCatching { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }.getOrNull() }
+                ?.takeIf { it.startsWith("http") }
+            if (src != null) {
+                return extractFromEmbedChain(
+                    src,
+                    sourceName,
+                    subtitleCallback,
+                    sink,
+                    depth + 1,
+                    referer = response.url,
+                ) ||
+                    CuevanaVidHideExtractor.extract(src, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
+            }
+        }
+
+        val frame: org.jsoup.nodes.Element? = doc.selectFirst("iframe")
+        val frameAttr: String = frame?.attr("data-src").orEmpty().ifBlank { frame?.attr("src").orEmpty() }
+        val iframeUrl = frameAttr.takeIf { it.isNotBlank() && !it.startsWith("about:", ignoreCase = true) }
+            ?: return false
+        val next = Cuevana3vMarkup.resolveSiteUrl(iframeUrl, response.url) ?: return false
+        if (next == url) return false
+        return extractFromEmbedChain(
+            next,
+            sourceName,
+            subtitleCallback,
+            sink,
+            depth + 1,
+            referer = response.url,
+        ) ||
+            CuevanaVidHideExtractor.extract(next, "${Cuevana3vMarkup.TUNG_URL}/", sourceName, subtitleCallback, sink)
+    }
+
+    /**
+     * Delegación en el registro de extractores de CloudStream (`loadExtractor`). Si la app reconoce
+     * el embed devuelve los enlaces ya normalizados; si no, devuelve `false` y seguimos con la cadena
+     * propia. Se ejecuta con `runCatching` porque la firma cambia entre versiones de la API.
+     */
+    private suspend fun tryAppExtractors(
+        url: String,
+        referer: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        sink: (ExtractorLink) -> Unit,
+    ): Boolean {
+        var found = 0
+        val ok = runCatching {
+            com.lagradost.cloudstream3.utils.loadExtractor(
+                url,
+                referer,
+                subtitleCallback,
+            ) { link ->
+                found++
+                sink(link)
+            }
+        }.getOrDefault(false)
+        return ok && found > 0
+    }
+
     private suspend fun resolveSingleSource(
         source: CuevanaPlayerSource,
         targetUrl: String,
@@ -315,18 +466,23 @@ class Cuevana3vProvider : MainAPI() {
         val lowerUrl = targetUrl.lowercase()
         val lowerSrv = source.serverName.lowercase()
 
+        val host = hostOf(targetUrl)
+        val tokenPlayer = Cuevana3vMarkup.TOKEN_PLAYER_HOSTS.any { host == it || host.endsWith(".$it") }
+
         try {
             when {
-                lowerUrl.contains("lkhjerbhye3wikhoduh5xiczuvd.lol") || lowerSrv == "hyper" -> {
-                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "Hyper", subtitleCallback, sink)
-                }
-                lowerUrl.contains("vibuxer.com") || lowerSrv == "nebula" -> {
-                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "Nebula", subtitleCallback, sink)
+                tokenPlayer || lowerSrv == "hyper" || lowerSrv == "nebula" || lowerUrl.contains("filemoon") -> {
+                    CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
                 }
                 else -> {
-                    loadExtractor(targetUrl, tungReferer, subtitleCallback, sink)
-                    if (collected.isEmpty() && lowerUrl.contains("filemoon")) {
-                        CuevanaVidHideExtractor.extract(targetUrl, tungReferer, "FileMoon", subtitleCallback, sink)
+                    // Los embeds de la pestaña "Multilenguaje [CC]" (vsembed, vidapi, vidlink, …)
+                    // son envoltorios: hay que seguirlos hasta el reproductor real.
+                    extractFromEmbedChain(targetUrl, source.serverName, subtitleCallback, sink, depth = 0)
+                    if (collected.isEmpty()) {
+                        loadExtractor(targetUrl, tungReferer, subtitleCallback, sink)
+                    }
+                    if (collected.isEmpty()) {
+                        CuevanaVidHideExtractor.extract(targetUrl, tungReferer, source.serverName, subtitleCallback, sink)
                     }
                 }
             }
@@ -336,6 +492,65 @@ class Cuevana3vProvider : MainAPI() {
         }
 
         return synchronized(collected) { collected.toList() }
+    }
+
+    private suspend fun keepReachableLinks(links: List<ExtractorLink>): List<ExtractorLink> {
+        if (links.isEmpty()) return links
+        return coroutineScope {
+            links.map { link ->
+                async(Dispatchers.IO) {
+                    linkGate.withPermit { link to shouldKeep(link) }
+                }
+            }.awaitAll().filter { it.second }.map { it.first }
+        }
+    }
+
+    /**
+     * Los reproductores por token (Matrix/Hyper/Nebula) van por su propio CDN, que responde 403 al
+     * cliente HTTP del complemento pero sí acepta al reproductor (Media3 usa otra pila). Por eso no
+     * se descartan: se deja que el reproductor lo intente. La comprobación se reserva para los
+     * embeds de terceros (Multilenguaje), que sí devuelven URLs caducadas.
+     */
+    private suspend fun shouldKeep(link: ExtractorLink): Boolean {
+        val trusted = Cuevana3vMarkup.TOKEN_PLAYER_SOURCE_NAMES.any {
+            link.source.contains(it, ignoreCase = true) || link.name.contains(it, ignoreCase = true)
+        }
+        if (trusted) return true
+        return isReachable(link)
+    }
+
+    private suspend fun isReachable(link: ExtractorLink): Boolean {
+        if (!link.url.startsWith("http", ignoreCase = true)) return true
+        val baseHeaders = link.headers.toMutableMap()
+        if (link.referer.isNotBlank() && baseHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            baseHeaders["Referer"] = link.referer
+        }
+        val isManifest = link.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8
+        // Un manifiesto se pide entero (son unos pocos KB) y se exige #EXTM3U: así no llegan al
+        // reproductor URLs que solo devuelven HTML y provocan ERROR_CODE_PARSING_MANIFEST_MALFORMED.
+        val headers = if (isManifest) baseHeaders else baseHeaders + ("Range" to "bytes=0-1")
+        return try {
+            val response = app.get(link.url, headers = headers, timeout = 10)
+            when {
+                response.code in 200..399 || response.code == 416 -> {
+                    if (!isManifest) {
+                        true
+                    } else {
+                        val head = response.text.trimStart()
+                        head.isEmpty() || head.startsWith("#EXTM3U")
+                    }
+                }
+                // 404/410 ⇒ muerto. Un 403 en un vídeo suele depender de cabeceras que el
+                // reproductor añade por su cuenta, así que se conserva.
+                response.code == 403 && !isManifest -> true
+                else -> false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Si no se puede comprobar (red, timeout), se conserva: mejor intentarlo que ocultarlo.
+            true
+        }
     }
 
     override suspend fun loadLinks(
@@ -368,8 +583,7 @@ class Cuevana3vProvider : MainAPI() {
         )
 
         val decodedPairs = orderedSources.mapNotNull { src ->
-            val cfg = refreshTungConfigIfNeeded(src.rawServerUrl)
-            val resolved = Cuevana3vMarkup.decodeTungUrl(src.rawServerUrl, cfg) ?: return@mapNotNull null
+            val resolved = resolveServerUrl(src.rawServerUrl) ?: return@mapNotNull null
             src to resolved
         }.distinctBy { (src, resolvedUrl) -> "${src.language}|$resolvedUrl" }
 
@@ -393,15 +607,23 @@ class Cuevana3vProvider : MainAPI() {
             }
         }
 
+        val ordered = collectedResults.sortedBy { it.first }.map { it.second }.distinctBy { it.url }
+        // Muchos embeds "Multilenguaje" devuelven URLs ya caducadas (403/404). Si el enlace no
+        // responde se descarta, en vez de aparecer en la lista y fallar con ERROR_CODE_IO_BAD_HTTP_STATUS.
+        val reachable = withTimeoutOrNull(20_000L) { keepReachableLinks(ordered) } ?: ordered
         val seenUrls = hashSetOf<String>()
         var emitted = false
-        for ((_, link) in collectedResults.sortedBy { it.first }) {
-            val key = "${link.name}|${link.url}"
-            if (seenUrls.add(key)) {
+        for (link in reachable) {
+            if (seenUrls.add(link.url)) {
                 callback(link)
                 emitted = true
             }
         }
         return emitted
+    }
+
+    private companion object {
+        /** La tabla de servidores del router cambia con frecuencia; se relee cada 10 minutos. */
+        const val TUNG_CONFIG_TTL_MS = 10 * 60 * 1000L
     }
 }

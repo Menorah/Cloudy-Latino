@@ -10,18 +10,62 @@ import org.junit.Test
 class Cuevana3vMarkupTest {
 
     @Test
-    fun `decodeTungUrl decodes Hyper, Nebula and base64 v embeds`() {
-        val hyperUrl = "https://tungtungsahur.cuevana3v.pro/?token=1VkUEEAYMURVIQwNM"
-        val resolvedHyper = Cuevana3vMarkup.decodeTungUrl(hyperUrl)
-        assertEquals("https://lkhjerbhye3wikhoduh5xiczuvd.lol/v/7q1v682peq0u", resolvedHyper)
+    fun `decodeTungUrl decodes token players and base64 v embeds`() {
+        // Tokens reales tomados del sitio en diciembre de 2026 (película y episodio).
+        val hyperUrl = "https://tungtungsahur.cuevana3v.pro/?token=1D0xQCUpCGxFJBEEL"
+        assertEquals("https://morencius.com/v/nxeozvxtd6r2", Cuevana3vMarkup.decodeTungUrl(hyperUrl))
 
-        val nebulaUrl = "https://tungtungsahur.cuevana3v.pro/?token=3G1tFFgZNVgZCS0lc"
-        val resolvedNebula = Cuevana3vMarkup.decodeTungUrl(nebulaUrl)
-        assertEquals("https://vibuxer.com/e/zopp6y5coyze", resolvedNebula)
+        val nebulaUrl = "https://tungtungsahur.cuevana3v.pro/?token=3CgdAHFcAERxcClRR"
+        assertEquals("https://vibuxer.com/e/k3uzg4ryq8gh", Cuevana3vMarkup.decodeTungUrl(nebulaUrl))
+
+        val lplayUrl = "https://tungtungsahur.cuevana3v.pro/?token=0D0RFU0dbDAAbX11e"
+        assertEquals("https://lplaygo.com/e/npp5wooe6mng", Cuevana3vMarkup.decodeTungUrl(lplayUrl))
 
         val vEmbed = "https://tungtungsahur.cuevana3v.pro/?v=aHR0cHM6Ly92aWRzcmMucG0vZW1iZWQvbW92aWUvMTIzNDU="
-        val resolvedV = Cuevana3vMarkup.decodeTungUrl(vEmbed)
-        assertEquals("https://vidsrc.me/embed/movie/12345", resolvedV)
+        assertEquals("https://vidsrc.me/embed/movie/12345", Cuevana3vMarkup.decodeTungUrl(vEmbed))
+    }
+
+    @Test
+    fun `parseTungConfig joins the concatenated xor key of the live site`() {
+        // Fragmento literal de https://tungtungsahur.cuevana3v.pro/ (diciembre 2026).
+        val js = """
+            <script>
+            if (params.has('token')) {
+                const token = params.get('token');
+                const servers = {
+                    0: 'https://lplaygo.com/e/',
+                    1: 'https://morencius.com/v/',
+                    3: 'https://vibuxer.com/e/',
+                };
+
+                const key = 'a45f04ce'+'-'+'2394'+'-'+'47c3'+'-'+'b718'+'-'+'0ecd97ce51d6';
+                const decoded = atob(token.slice(1));
+            </script>
+        """.trimIndent()
+        val cfg = Cuevana3vMarkup.parseTungConfig(js)
+        assertNotNull(cfg)
+        assertEquals("https://lplaygo.com/e/", cfg!!.servers['0'])
+        assertEquals("https://morencius.com/v/", cfg.servers['1'])
+        assertEquals("https://vibuxer.com/e/", cfg.servers['3'])
+        assertEquals("a45f04ce-2394-47c3-b718-0ecd97ce51d6", cfg.xorKey)
+
+        // Con la clave completa el token del episodio resuelve al reproductor real.
+        val resolved = Cuevana3vMarkup.decodeTungUrl(
+            "https://tungtungsahur.cuevana3v.pro/?token=1D0xQCUpCGxFJBEEL",
+            cfg,
+        )
+        assertEquals("https://morencius.com/v/nxeozvxtd6r2", resolved)
+    }
+
+    @Test
+    fun `decodeTungUrl rejects garbage ids from a stale key`() {
+        val cfg = Cuevana3vMarkup.defaultTungConfig.copy(xorKey = "a45f04ce")
+        assertNull(
+            Cuevana3vMarkup.decodeTungUrl(
+                "https://tungtungsahur.cuevana3v.pro/?token=1D0xQCUpCGxFJBEEL",
+                cfg,
+            ),
+        )
     }
 
     @Test

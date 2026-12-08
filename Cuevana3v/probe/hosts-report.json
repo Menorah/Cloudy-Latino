@@ -1,0 +1,105 @@
+{
+ "vsembed-page": {
+  "http": 403,
+  "bytes": 4544,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-page": {
+  "http": 200,
+  "bytes": 16178,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-apis": [],
+ "vidlink-api:b/movie/1578488?multiLang=0": {
+  "http": 200,
+  "bytes": 4,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-api:b/movie/1578488": {
+  "http": 200,
+  "bytes": 4,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidlink-api:movie/1578488": {
+  "http": 403,
+  "bytes": 4545,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "videasy": {
+  "http": 0,
+  "bytes": 67,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi": {
+  "http": 200,
+  "bytes": 26185,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 1
+ },
+ "stellar": {
+  "http": 403,
+  "bytes": 463,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi-stream": {
+  "http": 200,
+  "bytes": 1143,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 1
+ },
+ "vidlink-chunk-hits": [
+  "\"/api/b/movie/",
+  "\"/api/mercury",
+  "\"/api/skip-events",
+  "\"/api/venus",
+  "decrypt",
+  "decryptBlock",
+  "decrypted",
+  "decryption",
+  "encrypt",
+  "encryptBlock",
+  "encryptBlockRaw",
+  "encrypted"
+ ],
+ "vidapi-frame": {
+  "http": 404,
+  "bytes": 25,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ },
+ "vidapi-swish-js": {
+  "http": 200,
+  "bytes": 357,
+  "m3u8": 0,
+  "file:": 0,
+  "packer": false,
+  "iframe": 0
+ }
+}

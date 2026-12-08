@@ -1,0 +1,140 @@
+{
+ "secretos": {
+  "http": 200,
+  "rows": [
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Matrix  Reproducir ",
+    "resolved": "https://lplaygo.com/e/42usk7vxccmx",
+    "embed_http": 200,
+    "embed_bytes": 80811,
+    "streams": [
+     {
+      "kind": "file",
+      "url": "https://n2o3lct4gpv9.tnmr.org/hls2/03/04896/42usk7vxccmx_h/master.m3u8?t=sHNJTNCqFAcPzjOghtnlfvCu0iEUmRNIhLlrmlm-i7Y&s=1796682295&e=28800&f=24484138&i",
+      "http": 200,
+      "playlist": true,
+      "head": "#EXTM3U #EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1111308,RESOLUTION=1280x720,FRA"
+     }
+    ]
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Hyper  Reproducir  ",
+    "resolved": "https://morencius.com/v/y5a4c8bs8hum",
+    "embed_http": 200,
+    "embed_bytes": 21837,
+    "streams": []
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Nebula  Reproducir",
+    "resolved": "https://vibuxer.com/e/gc5trhnwnztx",
+    "embed_http": 200,
+    "embed_bytes": 15421,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Vimes   Reproducir",
+    "resolved": "https://vimeus.net/e/movie?tmdb=1616675&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+    "embed_http": 200,
+    "embed_bytes": 6724,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Goldmember   Repro",
+    "resolved": "https://vsembed.ru/embed/movie?tmdb=1616675&ds_lang=es",
+    "embed_http": 200,
+    "embed_bytes": 81224,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Death Star   Repro",
+    "resolved": "https://vidlink.pro/movie/1616675?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+    "embed_http": 200,
+    "embed_bytes": 20866,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Trinity   Reproduc",
+    "resolved": "https://player.videasy.net/movie/1616675",
+    "embed_http": 0,
+    "embed_bytes": 67,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Mahoutokoro   Repr",
+    "resolved": "https://vidapi.xyz/embed/movie/1616675",
+    "embed_http": 403,
+    "embed_bytes": 1414,
+    "streams": []
+   }
+  ]
+ },
+ "resident-evil-noche-cero": {
+  "http": 200,
+  "rows": [
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Hyper  Reproducir  ",
+    "resolved": "https://morencius.com/v/mr5mv2fdcf1u",
+    "embed_http": 200,
+    "embed_bytes": 21807,
+    "streams": []
+   },
+   {
+    "lang": "Latino Calidad · HD",
+    "server": "> Servidor Nebula  Reproducir",
+    "resolved": "https://vibuxer.com/e/ewukvgg0658i",
+    "embed_http": 200,
+    "embed_bytes": 15516,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Vimes   Reproducir",
+    "resolved": "https://vimeus.net/e/movie?tmdb=1423191&view_key=rXdPlCbLgkAMBIlOMSQio-rlGnHz2S-XSIA5cmUwiRk&title=Cuevana&theme=minimal&autoplay=1",
+    "embed_http": 200,
+    "embed_bytes": 6744,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Goldmember   Repro",
+    "resolved": "https://vsembed.ru/embed/movie?tmdb=1423191&ds_lang=es",
+    "embed_http": 200,
+    "embed_bytes": 81224,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Death Star   Repro",
+    "resolved": "https://vidlink.pro/movie/1423191?sub_label=Spanish&primaryColor=ffffff&secondaryColor=ffffff&iconColor=ffffff&icons=default&player=jw&title=false&poster=true&autoplay=true",
+    "embed_http": 200,
+    "embed_bytes": 127699,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Trinity   Reproduc",
+    "resolved": "https://player.videasy.net/movie/1423191",
+    "embed_http": 0,
+    "embed_bytes": 67,
+    "streams": []
+   },
+   {
+    "lang": "Multilenguaje [CC] Premiere",
+    "server": ">  Servidor Mahoutokoro   Repr",
+    "resolved": "https://vidapi.xyz/embed/movie/1423191",
+    "embed_http": 403,
+    "embed_bytes": 1414,
+    "streams": []
+   }
+  ]
+ }
+}

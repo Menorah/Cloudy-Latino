@@ -1,0 +1,146 @@
+name: Material Cuevana3v
+# Descarga el ZIP compartido por el usuario en tmpfiles.org (siguiendo el enlace real de
+# descarga de la página), lo descomprime, filtra el texto útil (html/js/css/json) y lo
+# publica en la rama para analizarlo desde el repositorio.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/cuevana3v-assets.yml']
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar y descomprimir el ZIP
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p Cuevana3v/probe
+          python3 - <<'PYDOWNLOAD'
+          import pathlib, re, shutil, urllib.request, zipfile
+
+          UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          page_url = "https://tmpfiles.org/w5A9iCXyEYPg/cuevana3vpro.zip"
+
+          def fetch(url: str, timeout: int = 180) -> bytes:
+              request = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://tmpfiles.org/"})
+              with urllib.request.urlopen(request, timeout=timeout) as response:
+                  return response.read()
+
+          page = fetch(page_url).decode("utf-8", "replace")
+          pathlib.Path("Cuevana3v/probe/tmpfiles-page.html").write_text(page)
+          match = re.search(r'href="(https://tmpfiles\.org/dl/[^"]+\.zip)"', page)
+          if not match:
+              match = re.search(r'(https://tmpfiles\.org/dl/[0-9A-Za-z._/-]+)', page)
+          if not match:
+              print("::error::No se encontró el enlace de descarga en la página de tmpfiles")
+              raise SystemExit(1)
+          download_url = match.group(1)
+          print(f"::notice::descarga: {download_url}")
+          payload = fetch(download_url, timeout=600)
+          print(f"::notice::bytes descargados: {len(payload)}")
+          if payload[:2] != b"PK":
+              pathlib.Path("Cuevana3v/probe/download-error.bin").write_bytes(payload[:8000])
+              print("::error::La descarga no es un ZIP")
+              raise SystemExit(1)
+          archive = pathlib.Path("/tmp/site.zip")
+          archive.write_bytes(payload)
+          target = pathlib.Path("/tmp/site")
+          shutil.rmtree(target, ignore_errors=True)
+          target.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(archive) as zf:
+              names = zf.namelist()
+              zf.extractall(target)
+          print(f"::notice::ZIP con {len(names)} entradas")
+          for name in names[:80]:
+              print("  entrada:", name)
+          PYDOWNLOAD
+      - name: Filtrar texto
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYFILTER'
+          import json, pathlib, shutil
+
+          source = pathlib.Path("/tmp/site")
+          dest = pathlib.Path("Cuevana3v/probe/material")
+          shutil.rmtree(dest, ignore_errors=True)
+          dest.mkdir(parents=True, exist_ok=True)
+          allowed = {".html", ".htm", ".js", ".css", ".json", ".txt", ".xml", ".map", ".svg"}
+          budget = 14 * 1024 * 1024
+          used = 0
+          manifest = []
+          files = sorted((p for p in source.rglob("*") if p.is_file()), key=lambda p: str(p))
+          for path in files:
+              rel = path.relative_to(source)
+              size = path.stat().st_size
+              manifest.append({"path": str(rel), "size": size, "ext": path.suffix.lower()})
+              if path.suffix.lower() not in allowed:
+                  continue
+              if used + size > budget:
+                  continue
+              out = dest / rel
+              out.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(path, out)
+              used += size
+          (dest / "_manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
+          print(f"::notice::{len(manifest)} archivos en el ZIP, {used} bytes de texto copiados")
+          for ext in sorted({m["ext"] for m in manifest if m["ext"]}):
+              subset = [m for m in manifest if m["ext"] == ext]
+              print(f"  {ext}: {len(subset)} archivos, {sum(m['size'] for m in subset)} bytes")
+          PYFILTER
+          du -sh Cuevana3v/probe/material
+      - name: Analizar HTML descargados
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'PYANALYZE'
+          import json, pathlib, re
+
+          root = pathlib.Path("Cuevana3v/probe/material")
+          out = []
+          for path in sorted(root.rglob("*.html")):
+              text = path.read_text(errors="replace")
+              lower = text.lower()
+              record = {
+                  "path": str(path.relative_to(root)),
+                  "bytes": len(text),
+                  "title": (re.search(r"<title[^>]*>([^<]{0,140})", text) or [None, ""])[1].strip(),
+                  "markers": [
+                      m for m in (
+                          'id="player', "class=\"player", "iframe", "data-url", "data-src", "data-server",
+                          "data-lang", "data-id", "data-embed", "data-post", "videoservers", "servers",
+                          "jwplayer", "m3u8", "embed", "video-sources", "play-video", "ajax", "options",
+                          "id=\"playback", "pg_challenge", "XVSPlaybackGuard", "<form",
+                      ) if m in lower
+                  ],
+                  "iframes": re.findall(r"<iframe[^>]+src=[\"']([^\"']+)[\"']", text)[:10],
+                  "embeds": sorted(set(re.findall(r"https?://[^\"'\s<>]+(?:embed|/e/|\.m3u8|player)[^\"'\s<>]*", text)))[:12],
+                  "options": sorted(set(re.findall(r"data-(?:url|src|server|embed|id|lang|post)=[\"']([^\"']{0,120})[\"']", text)))[:14],
+                  "scripts": sorted(set(re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", text)))[:14],
+                  "forms": re.findall(r"<form[^>]*>", text)[:5],
+              }
+              out.append(record)
+              print("::notice::" + json.dumps(
+                  {k: record[k] for k in ("path", "bytes", "title", "markers")}, ensure_ascii=False,
+              ).replace("%", "%25")[:900])
+              for key in ("iframes", "embeds", "options", "scripts", "forms"):
+                  if record[key]:
+                      print(f"    {key}: {json.dumps(record[key], ensure_ascii=False)[:700]}")
+          (root.parent / "material-summary.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
+          print(f"::notice::html analizados: {len(out)}")
+          PYANALYZE
+      - name: Confirmar en la rama
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "Cloudy Probe"
+          git config user.email "probe@users.noreply.github.com"
+          git add Cuevana3v/probe
+          git commit -m "Add PelishaxPro.com site snapshot for analysis" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push origin "HEAD:$GITHUB_REF_NAME"

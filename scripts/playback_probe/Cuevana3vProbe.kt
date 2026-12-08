@@ -126,6 +126,32 @@ object PlaybackProbe {
                         Triple("movie matrix", matrixLoad.dataUrl, null),
                     )
 
+                    // Inventario de la pestaña "Multilenguaje [CC]" (hosts con anti-bot): solo se
+                    // informa, no se exige, porque desde el runner suelen responder 403.
+                    runCatching {
+                        val multilangLoad = provider.load("https://cuevana3v.pro/pelicula/encontrando-la-navidad")
+                            as? MovieLoadResponse
+                        if (multilangLoad != null) {
+                            val multi = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                            withContext(Dispatchers.IO) {
+                                provider.loadLinks(multilangLoad.dataUrl, false, {}, { multi.add(it) })
+                            }
+                            val snapshot = synchronized(multi) { multi.toList() }
+                            Log.i(
+                                "CSPlaybackProbe",
+                                "multilenguaje links=${snapshot.size} " +
+                                    snapshot.joinToString(", ") { "${it.name}[q=${it.quality}]" },
+                            )
+                        }
+                    }
+
+                    // Diagnóstico puntual de Matrix (lplaygo) y Goldmember (vsembed): se informa qué
+                    // devuelve cada envoltorio y si el stream final es un manifiesto válido.
+                    runCatching { probeUserMovies(context, provider) }
+                        .onFailure { Log.i("CSPlaybackProbe", "user probe error: ${it.message}") }
+                    runCatching { diagnoseExtraction(provider) }
+                        .onFailure { Log.i("CSPlaybackProbe", "diag2 error: ${it.message}") }
+
                     val errors = mutableListOf<String>()
                     for ((label, data, requiredServer) in targets) {
                         try {
@@ -147,6 +173,205 @@ object PlaybackProbe {
         }
     }
 
+    /**
+     * Comprueba los dos casos que reportó el usuario: `secretos` (debe salir Matrix) y
+     * `resident-evil-noche-cero` (Goldmember y su manifiesto). Se registra en pocas líneas porque
+     * GitHub limita las anotaciones por job.
+     */
+    private suspend fun probeUserMovies(context: Context, provider: Cuevana3vProvider) {
+        val tag = "CSPlaybackProbe"
+        for ((slug, expected) in listOf("secretos" to "Matrix", "resident-evil-noche-cero" to "Goldmember")) {
+            val load = runCatching {
+                provider.load("https://cuevana3v.pro/pelicula/$slug") as? MovieLoadResponse
+            }.getOrNull() ?: run {
+                Log.i(tag, "user $slug load=null")
+                continue
+            }
+            val collected = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { provider.loadLinks(load.dataUrl, false, {}, { collected.add(it) }) }.getOrDefault(false)
+            }
+            val links = synchronized(collected) { collected.toList() }
+            Log.i(tag, "user $slug ok=$ok links=${links.size} " + links.joinToString(", ") { it.name })
+            val target = links.firstOrNull { it.name.contains(expected, ignoreCase = true) }
+            if (target == null) {
+                Log.i(tag, "user $slug esperado=$expected ausente")
+                continue
+            }
+            val head = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    target.url,
+                    referer = target.referer,
+                    headers = target.headers + mapOf("Range" to "bytes=0-512"),
+                    timeout = 20,
+                )
+            }.getOrNull()
+            Log.i(
+                tag,
+                "user $slug $expected url=${target.url.take(90)} http=${head?.code} " +
+                    "playlist=${head?.text?.trimStart()?.startsWith("#EXTM3U")}",
+            )
+            val diag3 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val uri = java.net.URI(target.url)
+                val host = uri.host
+                val pathQ = uri.rawPath + "?" + uri.rawQuery
+                val v4 = runCatching {
+                    java.net.InetAddress.getAllByName(host).first { it is java.net.Inet4Address }.hostAddress
+                }
+                val v6 = runCatching {
+                    java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet6Address }?.hostAddress
+                }
+                val chromeHeaders = mapOf(
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Accept" to "*/*",
+                    "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+                    "Sec-Fetch-Dest" to "empty",
+                    "Sec-Fetch-Mode" to "cors",
+                    "Sec-Fetch-Site" to "cross-site",
+                )
+                val chrome = runCatching {
+                    com.lagradost.cloudstream3.app.get(
+                        target.url,
+                        referer = target.referer,
+                        headers = chromeHeaders,
+                        timeout = 20,
+                    ).code
+                }.getOrElse { -1 }
+                val okhttpCode = runCatching {
+                    com.lagradost.cloudstream3.app.get(target.url, referer = target.referer, timeout = 20).code
+                }.getOrElse { -1 }
+                val raw = rawGet(host, pathQ, target.referer, null)
+                val raw4 = v4.getOrNull()?.let { rawGet(host, pathQ, target.referer, it) }
+                "diag3 matrix okhttp=$okhttpCode chrome=$chrome raw=$raw raw4=$raw4 " +
+                    "v4=${v4.getOrNull()} v6=${v6.getOrNull() != null}"
+            }
+            Log.i(tag, diag3)
+            val javaStatus = runCatching {
+                val conn = java.net.URL(target.url).openConnection() as java.net.HttpURLConnection
+                conn.setRequestProperty("Referer", target.referer)
+                conn.setRequestProperty("Origin", "https://lplaygo.com")
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 15_000
+                val code = conn.responseCode
+                conn.disconnect()
+                code
+            }.getOrElse { -1 }
+            val playResult = runCatching { play(context, target) }
+                .fold({ "ok" }, { e ->
+                    "fail:" + generateSequence(e) { it.cause }.take(4)
+                        .joinToString(" -> ") { "${it.javaClass.simpleName}: ${it.message?.take(90)}" }
+                })
+            Log.i(tag, "user $slug $expected javaHttp=$javaStatus play=$playResult")
+        }
+    }
+
+    /** Separa si el fallo de Matrix está al descifrar el token o al extraer el reproductor. */
+    private suspend fun diagnoseExtraction(provider: Cuevana3vProvider) = withContext(Dispatchers.IO) {
+        val tag = "CSPlaybackProbe"
+        val headers = mapOf("User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT)
+        val page = com.lagradost.cloudstream3.app.get(
+            "https://cuevana3v.pro/pelicula/secretos",
+            referer = "https://cuevana3v.pro/",
+            headers = headers,
+            timeout = 20,
+        ).text
+        val tabs = Cuevana3vMarkup.parsePlayerTabs(page)
+        val matrix = tabs.firstOrNull { it.serverName.contains("Matrix", ignoreCase = true) }
+        if (matrix == null) {
+            Log.i(tag, "diag2 matrix tab ausente")
+            return@withContext
+        }
+        val cfgHtml = com.lagradost.cloudstream3.app.get(
+            "${Cuevana3vMarkup.TUNG_URL}/",
+            referer = "https://cuevana3v.pro/",
+            headers = headers,
+            timeout = 20,
+        ).text
+        val cfg = Cuevana3vMarkup.parseTungConfig(cfgHtml) ?: Cuevana3vMarkup.defaultTungConfig
+        val resolved = Cuevana3vMarkup.decodeTungUrl(matrix.rawServerUrl, cfg)
+        val direct = mutableListOf<ExtractorLink>()
+        val extracted = resolved?.let { url ->
+            runCatching {
+                CuevanaVidHideExtractor.extract(
+                    url,
+                    "${Cuevana3vMarkup.TUNG_URL}/",
+                    "Matrix",
+                    {},
+                    { direct.add(it) },
+                )
+            }.getOrElse { e -> Log.i(tag, "diag2 extract throw ${e.javaClass.simpleName}: ${e.message}"); false }
+        }
+        Log.i(
+            tag,
+            "diag2 matrix resolved=${resolved?.take(70)} ok=$extracted links=${direct.size} " +
+                direct.joinToString(", ") { "${it.name}[q=${it.quality}]" },
+        )
+        val first = direct.firstOrNull()
+        if (first != null) {
+            val plain = runCatching {
+                com.lagradost.cloudstream3.app.get(first.url, referer = first.referer, headers = first.headers, timeout = 20)
+            }.getOrNull()
+            val ranged = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    first.url,
+                    referer = first.referer,
+                    headers = first.headers + mapOf("Range" to "bytes=0-2048"),
+                    timeout = 20,
+                )
+            }.getOrNull()
+            val identity = runCatching {
+                com.lagradost.cloudstream3.app.get(
+                    first.url,
+                    referer = first.referer,
+                    headers = first.headers + mapOf("Accept-Encoding" to "identity", "Accept" to "*/*"),
+                    timeout = 20,
+                )
+            }.getOrNull()
+            val noHeaders = runCatching {
+                com.lagradost.cloudstream3.app.get(first.url, timeout = 20)
+            }.getOrNull()
+            Log.i(
+                tag,
+                "diag2 matrix plain=${plain?.code} identity=${identity?.code} bare=${noHeaders?.code} " +
+                    "playlist=${identity?.text?.trimStart()?.startsWith("#EXTM3U")}",
+            )
+        }
+
+        // Cadena de Goldmember: qué devuelve cada salto y si el stream es un manifiesto.
+        val goldTab = tabs.firstOrNull { it.serverName.contains("Goldmember", ignoreCase = true) }
+        val goldUrl = goldTab?.let { Cuevana3vMarkup.decodeTungUrl(it.rawServerUrl, cfg) }
+        if (goldUrl != null) {
+            val vsPage = com.lagradost.cloudstream3.app.get(goldUrl, referer = "https://tungtungsahur.cuevana3v.pro/", headers = headers, timeout = 20)
+            val apiPath = org.jsoup.Jsoup.parse(vsPage.text, vsPage.url).selectFirst("iframe[data-api]")?.attr("data-api")
+            val json = apiPath?.let {
+                com.lagradost.cloudstream3.app.get("https://vsembed.ru$it", referer = vsPage.url, headers = headers, timeout = 20).text
+            }
+            val src = json?.let { Cuevana3vMarkup.jsonMapper.readTree(it).path("src").asText() }
+            val player = src?.let {
+                com.lagradost.cloudstream3.app.get(it, referer = vsPage.url, headers = headers, timeout = 20)
+            }
+            val parsed = player?.let { CuevanaVidHideParser.parse(it.text, it.url) }
+            val stream = parsed?.streams?.firstOrNull()
+            val streamResp = stream?.let {
+                runCatching {
+                    com.lagradost.cloudstream3.app.get(it.url, referer = "${parsed.finalOrigin}/", headers = headers, timeout = 20)
+                }.getOrNull()
+            }
+            val body = player?.text.orEmpty()
+            val snippet = body.substring(
+                (body.indexOf("sources").let { if (it < 0) 0 else it }).coerceIn(0, maxOf(0, body.length - 1)),
+                minOf(body.length, (body.indexOf("sources").let { if (it < 0) 0 else it } + 320).coerceAtLeast(0)),
+            ).replace("\n", " ").replace("\r", " ")
+            Log.i(
+                tag,
+                "diag2 gold player=${player?.code} len=${body.length} packer=${body.contains("eval(function(p,a,c,k,e")} " +
+                    "sources=${body.contains("sources")} links=${body.contains("links")} m3u8=${body.contains(".m3u8")} " +
+                    "iframe=${body.contains("<iframe")} streams=${parsed?.streams?.size} snip=$snippet",
+            )
+        }
+    }
+
     private suspend fun testPlayback(
         context: Context,
         provider: Cuevana3vProvider,
@@ -157,7 +382,15 @@ object PlaybackProbe {
         val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val ok = withContext(Dispatchers.IO) { provider.loadLinks(data, false, {}, { links.add(it) }) }
         val found = synchronized(links) { links.toList() }
-        Log.i("CSPlaybackProbe", "$label extracted=${found.size} labels=${found.map { it.name }}")
+        Log.i(
+            "CSPlaybackProbe",
+            "$label extracted=${found.size} labels=" +
+                found.joinToString(", ") { link -> "${link.name}[q=${link.quality}]" },
+        )
+        Log.i(
+            "CSPlaybackProbe",
+            "$label urls=" + found.joinToString(", ") { link -> link.url.take(90) },
+        )
         check(ok && found.isNotEmpty()) { "$label produced no links" }
         val candidates = if (requiredServer != null) {
             found.filter { it.name.contains(requiredServer, ignoreCase = true) }.also {
@@ -247,6 +480,36 @@ object PlaybackProbe {
             is ErrorResult -> {
                 error("Coil failed for $label ($url): ${result.throwable.javaClass.simpleName}: ${result.throwable.message}")
             }
+        }
+    }
+
+    /** GET mínimo por TLS propio (HTTP/1.1) para comparar con la pila del reproductor. */
+    private fun rawGet(host: String, pathAndQuery: String, referer: String, ip: String?): String {
+        return try {
+            val addr = if (ip != null) java.net.InetAddress.getByName(ip) else java.net.InetAddress.getByName(host)
+            val socket = java.net.Socket()
+            socket.connect(java.net.InetSocketAddress(addr, 443), 15_000)
+            val factory = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
+            val ssl = factory.createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+            val params = ssl.sslParameters
+            params.serverNames = listOf<javax.net.ssl.SNIServerName>(javax.net.ssl.SNIHostName(host))
+            ssl.sslParameters = params
+            ssl.startHandshake()
+            val request = buildString {
+                append("GET ").append(pathAndQuery).append(" HTTP/1.1\r\n")
+                append("Host: ").append(host).append("\r\n")
+                append("User-Agent: ").append(Cuevana3vMarkup.DEFAULT_USER_AGENT).append("\r\n")
+                append("Referer: ").append(referer).append("\r\n")
+                append("Accept: */*\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            ssl.outputStream.write(request.toByteArray())
+            ssl.outputStream.flush()
+            val line = ssl.inputStream.bufferedReader().readLine().orEmpty()
+            ssl.close()
+            line.split(" ").getOrNull(1) ?: line.take(20)
+        } catch (e: Exception) {
+            "E:" + e.javaClass.simpleName
         }
     }
 }

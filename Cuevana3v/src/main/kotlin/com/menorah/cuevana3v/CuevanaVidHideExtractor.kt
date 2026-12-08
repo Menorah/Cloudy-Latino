@@ -7,11 +7,9 @@ import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.M3u8Helper
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import org.jsoup.Jsoup
 import java.net.URI
-import java.util.concurrent.CancellationException
 
 internal data class CuevanaMediaStream(
     val key: String,
@@ -197,9 +195,14 @@ internal object CuevanaVidHideParser {
             }
         }
 
+        // Los masters `master.txt` (hls3) suelen responder 403 o traer prefijos binarios; si hay una
+        // variante `.m3u8` se prefiere esa y se descarta el texto plano.
+        val m3u8First = ordered.filter { it.url.contains(".m3u8", ignoreCase = true) } +
+            ordered.filter { !it.url.contains(".m3u8", ignoreCase = true) && !it.url.contains(".txt", ignoreCase = true) }
+
         return CuevanaVidHideParsed(
             finalOrigin = origin,
-            streams = ordered,
+            streams = if (m3u8First.isEmpty()) ordered else m3u8First,
             subtitles = subtitles.distinctBy { it.url },
         )
     }
@@ -268,11 +271,16 @@ open class CuevanaVidHideExtractor : ExtractorApi() {
                 subtitleCallback(newSubtitleFile(lang = sub.label, url = sub.url))
             }
 
-            val ref = "${parsed.finalOrigin}/"
+            // El CDN de estos reproductores exige como Referer la URL exacta del reproductor (no el
+            // origen): con el origen responde 403 y el vídeo no arranca.
+            val ref = finalUrl
             val streamHeaders = mapOf(
                 "Origin" to parsed.finalOrigin,
                 "Referer" to ref,
                 "User-Agent" to Cuevana3vMarkup.DEFAULT_USER_AGENT,
+                "Accept" to "*/*",
+                "Accept-Encoding" to "identity",
+                "Connection" to "keep-alive",
             )
 
             for (stream in parsed.streams) {
@@ -291,22 +299,20 @@ open class CuevanaVidHideExtractor : ExtractorApi() {
                     )
                     return true
                 }
-                val generated = try {
-                    M3u8Helper.generateM3u8(
+                // Se emite el master tal cual: ExoPlayer elige la variante y así no aparecen
+                // varias filas idénticas por servidor (480p, 720p, …) del mismo video.
+                callback(
+                    newExtractorLink(
                         source = sourceName,
-                        streamUrl = stream.url,
-                        referer = ref,
-                        headers = streamHeaders,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (generated.isNotEmpty()) {
-                    generated.forEach(callback)
-                    return true
-                }
+                        name = sourceName,
+                        url = stream.url,
+                        type = ExtractorLinkType.M3U8,
+                    ) {
+                        this.referer = ref
+                        this.headers = streamHeaders
+                    },
+                )
+                return true
             }
             return false
         }
