@@ -1,0 +1,516 @@
+package com.menorah.sololatino
+
+import org.jsoup.Jsoup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * Pruebas offline de la extensión SoloLatino.
+ *
+ * Los fragmentos HTML provienen de páginas reales de sololatino.net (guardadas con el
+ * navegador) y los vectores del escudo `X-SL-Render` se calcularon con el mismo
+ * algoritmo que publica el app.js del sitio: SHA-256 de `<token>:<minuto>:<sal>`
+ * truncado a 16 caracteres hexadecimales sobre la hora del servidor.
+ */
+class SoloLatinoParsingTest {
+
+    private fun doc(html: String) = Jsoup.parse(html, SoloLatinoMarkup.DEFAULT_MAIN_URL)
+
+    // ------------------------------------------------------------ escudo X-SL-Render
+
+    @Test
+    fun `el escudo X-SL-Render reproduce el algoritmo del appjs del sitio`() {
+        assertEquals("3b61ec634a04a4f6", SoloLatinoMarkup.renderShieldHeader("abc123", 12_345_678L))
+        assertEquals(
+            "3befe5e0ab83783a",
+            SoloLatinoMarkup.renderShieldHeader("eyJpdiI6ImpsV2hLeXYxSkg2ZXFZcTJUZStuTUE9PSI", 30_000_123L),
+        )
+        // El resultado es siempre un prefijo del hex digest completo de 64 caracteres.
+        val full = SoloLatinoMarkup.sha256Hex("abc123:12345678:sololatino_render_shield_2026")
+        assertEquals(64, full.length)
+        assertEquals(full.take(16), SoloLatinoMarkup.renderShieldHeader("abc123", 12_345_678L))
+    }
+
+    @Test
+    fun `el minuto del escudo usa la hora del servidor`() {
+        assertEquals(29_930_464L, SoloLatinoMarkup.epochMinute(1_795_827_861_000L))
+        // Con un reloj local 60 s atrasado, el offset del servidor corrige el minuto.
+        assertEquals(29_930_463L, SoloLatinoMarkup.epochMinute(1_795_827_861_000L, serverOffsetMs = -60_000L))
+    }
+
+    @Test
+    fun `la cabecera Date produce un offset utilizable`() {
+        val offset = SoloLatinoMarkup.serverOffsetMs("Tue, 08 Dec 2026 17:29:18 GMT", nowMs = 1_796_750_957_000L)
+        assertNotNull(offset)
+        assertEquals(1_000L, offset)
+        assertNull(SoloLatinoMarkup.serverOffsetMs(null))
+        assertNull(SoloLatinoMarkup.serverOffsetMs("fecha-invalida"))
+    }
+
+    @Test
+    fun `el token XSRF se decodifica como Laravel`() {
+        assertEquals("eyJhIjoxfQ==", SoloLatinoMarkup.decodeXsrfCookie("eyJhIjoxfQ%3D%3D"))
+        assertEquals("sin-encoding", SoloLatinoMarkup.decodeXsrfCookie("sin-encoding"))
+        assertNull(SoloLatinoMarkup.decodeXsrfCookie(null))
+    }
+
+    // --------------------------------------------------------------------- tarjetas
+
+    private val listingHtml = """
+        <html><body>
+        <div class="card">
+          <a href="https://sololatino.net/pelicula/street-fighter">
+            <div class="card__poster-wrap">
+              <img alt="Street Fighter" class="card__poster" src="https://image.tmdb.org/t/p/w500/rmTVgrYx06UuXirxQgDYYvJ8pwq.jpg"/>
+              <span class="badge card__badge badge-movie">Película</span>
+              <span class="card__rating">★ 6.2</span>
+            </div>
+          </a>
+          <div class="card__info"><p class="card__title">Street Fighter</p><span class="card__year">2026</span></div>
+        </div>
+        <div class="card">
+          <a href="https://sololatino.net/serie/hotaru-no-yomeiri">
+            <div class="card__poster-wrap">
+              <img alt="Boda de Luciérnagas" class="card__poster" src="https://image.tmdb.org/t/p/w500/1RXEvHmis1oKTAWtKOrzJqenpb6.jpg"/>
+              <span class="badge card__badge badge-anime">Anime</span>
+              <span class="card__rating">★ 8.9</span>
+            </div>
+          </a>
+          <div class="card__info"><p class="card__title">Boda de Luciérnagas</p></div>
+        </div>
+        <div class="card">
+          <a href="/serie/yellowjackets">
+            <div class="card__poster-wrap">
+              <img alt="Yellowjackets" class="card__poster" src="https://image.tmdb.org/t/p/w500/xRnGrn7Z7SC0KIBodocoU1QgDZF.jpg"/>
+              <span class="badge card__badge badge-dorama">Dorama</span>
+            </div>
+          </a>
+          <div class="card__info"><p class="card__title">Yellowjackets</p></div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
+    @Test
+    fun `las tarjetas de listado parsean titulo tipo rating y anyo`() {
+        val cards = SoloLatinoMarkup.parseCards(doc(listingHtml))
+        assertEquals(3, cards.size)
+
+        val movie = cards[0]
+        assertEquals(SoloLatinoMarkup.SoloCardKind.MOVIE, movie.kind)
+        assertEquals("Street Fighter", movie.title)
+        assertEquals("https://sololatino.net/pelicula/street-fighter", movie.url)
+        assertEquals(2026, movie.year)
+        assertEquals(6200, movie.rating)
+        assertEquals("https://image.tmdb.org/t/p/w500/rmTVgrYx06UuXirxQgDYYvJ8pwq.jpg", movie.posterUrl)
+
+        assertEquals(SoloLatinoMarkup.SoloCardKind.ANIME, cards[1].kind)
+        assertNull(cards[1].year)
+        assertEquals(8900, cards[1].rating)
+
+        // Tarjeta con href relativo: se resuelve contra la URL base.
+        val dorama = cards[2]
+        assertEquals(SoloLatinoMarkup.SoloCardKind.DORAMA, dorama.kind)
+        assertEquals("https://sololatino.net/serie/yellowjackets", dorama.url)
+    }
+
+    // -------------------------------------------------------------- home episodios
+
+    @Test
+    fun `los ultimos episodios del home apuntan a la serie y aplanan el titulo`() {
+        val html = """
+            <html><body>
+            <a class="ep-card ep-card--carousel" href="https://sololatino.net/serie/yellowjackets/temporada-4/episodio-2">
+              <div class="ep-card__thumb">
+                <img alt="Yellowjackets" src="https://image.tmdb.org/t/p/w500/vaGyVn9uTp7A6f3xzMZZehU0KWN.jpg"/>
+                <span class="badge-nuevo">NUEVO</span>
+              </div>
+              <div class="ep-card__info">
+                <p class="ep-card__series truncate">Yellowjackets</p>
+                <p class="ep-card__ep truncate">T4E2 — Human Interest</p>
+              </div>
+            </a>
+            </body></html>
+        """.trimIndent()
+        val episodes = SoloLatinoMarkup.parseHomeEpisodes(doc(html))
+        assertEquals(1, episodes.size)
+        val ep = episodes.first()
+        assertEquals("Yellowjackets", ep.seriesTitle)
+        assertEquals("Human Interest", ep.episodeName)
+        assertEquals("https://sololatino.net/serie/yellowjackets/temporada-4/episodio-2", ep.url)
+        assertEquals("https://sololatino.net/serie/yellowjackets", ep.seriesUrl)
+        assertEquals(4, ep.season)
+        assertEquals(2, ep.episode)
+    }
+
+    // -------------------------------------------------------------- episodios serie
+
+    @Test
+    fun `los episodios de una serie parsean temporada numero fecha y descripcion`() {
+        val html = """
+            <html><body>
+            <a class="ep-item border-b last:border-0" href="https://sololatino.net/serie/the-boys-2019/temporada-1/episodio-1">
+              <img alt="E1" class="ep-thumb" src="https://image.tmdb.org/t/p/w500/83vFYTHtCqWwaDtZluSU8bmnFYG.jpg"/>
+              <div class="flex-1 min-w-0">
+                <p class="ep-num">E1</p>
+                <p class="text-sm font-semibold text-white leading-tight">Las reglas del juego</p>
+                <p class="text-xs mt-1 line-clamp-2">Hughie Campbell, vendedor en una tienda, se junta con Billy Carnicero.</p>
+                <p class="text-xs mt-1">25/07/2019</p>
+              </div>
+              <button class="ep-watch-btn btn-icon" data-episode-id="356" title="Marcar como visto"></button>
+            </a>
+            <a class="ep-item" href="https://sololatino.net/serie/the-boys-2019/temporada-2/episodio-8">
+              <div class="flex-1 min-w-0">
+                <p class="ep-num">E8</p>
+                <p class="text-sm font-semibold text-white leading-tight">Lo que yo sé</p>
+                <p class="text-xs mt-1">01/10/2020</p>
+              </div>
+            </a>
+            </body></html>
+        """.trimIndent()
+        val episodes = SoloLatinoMarkup.parseEpisodes(doc(html))
+        assertEquals(2, episodes.size)
+
+        val first = episodes[0]
+        assertEquals("https://sololatino.net/serie/the-boys-2019/temporada-1/episodio-1", first.url)
+        assertEquals(1, first.season)
+        assertEquals(1, first.episode)
+        assertEquals("Las reglas del juego", first.name)
+        assertEquals("25/07/2019", first.date)
+        assertEquals("Hughie Campbell, vendedor en una tienda, se junta con Billy Carnicero.", first.description)
+
+        val second = episodes[1]
+        assertEquals(2, second.season)
+        assertEquals(8, second.episode)
+        assertNull(second.posterUrl)
+        assertNull(second.description)
+    }
+
+    // ---------------------------------------------------------------- reproductores
+
+    @Test
+    fun `los botones de servidor se agrupan por idioma y excluyen trailers`() {
+        val html = """
+            <html><body>
+            <button class="player-tab active" data-lang-tab="mx">Latino</button>
+            <div class="mb-3" data-lang-group="mx">
+              <div class="flex gap-2 flex-wrap">
+                <button class="server-btn active" data-server-btn=""
+                  data-player-token="eyJpdiI6ImpsV2hLeXYxSkg2ZXFZcTJUZStuTUE9PSI"
+                  data-resolved-url="https://player.pelisserieshoy.com/f/tt1190634-5x08?et=v1.abc">⭐ Principal</button>
+                <button class="server-btn" data-server-btn=""
+                  data-player-token="eyJpdiI6Im1kQUFQc1g0SExrUTJqUzVVYXd1Vnc9PSI"
+                  data-resolved-url="https://embed69.org/f/tt1190634-5x08">Servidor 2</button>
+                <button class="server-btn" data-server-btn=""
+                  data-player-token="tok-trailer">Ver Trailer</button>
+                <button class="server-btn" data-server-btn=""
+                  data-player-token="tok-proximo">Próximamente</button>
+              </div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val servers = SoloLatinoMarkup.parsePlayerServers(doc(html))
+
+        assertEquals(2, servers.size)
+        assertEquals("mx", servers[0].lang)
+        assertEquals("⭐ Principal", servers[0].label)
+        assertEquals("eyJpdiI6ImpsV2hLeXYxSkg2ZXFZcTJUZStuTUE9PSI", servers[0].token)
+        assertEquals("https://player.pelisserieshoy.com/f/tt1190634-5x08?et=v1.abc", servers[0].resolvedUrl)
+        assertEquals("/api/player-url", servers[0].endpoint)
+
+        assertEquals("Servidor 2", servers[1].label)
+        assertEquals("https://embed69.org/f/tt1190634-5x08", servers[1].resolvedUrl)
+
+        assertTrue(servers.none { "trailer".equals(it.label, ignoreCase = true) })
+    }
+
+    @Test
+    fun `el reproductor perezoso data-lazy-embed se registra con su endpoint`() {
+        val html = """
+            <html><body>
+            <div id="player" data-lazy-embed="tok-lazy-123"></div>
+            </body></html>
+        """.trimIndent()
+        val servers = SoloLatinoMarkup.parsePlayerServers(doc(html))
+        assertEquals(1, servers.size)
+        assertEquals("tok-lazy-123", servers[0].token)
+        assertEquals("/api/player-embed", servers[0].endpoint)
+    }
+
+    // ------------------------------------------------------------------ breadcrumb
+
+    @Test
+    fun `el breadcrumb de un episodio revela la serie padre`() {
+        val html = """
+            <html><body>
+            <nav aria-label="breadcrumb" class="text-xs mb-5 flex items-center gap-1.5 flex-wrap">
+              <a href="https://sololatino.net/">Inicio</a>
+              <a href="https://sololatino.net/serie/the-boys-2019">The Boys</a>
+              <a href="https://sololatino.net/serie/the-boys-2019">T5</a>
+            </nav>
+            </body></html>
+        """.trimIndent()
+        val episodeUrl = "https://sololatino.net/serie/the-boys-2019/temporada-5/episodio-8"
+        assertEquals("https://sololatino.net/serie/the-boys-2019", SoloLatinoMarkup.parentSeriesUrl(doc(html), episodeUrl))
+    }
+
+    @Test
+    fun `la deteccion de anime usa el breadcrumb y no el badge de genero`() {
+        // «The Boys» tiene fichas de anime en recomendaciones (badge-anime) pero su
+        // sección es Series: la extensión anterior se equivocaba con esto.
+        val seriesHtml = """
+            <html><body>
+            <nav aria-label="breadcrumb">
+              <a href="https://sololatino.net/">Inicio</a>
+              <a href="https://sololatino.net/series">Series</a>
+            </nav>
+            <div class="flex flex-wrap gap-2 mb-3 items-center">
+              <span class="badge badge-series">Serie</span><span class="badge">TV-MA</span>
+            </div>
+            <div class="card"><span class="badge card__badge badge-anime">Anime</span></div>
+            </body></html>
+        """.trimIndent()
+        assertEquals(
+            SoloLatinoMarkup.SoloCardKind.SERIES,
+            SoloLatinoMarkup.kindFromDocument(doc(seriesHtml), "https://sololatino.net/serie/the-boys-2019", null),
+        )
+
+        val animeHtml = """
+            <html><body>
+            <nav aria-label="breadcrumb">
+              <a href="https://sololatino.net/">Inicio</a>
+              <a href="https://sololatino.net/animes">Animes</a>
+            </nav>
+            </body></html>
+        """.trimIndent()
+        assertEquals(
+            SoloLatinoMarkup.SoloCardKind.ANIME,
+            SoloLatinoMarkup.kindFromDocument(doc(animeHtml), "https://sololatino.net/serie/hotaru-no-yomeiri", null),
+        )
+    }
+
+    @Test
+    fun `sin breadcrumb se usa el badge de tipo del encabezado`() {
+        val html = """
+            <html><body>
+            <div class="flex flex-wrap gap-2 mb-3 items-center">
+              <span class="badge badge-dorama">Dorama</span><span class="badge">TV-14</span>
+            </div>
+            </body></html>
+        """.trimIndent()
+        assertEquals(
+            SoloLatinoMarkup.SoloCardKind.DORAMA,
+            SoloLatinoMarkup.kindFromDocument(doc(html), "https://sololatino.net/serie/x", null),
+        )
+    }
+
+    // ------------------------------------------------------------------ paginación
+
+    @Test
+    fun `hasNextPage depende del enlace rel=next`() {
+        val withNext = """
+            <html><body><nav class="pagination mt-8">
+              <a href="https://sololatino.net/peliculas?page=2" rel="next">Siguiente</a>
+            </nav></body></html>
+        """.trimIndent()
+        assertTrue(SoloLatinoMarkup.hasNextPage(doc(withNext)))
+
+        val lastPage = """
+            <html><body><nav class="pagination mt-8">
+              <a href="https://sololatino.net/peliculas?page=428">428</a>
+              <span class="pagination__current">429</span>
+            </nav></body></html>
+        """.trimIndent()
+        assertFalse(SoloLatinoMarkup.hasNextPage(doc(lastPage)))
+    }
+
+    // -------------------------------------------------------------------- detalle
+
+    @Test
+    fun `el detalle de pelicula se toma del JSON-LD`() {
+        val html = """
+            <html><head>
+            <title>Ver Puedes verlo todo (2026) Online Latino HD — SoloLatino.Net</title>
+            <meta property="og:title" content="Ver Puedes verlo todo (2026) Online Latino | SoloLatino.Net"/>
+            <meta property="og:description" content="Ver Puedes verlo todo (2026) en español latino online. Treinta y cuatro días antes..."/>
+            <meta property="og:image" content="https://image.tmdb.org/t/p/w1280/fnIcdPVaO4JAzfLhv8OVEqFK6a7.jpg"/>
+            <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+              {"@type":"WebSite","@id":"https://sololatino.net/#website","name":"SoloLatino.Net"},
+              {"@type":"Movie","@id":"https://sololatino.net/pelicula/puedes-verlo-todo",
+               "name":"Puedes verlo todo",
+               "url":"https://sololatino.net/pelicula/puedes-verlo-todo",
+               "description":"Treinta y cuatro días antes de ser enviada a prisión.",
+               "image":"https://image.tmdb.org/t/p/w500/hcuFuAlGeQy1yKhd3I0hZ5sgCzl.jpg",
+               "datePublished":"2026-10-16",
+               "duration":"PT175M",
+               "contentRating":"R",
+               "genre":["Documental"],
+               "actor":[{"@type":"Person","name":"Elizabeth Holmes"},{"@type":"Person","name":"Nathan Fielder"}],
+               "aggregateRating":{"@type":"AggregateRating","ratingValue":7.1,"ratingCount":41}}
+            ]}</script>
+            </head><body><h1>Puedes verlo todo</h1></body></html>
+        """.trimIndent()
+
+        val detail = SoloLatinoMarkup.parseDetail(doc(html), "https://sololatino.net/pelicula/puedes-verlo-todo", null)
+        assertNotNull(detail)
+        detail!!
+        assertEquals(SoloLatinoMarkup.SoloCardKind.MOVIE, detail.kind)
+        assertEquals("Puedes verlo todo", detail.title)
+        assertEquals(2026, detail.year)
+        assertEquals(listOf("Documental"), detail.tags)
+        assertEquals(listOf("Elizabeth Holmes", "Nathan Fielder"), detail.cast)
+        assertEquals(7100, detail.rating)
+        assertEquals("2h 55m", detail.duration)
+        assertEquals("R", detail.contentRating)
+        assertEquals("https://image.tmdb.org/t/p/w500/hcuFuAlGeQy1yKhd3I0hZ5sgCzl.jpg", detail.posterUrl)
+        assertEquals("https://image.tmdb.org/t/p/w1280/fnIcdPVaO4JAzfLhv8OVEqFK6a7.jpg", detail.backgroundUrl)
+        assertTrue(detail.plot!!.startsWith("Treinta y cuatro días"))
+        assertTrue(detail.episodes.isEmpty())
+    }
+
+    @Test
+    fun `las urls de episodio se normalizan`() {
+        val episodeUrl = "https://sololatino.net/serie/the-boys-2019/temporada-5/episodio-8"
+        assertTrue(SoloLatinoMarkup.isEpisodeUrl(episodeUrl))
+        assertFalse(SoloLatinoMarkup.isEpisodeUrl("https://sololatino.net/serie/the-boys-2019"))
+        assertEquals(
+            "https://sololatino.net/serie/the-boys-2019",
+            SoloLatinoMarkup.seriesUrlFromEpisodeUrl(episodeUrl),
+        )
+    }
+
+    // --------------------------------------------------------- player pelisserieshoy
+
+    @Test
+    fun `el token del player pelisserieshoy se extrae del html`() {
+        val html = """<script>(function(){ const _t = '3dcf189b8329390d8fab86ebeae50198'; })();</script>"""
+        assertEquals("3dcf189b8329390d8fab86ebeae50198", SoloLatinoMarkup.extractPelisToken(html))
+        assertNull(SoloLatinoMarkup.extractPelisToken("<script>var otra_cosa = 1;</script>"))
+    }
+
+    @Test
+    fun `el escaneo del player parsea servidores y errores`() {
+        val scan = """{"s":[["Principal","https://srv-a.example/master.m3u8"],["Copia","https://srv-b.example/video.mp4"]],"src":"db"}"""
+        val servers = SoloLatinoMarkup.parsePelisScanServers(scan)
+        assertEquals(2, servers.size)
+        assertEquals("Principal" to "https://srv-a.example/master.m3u8", servers[0])
+        assertEquals("Copia" to "https://srv-b.example/video.mp4", servers[1])
+
+        assertEquals(emptyList<Pair<String, String>>(), SoloLatinoMarkup.parsePelisScanServers("""{"error":"rate_limited"}"""))
+        assertEquals(emptyList<Pair<String, String>>(), SoloLatinoMarkup.parsePelisScanServers("no-json"))
+    }
+
+    @Test
+    fun `la resolucion del player devuelve stream y firma`() {
+        val pair = SoloLatinoMarkup.parsePelisResolveResponse("""{"u":"https://cdn.example/hls/master.m3u8","sig":"abc123=="}""")
+        assertNotNull(pair)
+        assertEquals("https://cdn.example/hls/master.m3u8", pair!!.first)
+        assertEquals("abc123==", pair.second)
+
+        assertNull(SoloLatinoMarkup.parsePelisResolveResponse("""{"error":"not_found"}"""))
+        assertNull(SoloLatinoMarkup.parsePelisResolveResponse("""{"u":"ruta-relativa"}"""))
+    }
+
+    @Test
+    fun `la url del proxy pphp se construye como el js del player`() {
+        val url = SoloLatinoMarkup.buildPelisProxyUrl(
+            "https://player.pelisserieshoy.com",
+            "https://cdn.example/hls/a b/master.m3u8?x=1&y=2",
+            "sig con espacio==",
+        )
+        assertEquals(
+            "https://player.pelisserieshoy.com/p.php?url=https%3A%2F%2Fcdn.example%2Fhls%2Fa%20b%2Fmaster.m3u8%3Fx%3D1%26y%3D2&sig=sig%20con%20espacio%3D%3D",
+            url,
+        )
+        // encodeURIComponent de JS: espacio como %20 (no '+') y sin tocar !'()~
+        assertEquals("a%20b", SoloLatinoMarkup.encodeURIComponent("a b"))
+        assertEquals("!~*'()", SoloLatinoMarkup.encodeURIComponent("!~*'()"))
+        // Sin firma, no se añade el parámetro.
+        assertEquals(
+            "https://player.pelisserieshoy.com/p.php?url=https%3A%2F%2Fcdn.example%2Fx.m3u8",
+            SoloLatinoMarkup.buildPelisProxyUrl("https://player.pelisserieshoy.com/", "https://cdn.example/x.m3u8", ""),
+        )
+    }
+
+    // ------------------------------------------------------------------------ VOE F7
+
+    @Test
+    fun `el descifrador F7 de voe recupera el json original`() {
+        val rawJson = """{"source":"https://cdn.voe/master.m3u8","direct_access_url":"https://cdn.voe/ep1.mp4"}"""
+        val b2 = Base64.getEncoder().encodeToString(rawJson.toByteArray(StandardCharsets.UTF_8))
+        val rev = b2.reversed()
+        val shifted = buildString { for (c in rev) append((c.code + 3).toChar()) }
+        val b1 = Base64.getEncoder().encodeToString(shifted.toByteArray(StandardCharsets.UTF_8))
+        val withNoise = b1.replace("A", "@$").replace("B", "^^")
+        val rot = buildString {
+            for (c in withNoise) {
+                when (c) {
+                    in 'a'..'z' -> append('a' + (c - 'a' + 13) % 26)
+                    in 'A'..'Z' -> append('A' + (c - 'A' + 13) % 26)
+                    else -> append(c)
+                }
+            }
+        }
+        val html = """<script type="application/json">["$rot"]</script>"""
+
+        val decoded = SoloLatinoVoeDecoder.extractPayloadFromHtml(html)
+        assertNotNull(decoded)
+        assertEquals("https://cdn.voe/master.m3u8", decoded!!.path("source").asText())
+        assertEquals("https://cdn.voe/ep1.mp4", decoded.path("direct_access_url").asText())
+    }
+
+    @Test
+    fun `voe encuentra redirecciones javascript y meta refresh`() {
+        assertEquals(
+            "https://caseyseemavoid.com/e/9bb05eump8bb",
+            SoloLatinoVoeDecoder.findRedirectUrl(
+                """<script>window.location.href = 'https://caseyseemavoid.com/e/9bb05eump8bb';</script>""",
+            ),
+        )
+        assertEquals(
+            "https://voe.example/e/xyz",
+            SoloLatinoVoeDecoder.findRedirectUrl(
+                """<meta http-equiv="refresh" content="0;url=https://voe.example/e/xyz">""",
+            ),
+        )
+        assertNull(SoloLatinoVoeDecoder.findRedirectUrl("<html><body>sin redirección</body></html>"))
+    }
+
+    @Test
+    fun `altcha resuelve el proof of work sha256`() {
+        // challenge = SHA-256("sal7") → la solución es n = 7.
+        val digest = MessageDigest.getInstance("SHA-256").digest("sal7".toByteArray(StandardCharsets.UTF_8))
+        val challenge = digest.joinToString("") { "%02x".format(it) }
+        val challengeJson = """{"algorithm":"SHA-256","challenge":"$challenge","salt":"sal","signature":"firma","maxnumber":100}"""
+
+        val solved = SoloLatinoVoeDecoder.solveAltchaPayload(challengeJson)
+        assertNotNull(solved)
+        val decoded = String(Base64.getDecoder().decode(solved!!), StandardCharsets.UTF_8)
+        assertTrue(decoded.contains("\"number\":7"))
+        assertTrue(decoded.contains("\"salt\":\"sal\""))
+    }
+
+    // -------------------------------------------------------------------- varios
+
+    @Test
+    fun `isCloudflareChallenge detecta retos y baneos`() {
+        assertTrue(SoloLatinoMarkup.isCloudflareChallenge(403, "<html>hola</html>", "challenge"))
+        assertTrue(SoloLatinoMarkup.isCloudflareChallenge(503, "Just a moment...", null))
+        assertTrue(SoloLatinoMarkup.isCloudflareChallenge(403, "Attention Required! | Cloudflare Ray ID", null))
+        assertFalse(SoloLatinoMarkup.isCloudflareChallenge(200, "<html>ok</html>", null))
+        assertFalse(SoloLatinoMarkup.isCloudflareChallenge(404, "no encontrado", null))
+    }
+
+    @Test
+    fun `el host se extrae para el reparto de extractores`() {
+        assertEquals("player.pelisserieshoy.com", SoloLatinoMarkup.hostOf("https://player.pelisserieshoy.com/f/tt45368240?et=1"))
+        assertEquals("embed69.org", SoloLatinoMarkup.hostOf("https://embed69.org/f/tt45368240"))
+        assertEquals("", SoloLatinoMarkup.hostOf("no-es-url"))
+    }
+}
