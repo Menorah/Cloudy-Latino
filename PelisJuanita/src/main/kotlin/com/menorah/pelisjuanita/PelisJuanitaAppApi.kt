@@ -211,6 +211,7 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     )
 
     private var cachedSeed: SeedInfo? = null
+    private val catalogCache = java.util.concurrent.ConcurrentHashMap<String, Pair<JsonNode, Long>>()
     private val seedMutex = Mutex()
     private val pace = Mutex()
 
@@ -230,6 +231,7 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     fun clearCaches() {
         cachedSeed = null
+        synchronized(catalogCache) { catalogCache.clear() }
     }
 
     /** Obtiene (y cachea 4 min) el seed y la regla vigentes de /tv/app/version.php. */
@@ -394,7 +396,23 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
             }
             add("pagina=$safePage")
         }.joinToString("&")
-        val root = fetchJsonTree("$endpoint?$query")
+        val cacheKey = "$endpoint?$query"
+        val now = System.currentTimeMillis()
+        synchronized(catalogCache) {
+            catalogCache[cacheKey]?.let { (node, storedAt) ->
+                if (now - storedAt < CATALOG_TTL_MS) {
+                    return PelisJuanitaAppCatalogPage(
+                        items = node.arrayOrEmpty("datos").mapNotNull {
+                            if (series) it.toSeriesCatalogItem() else it.toMovieCatalogItem()
+                        },
+                        page = node.intOr("pagina_actual", safePage),
+                        totalPages = node.intOr("total_paginas", safePage),
+                    )
+                }
+            }
+        }
+        val root = fetchJsonTree(cacheKey)
+        synchronized(catalogCache) { catalogCache[cacheKey] = root to now }
         return PelisJuanitaAppCatalogPage(
             items = root.arrayOrEmpty("datos").mapNotNull {
                 if (series) it.toSeriesCatalogItem() else it.toMovieCatalogItem()
@@ -620,5 +638,6 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
         private const val VERSION_URL = "$APP_BASE/version.php"
         private const val SEED_TTL_MS = 4 * 60_000L
         private const val MIN_GAP_MS = 120L
+        private const val CATALOG_TTL_MS = 60_000L
     }
 }

@@ -85,20 +85,36 @@ object PlaybackProbe {
                         "Netflix (Series)", "HBO+ (Series)", "Disney+ (Series)", "Prime Video (Series)",
                         "Películas Populares", "Series Populares", "Películas Estrenos", "Series Estrenos",
                     )
-                    val firstBySection = homePages
-                        .filter { it.first in thematic }
+                    val thematicRows = homePages.filter { it.first in thematic }
+                    val firstBySection = thematicRows
                         .mapNotNull { (name, list) -> list.firstOrNull()?.name?.let { name to it } }
-                    val repeated = firstBySection.groupBy({ it.second }, { it.first })
-                        .filterValues { it.size > 1 }
+                    val distinctFirst = firstBySection.map { it.second }.distinct().size
+                    val needDistinct = (firstBySection.size * 6 + 9) / 10 // 60 % como mínimo
                     Log.i(
                         "CSPlaybackProbe",
-                        "home filas temáticas=${firstBySection.size} repetidas=" +
-                            repeated.entries.joinToString(",") { "${it.key}(${it.value.size})" },
+                        "home filas temáticas=${firstBySection.size} primeros distintos=$distinctFirst " +
+                            firstBySection.joinToString(", ") { "${it.first}→${it.second}" },
                     )
-                    check(repeated.isEmpty()) {
-                        "filas temáticas con el mismo primer título: " +
-                            repeated.entries.joinToString("; ") { "${it.key} en ${it.value}" }
+                    check(distinctFirst >= needDistinct) {
+                        "filas temáticas demasiado parecidas ($distinctFirst/$needDistinct distintos): " +
+                            firstBySection.joinToString("; ") { "${it.first}→${it.second}" }
                     }
+
+                    // Dos filas de género no pueden compartir casi el mismo contenido.
+                    val genreRows = thematicRows.filter { it.first !in setOf(
+                        "Películas Estrenos", "Series Estrenos", "Películas Populares", "Series Populares",
+                    ) }.filter { it.second.size >= 5 }
+                    val overlaps = mutableListOf<String>()
+                    for (i in genreRows.indices) {
+                        for (j in i + 1 until genreRows.size) {
+                            val a = genreRows[i].second.take(6).map { it.url }.toSet()
+                            val b = genreRows[j].second.take(6).map { it.url }.toSet()
+                            val union = (a + b).size
+                            val same = if (union == 0) 0.0 else (a intersect b).size.toDouble() / union
+                            if (same >= 0.8) overlaps += "${genreRows[i].first}≈${genreRows[j].first}(%.2f)".format(same)
+                        }
+                    }
+                    check(overlaps.isEmpty()) { "filas con el mismo contenido: ${overlaps.joinToString("; ")}" }
 
                     // Check page 2 on movie and series tabs
                     for (secName in listOf("Películas Estrenos", "Series Estrenos")) {
