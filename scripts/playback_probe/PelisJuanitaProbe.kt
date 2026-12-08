@@ -123,7 +123,7 @@ object PlaybackProbe {
                         ?: error("detalle de serie falló para ${seriesCard.url}")
                     val episodes = seriesLoad.episodes.orEmpty()
                     check(episodes.isNotEmpty()) { "serie sin episodios: ${seriesCard.url}" }
-                    check(episodes.all { it.season >= 1 && it.episode >= 1 }) {
+                    check(episodes.all { (it.season ?: 0) >= 1 && (it.episode ?: 0) >= 1 }) {
                         "episodios con temporada/número inválidos: ${episodes.take(3).map { "${it.season}x${it.episode}" }}"
                     }
                     val seriesLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
