@@ -1301,7 +1301,10 @@ class PelisJuanitaProvider internal constructor(
                         subtitleCallback = subtitleCallback,
                         callback = sink,
                     )
-                    if (!mirrorOk) {
+                    if (mirrorOk) {
+                        // Los enlaces ya están: sólo faltan los subtítulos del embed.
+                        PelisJuanitaVidSrcSuExtractor.emitEmbedSubtitles(source.url, referer, subtitleCallback)
+                    } else {
                         PelisJuanitaVidSrcSuExtractor.extract(source.url, referer, "Vidsrc", subtitleCallback, sink)
                     }
                 }

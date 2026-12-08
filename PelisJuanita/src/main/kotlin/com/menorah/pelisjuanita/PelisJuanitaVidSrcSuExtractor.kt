@@ -1166,6 +1166,24 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 .readTimeout(12, TimeUnit.SECONDS)
                 .build()
 
+        /**
+         * Emite sólo los subtítulos que viajan en la URL del embed.
+         *
+         * Se usa cuando los enlaces ya se obtuvieron por otra vía (mirrors de primesrc) y no
+         * hace falta abrir el WebView con el reto de Turnstile.
+         */
+        suspend fun emitEmbedSubtitles(
+            url: String,
+            referer: String?,
+            subtitleCallback: (SubtitleFile) -> Unit,
+        ) {
+            val client = newScopedClient()
+            for (cand in PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url)) {
+                val chosen = pickReachableSubtitleUrl(client, cand) ?: continue
+                subtitleCallback(newSubtitleFile(cand.label, chosen))
+            }
+        }
+
         suspend fun extract(
             url: String,
             referer: String?,

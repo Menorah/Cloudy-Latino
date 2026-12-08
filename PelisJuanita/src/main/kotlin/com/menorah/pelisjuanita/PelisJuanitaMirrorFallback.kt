@@ -91,47 +91,40 @@ internal object PelisJuanitaPrimesrcFallback {
         }
         PelisJuanitaVidsrcDiag.log("primesrc: mirrors=${found.map { it.name }}")
         var emitted = 0
+        val sink: (ExtractorLink) -> Unit = { link ->
+            emitted++
+            callback(link)
+        }
         for (mirror in found.distinctBy { it.name }) {
             val name = mirror.name.orEmpty()
             val key = mirror.key.orEmpty()
             val url = HOSTS[name.lowercase()]?.format(key) ?: continue
-            val ok = withTimeoutOrNull(20_000L) {
+            val before = emitted
+            withTimeoutOrNull(20_000L) {
                 runCatching {
                     when (name.lowercase()) {
-                        "filemoon" -> {
-                            com.lagradost.cloudstream3.extractors.FilemoonV2()
-                                .getUrl(url, REFERER, subtitleCallback, callback)
-                            true
-                        }
-                        "voe" -> PelisJuanitaVoeExtractor.extract(url, REFERER, "Voe", subtitleCallback, callback)
-                        "mixdrop" -> {
-                            PelisJuanitaMixDropTopExtractor().getUrl(url, REFERER, subtitleCallback, callback)
-                            true
-                        }
-                        "streamwish", "streamwish.to" ->
-                            PelisJuanitaStreamWishExtractor
-                                .extract(url, REFERER, "StreamWish", subtitleCallback, callback)
-                        "byse", "bysekoze" -> {
-                            com.lagradost.cloudstream3.extractors.ByseSX()
-                                .getUrl(url, REFERER, subtitleCallback, callback)
-                            true
-                        }
-                        "lulustream", "lulu" -> {
-                            com.lagradost.cloudstream3.extractors.LuluStream()
-                                .getUrl(url, REFERER, subtitleCallback, callback)
-                            true
-                        }
+                        "filemoon" -> com.lagradost.cloudstream3.extractors.FilemoonV2()
+                            .getUrl(url, REFERER, subtitleCallback, sink)
+                        "voe" -> PelisJuanitaVoeExtractor
+                            .extract(url, REFERER, "Voe", subtitleCallback, sink)
+                        "mixdrop" -> PelisJuanitaMixDropTopExtractor()
+                            .getUrl(url, REFERER, subtitleCallback, sink)
+                        "streamwish", "streamwish.to" -> PelisJuanitaStreamWishExtractor
+                            .extract(url, REFERER, "StreamWish", subtitleCallback, sink)
+                        "byse", "bysekoze" -> com.lagradost.cloudstream3.extractors.ByseSX()
+                            .getUrl(url, REFERER, subtitleCallback, sink)
+                        "lulustream", "lulu" -> com.lagradost.cloudstream3.extractors.LuluStream()
+                            .getUrl(url, REFERER, subtitleCallback, sink)
                         "vidhide" -> PelisJuanitaVidHideExtractor
-                            .extract(url, REFERER, "Vidhide", subtitleCallback, callback)
-                        else -> false
+                            .extract(url, REFERER, "Vidhide", subtitleCallback, sink)
                     }
-                }.getOrElse { error ->
-                    PelisJuanitaVidsrcDiag.log("primesrc $name fallo: ${error.message}")
-                    false
+                }.onFailure { error ->
+                    PelisJuanitaVidsrcDiag.log("primesrc $name falló: ${error.message}")
                 }
-            } ?: false
-            PelisJuanitaVidsrcDiag.log("primesrc $name (${url.take(60)}) ok=$ok")
-            if (ok) emitted++
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "primesrc $name (${url.take(60)}) enlaces=${emitted - before}",
+            )
         }
         emitted > 0
     }
