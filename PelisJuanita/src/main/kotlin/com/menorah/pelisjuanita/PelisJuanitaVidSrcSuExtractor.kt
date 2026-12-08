@@ -1298,26 +1298,24 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 sourceName = sourceName,
                 callback = callback,
             )
-            if (!emitted) {
-                // Algunos CDN exigen el Referer del embed y no el del player.
-                val landingOrigin = runCatching {
-                    PelisJuanitaVidSrcSuParser.originOf(handshake.landingUrl)
-                }.getOrDefault(wvOrigin)
-                if (landingOrigin != wvOrigin) {
-                    PelisJuanitaVidsrcDiag.log("reintento con origin=$landingOrigin")
-                    emitPlayablePliUrl(
-                        client = client,
-                        pliUrl = captured.first,
-                        playerOrigin = landingOrigin,
-                        streamHeaders = wvHeaders + mapOf(
-                            "Origin" to landingOrigin,
-                            "Referer" to "$landingOrigin/",
-                        ),
-                        sourceName = sourceName,
-                        callback = callback,
-                    )
-                }
-            }
+            if (emitted) return@withContext true
+            // Algunos CDN exigen el Referer del embed y no el del player.
+            val landingOrigin = runCatching {
+                PelisJuanitaVidSrcSuParser.originOf(handshake.landingUrl)
+            }.getOrDefault(wvOrigin)
+            if (landingOrigin == wvOrigin) return@withContext false
+            PelisJuanitaVidsrcDiag.log("reintento con origin=$landingOrigin")
+            emitPlayablePliUrl(
+                client = client,
+                pliUrl = captured.first,
+                playerOrigin = landingOrigin,
+                streamHeaders = wvHeaders + mapOf(
+                    "Origin" to landingOrigin,
+                    "Referer" to "$landingOrigin/",
+                ),
+                sourceName = sourceName,
+                callback = callback,
+            )
         }
 
         private suspend fun performHandshake(
