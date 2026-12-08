@@ -89,6 +89,37 @@ def aes_decrypt(blob: str) -> str | None:
         return None
 
 
+def check_servers_shape(body: str, tag: str) -> None:
+    """Diagnóstico: cómo viene `servidores` (string, array, escapado...)."""
+    out: dict[str, object] = {}
+    m = re.search(r'"servidores"\s*:\s*(.)', body)
+    if not m:
+        out["shape"] = "ausente"
+        REPORT.setdefault("servers_shape", {})[tag] = out
+        return
+    kind = m.group(1)
+    out["shape"] = {"\"": "string", "[": "array", "{": "object", "n": "null"}.get(kind, kind)
+    if kind == '"':
+        raw = re.search(r'"servidores"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
+        value = raw.group(1) if raw else ""
+        out["len"] = len(value)
+        out["prefix"] = value[:80]
+        out["html_escaped"] = "&amp;" in value or "&#" in value
+        single = aes_decrypt(value)
+        out["single_base64"] = bool(single)
+        if single:
+            out["single_preview"] = re.sub(r"\s+", " ", single)[:160]
+        out["servers_single"] = len(decrypt_servers(body))
+    elif kind == "[":
+        arr = re.search(r'"servidores"\s*:\s*\[(.*?)\]', body, re.S)
+        literals = re.findall(r'"((?:[^"\\]|\\.)*)"', arr.group(1)) if arr else []
+        out["items"] = len(literals)
+        out["decoded"] = sum(1 for item in literals if aes_decrypt(item))
+    REPORT.setdefault("servers_shape", {})[tag] = out
+    notice(f"servidores[{tag}] shape={out['shape']} len={out.get('len')} single={out.get('single_base64')} items={out.get('items')}")
+    notice(f"  prefix={str(out.get('prefix'))[:120]}")
+
+
 def decrypt_servers(body: str) -> list[dict[str, str]]:
     match = re.search(r'"servidores"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
     out: list[dict[str, str]] = []
@@ -148,6 +179,7 @@ def main() -> int:
     code, body = get(build("movies.php", {"slug": slug}, seed))
     title = re.search(r'"titulo"\s*:\s*"([^"]+)"', body)
     servers = decrypt_servers(body)
+    check_servers_shape(body, "movie")
     REPORT["movie"] = {
         "http": code,
         "slug": slug,
@@ -167,6 +199,7 @@ def main() -> int:
     code, body = get(build("series.php", {"slug": "el-don", "t": "1", "e": "1"}, seed))
     ep_servers = decrypt_servers(body)
     keys = re.findall(r'"([a-zA-Z_]+)"\s*:', body)
+    check_servers_shape(body, "episode")
     REPORT["episode"] = {
         "http": code,
         "servers": ep_servers,
