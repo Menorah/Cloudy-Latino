@@ -327,10 +327,24 @@ internal object PelisJuanitaSettingsScreen {
 
         // ---- Acción de prueba en hilo aparte
         saveBtn.setOnClickListener {
-            PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_CERT, certEdit.text.toString().trim())
-            PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_PACKAGE, pkgEdit.text.toString().trim())
-            PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_RULE, ruleEdit.text.toString().trim())
-            PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_SEED, seedEdit.text.toString().trim())
+            // Si el campo quedó con el valor de fábrica se guarda vacío (= "auto"): así el
+            // complemento adopta la seed/regla vigentes que publica version.php.
+            fun storeUnlessDefault(key: String, edit: EditText, default: String) {
+                val raw = edit.text.toString().trim()
+                PelisJuanitaSettings.write(appCtx, key, if (raw == default) "" else raw)
+            }
+            storeUnlessDefault(
+                PelisJuanitaSettings.KEY_CERT,
+                certEdit,
+                PelisJuanitaApi.DEFAULT_CERT_SHA256,
+            )
+            storeUnlessDefault(
+                PelisJuanitaSettings.KEY_PACKAGE,
+                pkgEdit,
+                PelisJuanitaApi.DEFAULT_PACKAGE,
+            )
+            storeUnlessDefault(PelisJuanitaSettings.KEY_RULE, ruleEdit, PelisJuanitaApi.DEFAULT_RULE)
+            storeUnlessDefault(PelisJuanitaSettings.KEY_SEED, seedEdit, PelisJuanitaApi.DEFAULT_SEED)
             PelisJuanitaSettings.write(appCtx, PelisJuanitaSettings.KEY_ADULT, adultCheck.isChecked)
             onChanged?.invoke()
 

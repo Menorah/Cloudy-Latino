@@ -115,6 +115,28 @@ object PlaybackProbe {
                             "labels=${apkLinks.take(6).joinToString(", ") { it.name }}",
                     )
 
+                    // Serie por el canal APK: episodios en el detalle y enlaces del primer episodio.
+                    val seriesCard = homePages.first { it.first == "Series Estrenos" }.second
+                        .firstOrNull { !it.posterUrl.isNullOrBlank() }
+                        ?: error("sin series en la portada")
+                    val seriesLoad = provider.load(seriesCard.url) as? TvSeriesLoadResponse
+                        ?: error("detalle de serie falló para ${seriesCard.url}")
+                    val episodes = seriesLoad.episodes.orEmpty()
+                    check(episodes.isNotEmpty()) { "serie sin episodios: ${seriesCard.url}" }
+                    check(episodes.all { it.season >= 1 && it.episode >= 1 }) {
+                        "episodios con temporada/número inválidos: ${episodes.take(3).map { "${it.season}x${it.episode}" }}"
+                    }
+                    val seriesLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                    provider.loadLinks(episodes.first().data, false, {}, { seriesLinks.add(it) })
+                    check(seriesLinks.isNotEmpty()) {
+                        "episodio ${episodes.first().data} sin enlaces por el canal APK"
+                    }
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "PASS series loadLinks sin captcha serie=${seriesCard.name} episodios=${episodes.size} " +
+                            "links=${seriesLinks.size} labels=${seriesLinks.take(6).joinToString(", ") { it.name }}",
+                    )
+
                     // Verified-session WebView regression check: CookieManager wipe recovery,
                     // empty #ulTemporada + bare temporada=N fragment series loading, and movie ?p=<id> loadLinks.
                     verifyVerifiedSessionFlows(context)
