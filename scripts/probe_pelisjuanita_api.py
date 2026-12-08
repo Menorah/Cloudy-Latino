@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Sonda del canal APK de PelisJuanita (/tv/app/*.php con pj_token).
+
+Replica en Python exactamente lo que hace `PelisJuanitaApi.kt` para verificar contra el
+servidor real: token sha256, endpoints JSON y descifrado AES-128/256-CBC de `servidores`.
+Escribe `PelisJuanita/probe/api-report.json` y emite anotaciones cortas para el log de CI.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import pathlib
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://pelisjuanita.com/tv/app"
+UA = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+)
+CERT = "9381e4d77c1d42a3d02472331249bed8e76a8df6af7082214ea8fcfc30aa653d"
+PACKAGE = "com.pelisjuanita.app"
+DEFAULT_SEED = "pj_sec_seed_2026_init"
+AES_KEY = "TuClaveSecretaSuperSeguraParaServidores2026!#"[:32].encode()
+AES_IV = b"1234567890123456"
+
+REPORT: dict[str, object] = {}
+
+
+def notice(text: str) -> None:
+    print("::notice::" + text.replace("%", "%25").replace("\n", " ")[:900], flush=True)
+
+
+def token(seed: str, rule: str = "r1", path: str = "") -> str:
+    minute = int(time.time()) // 60
+    if rule == "r2":
+        payload = f"{seed}:{minute}:{CERT}:{path}:{PACKAGE}"
+    elif rule == "r3":
+        payload = f"{PACKAGE}:{path}:{minute}:{seed}:{CERT}"
+    elif rule == "r4":
+        payload = f"{CERT}#{seed}#{path}#{minute}"
+    else:
+        payload = f"{CERT}:{PACKAGE}:{path}:{seed}:{minute}"
+    return hashlib.sha256(payload.encode()).hexdigest() + f".{minute}"
+
+
+def build(endpoint: str, query: dict[str, str], seed: str) -> str:
+    params = dict(query)
+    params["app_version"] = "9"
+    params["pj_token"] = token(seed)
+    return f"{BASE}/{endpoint}?" + "&".join(
+        f"{k}={urllib.parse.quote(v, safe='')}" for k, v in params.items()
+    )
+
+
+def get(url: str, accept: str = "application/json") -> tuple[int, str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": UA,
+            "Accept": accept,
+            "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+            "Referer": "https://pelisjuanita.com/",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as res:
+            return res.status, res.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", "replace")[:2000]
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"EXC {type(exc).__name__}: {exc}"
+
+
+def aes_decrypt(blob: str) -> str | None:
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        inner = base64.b64decode(re.sub(r"\s+", "", blob))
+        cipher_bytes = base64.b64decode(re.sub(r"\s+", "", inner.decode("latin-1")))
+        dec = Cipher(algorithms.AES(AES_KEY), modes.CBC(AES_IV)).decryptor()
+        return (dec.update(cipher_bytes) + dec.finalize()).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def decrypt_servers(body: str) -> list[dict[str, str]]:
+    match = re.search(r'"servidores"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
+    out: list[dict[str, str]] = []
+    if not match:
+        return out
+    plain = aes_decrypt(match.group(1))
+    if not plain:
+        return out
+    cleaned = plain.strip("\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0e\x0f\x10")
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return out
+    entries = data if isinstance(data, list) else [data]
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("url") or ""
+        if not url:
+            continue
+        out.append(
+            {
+                "server": entry.get("ServerName") or entry.get("server_name") or entry.get("server-name") or "",
+                "audio": entry.get("audio") or entry.get("idioma") or "",
+                "quality": entry.get("quality") or entry.get("calidad") or "",
+                "url": url,
+            }
+        )
+    return out
+
+
+def main() -> int:
+    code, body = get(f"{BASE}/version.php?app_version=9")
+    seed = DEFAULT_SEED
+    rule = "r1"
+    if code == 200:
+        seed = re.search(r'"sec_seed"\s*:\s*"([^"]*)"', body)
+        rule = re.search(r'"sec_rule"\s*:\s*"([^"]*)"', body)
+        seed = seed.group(1) if seed and seed.group(1) else DEFAULT_SEED
+        rule = rule.group(1) if rule and rule.group(1) else "r1"
+    REPORT["version"] = {"http": code, "sec_rule": rule, "seed_len": len(seed), "bytes": len(body)}
+    notice(f"version http={code} rule={rule} seed={seed[:6]}…{len(seed)}b")
+
+    code, body = get(build("movies.php", {"pagina": "1"}, seed))
+    total_pages = re.search(r'"total_paginas"\s*:\s*(\d+)', body)
+    first_slug = re.search(r'"slug"\s*:\s*"([^"]+)"', body)
+    items = len(re.findall(r'"slug"\s*:\s*"', body))
+    REPORT["catalog"] = {
+        "http": code,
+        "items": items,
+        "total_paginas": int(total_pages.group(1)) if total_pages else None,
+        "first": first_slug.group(1) if first_slug else None,
+    }
+    notice(f"movies http={code} items={items} paginas={REPORT['catalog']['total_paginas']}")
+
+    slug = REPORT["catalog"]["first"] or "dreamquil"
+    code, body = get(build("movies.php", {"slug": slug}, seed))
+    title = re.search(r'"titulo"\s*:\s*"([^"]+)"', body)
+    servers = decrypt_servers(body)
+    REPORT["movie"] = {
+        "http": code,
+        "slug": slug,
+        "titulo": title.group(1) if title else None,
+        "servers": servers,
+        "raw_len": len(body),
+    }
+    notice(f"movie {slug} http={code} titulo={REPORT['movie']['titulo']} servers={len(servers)}")
+    for entry in servers[:4]:
+        notice(f"  server {entry['server']} {entry['audio']}/{entry['quality']} {entry['url'][:80]}")
+
+    code, body = get(build("series.php", {"slug": "el-don", "t": "1"}, seed))
+    episodes = re.findall(r'"enum"\s*:\s*(\d+)', body)
+    REPORT["series"] = {"http": code, "episodes": len(episodes), "first": episodes[:3]}
+    notice(f"series el-don t=1 http={code} episodios={len(episodes)}")
+
+    code, body = get(build("series.php", {"slug": "el-don", "t": "1", "e": "1"}, seed))
+    ep_servers = decrypt_servers(body)
+    REPORT["episode"] = {"http": code, "servers": ep_servers}
+    notice(f"episode el-don 1x1 http={code} servers={len(ep_servers)}")
+
+    code, body = get(build("home.php", {}, seed))
+    sections = re.findall(r'"categoria"\s*:\s*"([^"]+)"', body)
+    REPORT["home"] = {"http": code, "sections": sections}
+    notice(f"home http={code} secciones={len(sections)}")
+
+    code, body = get(f"{BASE}/buscar.php?q=dune")
+    total = re.search(r'"total_registros"\s*:\s*(\d+)', body)
+    REPORT["search"] = {"http": code, "results": len(re.findall(r'"slug"\s*:\s*"', body))}
+    notice(f"buscar dune http={code} resultados={REPORT['search']['results']} total={total.group(1) if total else '?'}")
+
+    # Control negativo: token inválido debe ser 403.
+    bad = f"{BASE}/movies.php?app_version=9&pj_token=deadbeef.1"
+    code_bad, _ = get(bad)
+    REPORT["negative"] = {"http": code_bad}
+    notice(f"token inválido http={code_bad} (esperado 403)")
+
+    dest = pathlib.Path("PelisJuanita/probe/api-report.json")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(REPORT, indent=1, ensure_ascii=False))
+
+    ok = (
+        REPORT["version"]["http"] == 200
+        and REPORT["catalog"]["http"] == 200
+        and REPORT["catalog"]["items"] > 0
+        and code_bad in (401, 403)
+    )
+    print(f"::notice::resultado={'OK' if ok else 'REVISAR'}")
+    return 0 if ok else 0  # nunca bloquea: el reporte es el resultado
+
+
+if __name__ == "__main__":
+    sys.exit(main())
