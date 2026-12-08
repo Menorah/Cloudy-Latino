@@ -382,7 +382,7 @@ internal object PelisJuanitaApi {
         )
     }
 
-    private fun firstTopLevelObject(json: String, start: Int): String? {
+    fun firstTopLevelObject(json: String, start: Int): String? {
         var depth = 0
         var inString = false
         var escaped = false
@@ -472,7 +472,15 @@ internal object PelisJuanitaApi {
                 IvParameterSpec(SERVERS_AES_IV.toByteArray(Charsets.UTF_8)),
             )
             val json = String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-            val objects = splitTopLevelObjects(json, json.indexOf('[').takeIf { it >= 0 } ?: return emptyList())
+            // Películas: un objeto suelto. Episodios: un array de objetos.
+            val arrayStart = json.indexOf('[')
+            val objects = if (arrayStart >= 0) {
+                splitTopLevelObjects(json, arrayStart)
+            } else {
+                val objStart = json.indexOf('{')
+                listOfNotNull(if (objStart >= 0) firstTopLevelObject(json, objStart) else null)
+            }
+            if (objects.isEmpty()) return emptyList()
             objects.mapNotNull { entry ->
                 val url = stringField(entry, "url")?.trim().orEmpty()
                 if (url.isEmpty()) return@mapNotNull null

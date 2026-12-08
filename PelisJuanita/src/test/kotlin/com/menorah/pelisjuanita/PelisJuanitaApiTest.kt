@@ -39,7 +39,7 @@ class PelisJuanitaApiTest {
             rule = "r2",
             seed = "seed",
         )
-        val now = 120L * 60 // minuto 2
+        val now = 120L // minuto 2
         val r2 = PelisJuanitaApi.makeToken(base, path = "x", nowSeconds = now)
         assertEquals("${hex(sha("seed:2:cert:x:pkg"))}.2", r2)
         val r3 = PelisJuanitaApi.makeToken(base.copy(rule = "r3"), path = "x", nowSeconds = now)
@@ -152,12 +152,12 @@ class PelisJuanitaApiTest {
 
     @Test
     fun `movie server payload uses idioma and calidad keys`() {
-        // AES-CBC real (misma clave/IV del APK) con el formato de películas:
+        // Generado con la misma clave/IV del APK para cubrir el formato de películas:
         // {"idioma":"SUBTITULADA","calidad":"HD","server-name":"voesx"}
-        val blob = "dDQwdnZubEYwaC9HaEVwTlB0QnYzYVhaV1BjcTR0Ykg1UTdrOWNuQ3oxeTI1UWJmNHhnSG" +
-            "pqZkU5UVZPemJERnM1NFpCWmRPKzBGVTFzVjB2aUF1ZlUxVHdtc09uaU1LN3JsQkZTYWdF" +
-            "TlRndTB6NHQyWE1uSEN5aE0xdSttd3ZmTWJQazUxL3NuNTlQK2N0OTE4SE8ySUxlNXhaT2" +
-            "Q4MFBGTk55MW84bXB3Z0svK0hqZ2I0dHJoTFhyUVg1WjBC"
+        val blob = "dDQwdnZubEYwaC9HaEVwTlB0QnYzUk1YenNuZ1pONmtRaGdNaW0zZkhPQ09MbXZl" +
+            "UkNyclJiVzdxMmpCYnBycmtaSDJhYjBKSnhPUzlPbnVGcnl0RzVjSnVXUWNWTzVk" +
+            "ZERZVW56SVoxYTlvemRWa2dUZ2FDWlFPOWl1SFAvZ3RSY1h0S1J1S2hrcnRXdEFB" +
+            "bGp1VWlTSXVIcUtTUTNnU2NiVE91SElXSGI2ejEyRUpkRTVXZUgvRDdnT0t6bFVE"
         val servers = PelisJuanitaApi.decryptServerBlob(blob)
         assertEquals(1, servers.size)
         assertEquals("VOE", servers[0].serverName)
