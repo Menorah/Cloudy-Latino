@@ -3,23 +3,23 @@
   "http": 200,
   "sec_rule": "r1",
   "seed_len": 28,
-  "bytes": 313
+  "bytes": 312
  },
  "catalog": {
   "http": 200,
   "items": 30,
   "total_paginas": 173,
-  "first": "dreamquil"
+  "first": "ray-gunn"
  },
  "servers_shape": {
   "movie": {
    "shape": "string",
-   "len": 1196,
-   "prefix": "azcycnBLdjhHZXVMb3E4dk03MUhUWSs3MVpUeVF6SDlWcVExWVBOUXIrL095bjRxeE14NXZHRGhwUUNs",
+   "len": 888,
+   "prefix": "QzA4aTBoN3NLWlY1bndNaFBKUGxLbWluNHNDN1hXUXVnak81N054Z1FTVnVER1gybnh3UDJNZ3h5TStU",
    "html_escaped": false,
    "single_base64": true,
-   "single_preview": "[{\"id\":324689,\"slug\":\"dreamquil\",\"url\":\"https:\\/\\/voe.sx\\/e\\/vmx1lbdlj2os\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"HD\",\"server-name\":\"voesx\",\"ServerName\":\"VOE\"},{\"id\"",
-   "servers_single": 4
+   "single_preview": "[{\"id\":324720,\"slug\":\"ray-gunn\",\"url\":\"https:\\/\\/voe.sx\\/e\\/utlkca4pdgtl\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"CAM\",\"server-name\":\"VOE\",\"ServerName\":\"VOE\"},{\"id\":3",
+   "servers_single": 3
   },
   "episode": {
    "shape": "array",
@@ -29,35 +29,29 @@
  },
  "movie": {
   "http": 200,
-  "slug": "dreamquil",
-  "titulo": "DreamQuil",
+  "slug": "ray-gunn",
+  "titulo": "Ray Gunn",
   "servers": [
    {
     "server": "VOE",
     "audio": "SUBTITULADA",
-    "quality": "HD",
-    "url": "https://voe.sx/e/vmx1lbdlj2os"
+    "quality": "CAM",
+    "url": "https://voe.sx/e/utlkca4pdgtl"
    },
    {
-    "server": "DOOD",
+    "server": "LULUSTREAM",
     "audio": "SUBTITULADA",
-    "quality": "HD",
-    "url": "https://doodstream.com/e/994kout61d5u"
-   },
-   {
-    "server": "STREAMWISH",
-    "audio": "SUBTITULADA",
-    "quality": "HD",
-    "url": "https://streamwish.to/e/waa5b1vexl0e"
+    "quality": "CAM",
+    "url": "https://lulustream.com/e/lk6eq8hqtpei"
    },
    {
     "server": "VIDARA",
     "audio": "SUBTITULADA",
-    "quality": "HD",
-    "url": "https://vidara.to/e/bWfZo3GyFdPsJ"
+    "quality": "CAM",
+    "url": "https://vidara.to/e/SjCql3hxQr7i7"
    }
   ],
-  "raw_len": 2387
+  "raw_len": 1923
  },
  "series": {
   "http": 200,
@@ -222,6 +216,38 @@
  "search": {
   "http": 200,
   "results": 12
+ },
+ "param_variants": {
+  "orden-recientes": {
+   "http": 200,
+   "items": 30,
+   "first": "ray-gunn",
+   "total": "5171"
+  },
+  "orden-estrenos": {
+   "http": 200,
+   "items": 30,
+   "first": "persiguiendo-a-michael",
+   "total": "22651"
+  },
+  "filtro-recientes": {
+   "http": 200,
+   "items": 30,
+   "first": "ray-gunn",
+   "total": "5171"
+  },
+  "filtro-estrenos": {
+   "http": 200,
+   "items": 30,
+   "first": "ray-gunn",
+   "total": "5171"
+  },
+  "solo-pagina": {
+   "http": 200,
+   "items": 30,
+   "first": "ray-gunn",
+   "total": "5171"
+  }
  },
  "negative": {
   "http": 403
