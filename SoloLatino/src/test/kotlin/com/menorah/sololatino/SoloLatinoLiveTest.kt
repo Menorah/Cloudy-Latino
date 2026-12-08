@@ -68,7 +68,7 @@ class SoloLatinoLiveTest {
                 "Cloudflare retó la petición a $url; ejecuta desde una IP residencial",
                 !SoloLatinoMarkup.isCloudflareChallenge(res.code, body, res.header("cf-mitigated")),
             )
-            return res.header("Date") to body
+            return (res.header("Date") ?: "") to body
         }
     }
 
