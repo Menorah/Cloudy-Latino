@@ -1222,7 +1222,7 @@ class PelisJuanitaProvider internal constructor(
                 async(Dispatchers.IO) {
                     linkGate.withPermit {
                         // Vidsrc/vsembed necesitan WebView + Turnstile (~20-35 s); el resto responde antes.
-                        val budgetMs = if (isVidsrcSource(source)) 45_000L else 24_000L
+                        val budgetMs = if (isVidsrcSource(source)) 36_000L else 24_000L
                         withTimeoutOrNull(budgetMs) {
                             val links = resolveSingleSource(source, subtitleCallback)
                             for (link in links) {
