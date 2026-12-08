@@ -160,6 +160,32 @@ jobs:
                   for hit in re.findall(r'["\']([^"\']{3,80}\.(?:php|json))["\']', body7)[:10]:
                       print("::notice::swish.js endpoint=" + hit)
 
+          # --- 7. Página real de stellar (con token vs=) y sus JS (vsdec.js) ---
+          src = None
+          if api_path:
+              api_url2 = api_path if api_path.startswith("http") else "https://vsembed.ru" + api_path
+              st_a, body_a = fetch(api_url2, referer=page, origin="https://vsembed.ru")
+              try:
+                  src = json.loads(body_a).get("src")
+              except Exception:  # noqa: BLE001
+                  mm = re.search(r'"src"\s*:\s*"([^"]+)"', body_a)
+                  src = mm.group(1) if mm else None
+              print("::notice::stellar src=" + str(src)[:180].replace("%", "%25"))
+          if src:
+              st_s, body_s = fetch(src, referer=page, origin="https://vsembed.ru")
+              report("stellar-fresh", st_s, body_s, "stellar-fresh.html")
+              base = src.rsplit("/", 1)[0]
+              for js in re.findall(r'<script[^>]+src="([^"]+)"', body_s)[:14]:
+                  if js.startswith("http"):
+                      u = js
+                  elif js.startswith("/"):
+                      u = "https://stellarconductornexus.com" + js
+                  else:
+                      u = base + "/" + js
+                  stj, bj = fetch(u, referer=src)
+                  name = re.sub(r"[^A-Za-z0-9._-]", "_", u.rsplit("/", 1)[-1])[:60] or "script.js"
+                  report("stellar-js:" + name, stj, bj, "stellar-js-" + name)
+
           pathlib.Path("Cuevana3v/probe/hosts-report.json").write_text(
               json.dumps(out, indent=1, ensure_ascii=False)
           )
