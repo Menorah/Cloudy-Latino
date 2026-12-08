@@ -324,6 +324,21 @@ def main() -> int:
     else:
         notice("vimeos master no encontrado en el HTML del POST")
 
+    # 2f) Guard del player de Vimeos: el master.m3u8 exige algo más (403 en los 3 intentos).
+    for label, js_url in (
+        ("xvs-guard", "https://vimeos.net/js/xvs-playback-guard-02p.js"),
+        ("xvs-embed-js", "https://vimeos.net/la/video_embed.js?v=embed1"),
+    ):
+        jcode, jfinal, jbody = fetch(js_url, referer=vimeus_movie)
+        REPORT[label] = {"http": jcode, "bytes": len(jbody), "body": jbody[:4000]}
+        notice(f"{label} http={jcode} bytes={len(jbody)}")
+        if "credential" in jbody or "m3u8" in jbody:
+            snippet = re.sub(r"\s+", " ", jbody)
+            for keyword in ("credential", "fetch(", "XMLHttpRequest", "cookie", "setRequestHeader"):
+                idx = snippet.find(keyword)
+                if idx >= 0:
+                    notice(f"{label} {keyword}: {snippet[max(0, idx - 120):idx + 200]}")
+
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
     try:
         servers = real_servers()
