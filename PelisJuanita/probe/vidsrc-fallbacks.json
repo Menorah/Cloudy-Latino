@@ -1,0 +1,247 @@
+{
+  "vidsrc_api": {
+    "meta": {
+      "http": 200,
+      "bytes": 492,
+      "m3u8": 0,
+      "json": true,
+      "words": [
+        "stream",
+        "url"
+      ],
+      "preview": "{\"status_code\":\"200\",\"data\":{\"title\":\"Unholy Night 2026\",\"imdb_id\":\"tt39386269\",\"file_name\":\"Unholy Night (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Unholy.Night.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4\",\"stream_urls_api_host\":\"meditationandmen"
+    },
+    "meta_lang": {
+      "http": 200,
+      "bytes": 492,
+      "m3u8": 0,
+      "json": true,
+      "words": [
+        "stream",
+        "url"
+      ],
+      "preview": "{\"status_code\":\"200\",\"data\":{\"title\":\"Unholy Night 2026\",\"imdb_id\":\"tt39386269\",\"file_name\":\"Unholy Night (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Unholy.Night.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4\",\"stream_urls_api_host\":\"meditationandmen"
+    },
+    "streams_no_token": {
+      "http": 403,
+      "bytes": 49,
+      "m3u8": 0,
+      "json": true,
+      "words": [],
+      "preview": "{\"status_code\":\"403\",\"error\":\"invalid api token\"}"
+    },
+    "streams_empty_token": {
+      "http": 403,
+      "bytes": 49,
+      "m3u8": 0,
+      "json": true,
+      "words": [],
+      "preview": "{\"status_code\":\"403\",\"error\":\"invalid api token\"}"
+    },
+    "streams_null_token": {
+      "http": 403,
+      "bytes": 49,
+      "m3u8": 0,
+      "json": true,
+      "words": [],
+      "preview": "{\"status_code\":\"403\",\"error\":\"invalid api token\"}"
+    },
+    "streams_src_token": {
+      "http": 403,
+      "bytes": 49,
+      "m3u8": 0,
+      "json": true,
+      "words": [],
+      "preview": "{\"status_code\":\"403\",\"error\":\"invalid api token\"}"
+    },
+    "meta_sub": {
+      "http": 200,
+      "bytes": 492,
+      "m3u8": 0,
+      "json": true,
+      "words": [
+        "stream",
+        "url"
+      ],
+      "preview": "{\"status_code\":\"200\",\"data\":{\"title\":\"Unholy Night 2026\",\"imdb_id\":\"tt39386269\",\"file_name\":\"Unholy Night (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Unholy.Night.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4\",\"stream_urls_api_host\":\"meditationandmen"
+    }
+  },
+  "vidrock": {
+    "encoded": "WR5dxgRuSJnbMhtTx4RthA",
+    "url": "https://vidrock.net/api/movie/WR5dxgRuSJnbMhtTx4RthA",
+    "https://vidrock.net/": {
+      "http": 200,
+      "bytes": 793,
+      "m3u8": 0,
+      "json": true,
+      "words": [
+        "url"
+      ],
+      "preview": "{\"Nova\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Atlas\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Astra\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Orion\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Luna\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":",
+      "servers": {
+        "Nova": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Atlas": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Astra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Orion": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Luna": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Lyra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Elara": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Vega": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Aether": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Solara": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Altair": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Cyra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Seren": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Aeris": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Vela": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        }
+      }
+    },
+    "https://vidrock.net/embed/movie/1629109": {
+      "http": 200,
+      "bytes": 793,
+      "m3u8": 0,
+      "json": true,
+      "words": [
+        "url"
+      ],
+      "preview": "{\"Nova\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Atlas\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Astra\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Orion\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":\"\"},\"Luna\":{\"url\":\"\",\"language\":\"\",\"flag\":\"\",\"type\":",
+      "servers": {
+        "Nova": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Atlas": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Astra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Orion": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Luna": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Lyra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Elara": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Vega": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Aether": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Solara": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Altair": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Cyra": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Seren": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Aeris": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        },
+        "Vela": {
+          "url": "",
+          "type": "",
+          "lang": ""
+        }
+      }
+    }
+  }
+}
