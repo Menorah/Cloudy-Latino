@@ -101,7 +101,16 @@ class PelisJuanitaProvider internal constructor(
 
     private suspend fun <T> withAppApi(block: suspend (PelisJuanitaAppApi) -> T?): T? {
         val api = appApiOrNull() ?: return null
-        return runCatching { block(api) }.getOrNull()
+        return try {
+            block(api)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // El canal de la app es opcional: si falla se usa el flujo web. Se deja traza para
+            // poder diagnosticar desde Ajustes > Diagnóstico y desde `adb logcat`.
+            android.util.Log.w("PelisJuanita", "canal app: ${t.message}")
+            null
+        }
     }
 
     private fun toSearchResponse(item: PelisJuanitaAppCatalogItem): SearchResponse {

@@ -2,6 +2,7 @@ package com.menorah.pelisjuanita
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
@@ -97,14 +98,14 @@ class PelisJuanitaApiLiveTest {
         )
 
         // 3. Serie: episodios y servidores del primer episodio (llegan como array de blobs).
-        val episodes = api.fetchSeasonEpisodes("el-don", 1)
+        val episodes = runBlocking { api.fetchSeasonEpisodes("el-don", 1) }
         assertTrue("serie sin episodios", episodes.isNotEmpty())
-        val episodeServers = api.fetchEpisodeServers("el-don", 1, 1)
+        val episodeServers = runBlocking { api.fetchEpisodeServers("el-don", 1, 1) }
         assertTrue("episodio 1x1 sin servidores descifrados", episodeServers.isNotEmpty())
         println("PJAPI series=el-don episodes=${episodes.size} episodeServers=${episodeServers.size}")
 
         // 4. Búsqueda firmada y control negativo del token.
-        val search = api.search("dune", 1)
+        val search = runBlocking { api.search("dune", 1) }
         assertTrue("buscar.php sin resultados", search.items.isNotEmpty())
         println("PJAPI search=${search.items.size}")
 

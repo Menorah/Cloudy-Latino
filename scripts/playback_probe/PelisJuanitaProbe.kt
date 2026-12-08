@@ -53,7 +53,8 @@ object PlaybackProbe {
             try {
                 delay(4000)
                 withTimeout(660_000) {
-                    val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore())
+                    val appApi = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
+                    val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
                     val started = android.os.SystemClock.elapsedRealtime()
                     val homePages = withContext(Dispatchers.IO) {
