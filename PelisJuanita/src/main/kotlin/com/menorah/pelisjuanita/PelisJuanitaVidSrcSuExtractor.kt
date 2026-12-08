@@ -697,6 +697,14 @@ internal object PelisJuanitaVidSrcSuParser {
         .configure(JsonParser.Feature.ALLOW_UNQUOTED_FIELD_NAMES, true)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
+    /** Id de TMDB que viaja en las URLs de vsembed (`?tmdb=1629109`). */
+    fun tmdbIdOf(url: String): String? =
+        Regex("[?&]tmdb=(\\d+)").find(url)?.groupValues?.get(1)
+
+    /** Id de IMDb si viniera en la URL (los mirrors aceptan `imdb=`). */
+    fun imdbIdOf(url: String): String? =
+        Regex("(tt\\d{6,})").find(url)?.groupValues?.get(1)
+
     fun isVidsrcEmbedUrl(url: String): Boolean {
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
