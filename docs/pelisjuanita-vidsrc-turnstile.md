@@ -112,9 +112,16 @@ Chromium viejo (sin Play Store que lo actualice) y no puede parsear el JS modern
 
 ## Qué hacer si en un móvil concreto sigue sin salir nada
 
-```bash
-adb logcat -s CSPlaybackProbe:I | grep vidsrc:
+Desde v16 las trazas van al logcat del propio móvil con la etiqueta `PelisJuanita`, así que se
+pueden leer sin PC (por ejemplo con Shizuku/ashell):
+
+```sh
+logcat -c    # limpia
+# reproduce la película en CloudStream y espera al aviso
+logcat -d -s PelisJuanita:I | grep -iE "primesrc|webview|verify="
 ```
+
+Con PC: `adb logcat -s PelisJuanita:I | grep -iE "primesrc|webview|verify="`.
 
 * `webview sin resultado (timeout o error)` + `verify=0`: el WebView del móvil tampoco resolvió el
   reto (System WebView antiguo). Actualizar «Android System WebView» / «Chrome» en el móvil.
