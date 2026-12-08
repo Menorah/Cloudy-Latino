@@ -599,6 +599,47 @@ def main() -> int:
                     }
                     notice(f"vsembed stream-api2 http={scode2} bytes={len(sbody2)} m3u8={sbody2.count('.m3u8')}")
 
+    # 2i) Mirrors del multi-player: ¿alguno entrega HLS por HTTP sin Turnstile?
+    mirrors: dict[str, object] = {}
+    for label, url in (
+        ("2embed", "https://2embed.stream/embed/movie/1629109"),
+        ("vidrift", "https://embed.vidrift.net/embed/movie/1629109"),
+        ("vidnest", "https://vidnest.pro/movie/1629109"),
+        ("vidcore", "https://vidcore.net/movie/1629109"),
+        ("nxsha", "https://nxsha.space/embed/movie/1629109"),
+        ("vidfast", "https://vidfast.vc/movie/1629109"),
+        ("vidrock", "https://vidrock.net/embed/movie/1629109"),
+        ("primesrc", "https://primesrc.me/embed/movie/1629109"),
+    ):
+        mcode, mfinal, mbody = fetch(url, referer=MAIN + "/")
+        info: dict[str, object] = {
+            "url": url,
+            "http": mcode,
+            "bytes": len(mbody),
+            "m3u8": mbody.count(".m3u8"),
+            "iframes": re.findall(r'<iframe[^>]+src=["\']([^"\']+)["\']', mbody)[:4],
+            "config": "CONFIG" in mbody,
+            "ts": "turnstile" in mbody.lower(),
+            "api": sorted(set(re.findall(r"/(?:api|embed)/[A-Za-z0-9._-]+(?:\.php)?", mbody)))[:6],
+            "preview": re.sub(r"\s+", " ", mbody)[:260],
+        }
+        # Si hay iframe propio, seguirlo un nivel.
+        if info["iframes"]:
+            child = urllib.parse.urljoin(mfinal, str(info["iframes"][0]))
+            ccode, cfinal, cbody = fetch(child, referer=mfinal)
+            info["child"] = {
+                "url": child,
+                "http": ccode,
+                "bytes": len(cbody),
+                "m3u8": cbody.count(".m3u8"),
+                "config": "CONFIG" in cbody,
+                "preview": re.sub(r"\s+", " ", cbody)[:260],
+            }
+        mirrors[label] = info
+        notice(f"mirror {label} http={mcode} bytes={len(mbody)} m3u8={info['m3u8']} iframe={len(info['iframes'])}")
+        time.sleep(0.3)
+    REPORT["vidsrc_mirrors"] = mirrors
+
     REPORT["vsembed_flow"] = vs
 
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
