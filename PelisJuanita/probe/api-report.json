@@ -3,22 +3,22 @@
   "http": 200,
   "sec_rule": "r1",
   "seed_len": 28,
-  "bytes": 312
+  "bytes": 313
  },
  "catalog": {
   "http": 200,
   "items": 30,
   "total_paginas": 173,
-  "first": "ray-gunn"
+  "first": "the-fox"
  },
  "servers_shape": {
   "movie": {
    "shape": "string",
-   "len": 1484,
-   "prefix": "QzA4aTBoN3NLWlY1bndNaFBKUGxLbWluNHNDN1hXUXVnak81N054Z1FTVnVER1gybnh3UDJNZ3h5TStU",
+   "len": 1452,
+   "prefix": "TW4vcng1NUV2amJVY0YxSkFhRGIwSC9XbjZtem1YTTNxZ2c3d3dLR1VqYmhEL2ZScCtpQllpd3pEbFFZ",
    "html_escaped": false,
    "single_base64": true,
-   "single_preview": "[{\"id\":324720,\"slug\":\"ray-gunn\",\"url\":\"https:\\/\\/voe.sx\\/e\\/utlkca4pdgtl\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"CAM\",\"server-name\":\"VOE\",\"ServerName\":\"VOE\"},{\"id\":3",
+   "single_preview": "[{\"id\":324827,\"slug\":\"the-fox\",\"url\":\"https:\\/\\/voe.sx\\/e\\/l7lvdlc3a0ym\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"CAM\",\"server-name\":\"VOE\",\"ServerName\":\"VOE\"},{\"id\":32",
    "servers_single": 5
   },
   "episode": {
@@ -29,41 +29,41 @@
  },
  "movie": {
   "http": 200,
-  "slug": "ray-gunn",
-  "titulo": "Ray Gunn",
+  "slug": "the-fox",
+  "titulo": "The Fox",
   "servers": [
    {
     "server": "VOE",
     "audio": "SUBTITULADA",
     "quality": "CAM",
-    "url": "https://voe.sx/e/utlkca4pdgtl"
-   },
-   {
-    "server": "LULUSTREAM",
-    "audio": "SUBTITULADA",
-    "quality": "CAM",
-    "url": "https://lulustream.com/e/lk6eq8hqtpei"
-   },
-   {
-    "server": "VIDARA",
-    "audio": "SUBTITULADA",
-    "quality": "CAM",
-    "url": "https://vidara.to/e/SjCql3hxQr7i7"
+    "url": "https://voe.sx/e/l7lvdlc3a0ym"
    },
    {
     "server": "DOOD",
     "audio": "SUBTITULADA",
     "quality": "CAM",
-    "url": "https://playmogo.com/e/c5seszj2ncfi"
+    "url": "https://playmogo.com/e/xvfb2lcx8uzw"
+   },
+   {
+    "server": "LULUSTREAM",
+    "audio": "SUBTITULADA",
+    "quality": "CAM",
+    "url": "https://lulustream.com/e/b9vyupe8wyro"
+   },
+   {
+    "server": "VIDARA",
+    "audio": "SUBTITULADA",
+    "quality": "CAM",
+    "url": "https://vidara.to/e/c0TawVYZ0xlPK"
    },
    {
     "server": "UNKNOWN",
     "audio": "SUBTITULADA",
     "quality": "CAM",
-    "url": "https://savefiles.com/e/i8alzi6pvf3t"
+    "url": "https://savefiles.com/e/l8bbf4wzmz20"
    }
   ],
-  "raw_len": 2520
+  "raw_len": 2378
  },
  "series": {
   "http": 200,
@@ -233,32 +233,32 @@
   "orden-recientes": {
    "http": 200,
    "items": 30,
-   "first": "ray-gunn",
-   "total": "5171"
+   "first": "the-fox",
+   "total": "5174"
   },
   "orden-estrenos": {
    "http": 200,
    "items": 30,
    "first": "persiguiendo-a-michael",
-   "total": "22651"
+   "total": "22654"
   },
   "filtro-recientes": {
    "http": 200,
    "items": 30,
-   "first": "ray-gunn",
-   "total": "5171"
+   "first": "the-fox",
+   "total": "5174"
   },
   "filtro-estrenos": {
    "http": 200,
    "items": 30,
-   "first": "ray-gunn",
-   "total": "5171"
+   "first": "the-fox",
+   "total": "5174"
   },
   "solo-pagina": {
    "http": 200,
    "items": 30,
-   "first": "ray-gunn",
-   "total": "5171"
+   "first": "the-fox",
+   "total": "5174"
   }
  },
  "home_parsed_keys": [
@@ -307,26 +307,26 @@
    "items": 20,
    "slugs": [
     "sin-senos-si-hay-paraiso",
-    "kyouran-reijou-nia-liston-byoujaku-reijou-ni-tensei-shita-kamigoroshi-no-bujin-no-karei-naru-musouroku",
-    "cats-eyes"
+    "oobah-timando-por-un-mundo-mejor",
+    "como-robar-un-banco"
    ]
   },
   {
    "name": "Series Favoritas",
    "items": 20,
    "slugs": [
-    "en-el-barro",
-    "spartacus-house-of-ashur",
-    "envidiosa"
+    "valle-salvaje",
+    "bridgerton",
+    "cobra-kai-2018"
    ]
   },
   {
    "name": "Últimas Películas Agregadas",
    "items": 20,
    "slugs": [
-    "ray-gunn",
-    "dreamquil",
-    "maserati-the-brothers"
+    "the-fox",
+    "the-eyes-of-others",
+    "hollywoods"
    ]
   },
   {
@@ -410,7 +410,7 @@
   ]
  },
  "item_genero": {
-  "movie": "Animación, Ciencia ficción, Crimen, Misterio",
+  "movie": "Comedia, Fantasía",
   "series": "Drama"
  },
  "section_variants": {
@@ -441,22 +441,22 @@
     "http": 200,
     "items": 30,
     "first": [
-     "ray-gunn",
-     "dreamquil",
-     "maserati-the-brothers"
+     "the-fox",
+     "the-eyes-of-others",
+     "hollywoods"
     ],
-    "total": 5171,
+    "total": 5174,
     "same_as_baseline": true
    },
    "genre-accion": {
     "http": 200,
     "items": 30,
     "first": [
-     "ray-gunn",
-     "dreamquil",
-     "maserati-the-brothers"
+     "the-fox",
+     "the-eyes-of-others",
+     "hollywoods"
     ],
-    "total": 5171,
+    "total": 5174,
     "same_as_baseline": true
    },
    "genero-id28": {
@@ -470,9 +470,9 @@
     "http": 200,
     "items": 15,
     "first": [
+     "la-odisea-2026",
      "spider-man-un-nuevo-dia",
-     "los-juegos-del-hambre-amanecer-en-la-cosecha",
-     "clayface"
+     "los-juegos-del-hambre-amanecer-en-la-cosecha"
     ],
     "total": 20001,
     "same_as_baseline": false
@@ -485,18 +485,18 @@
      "the-perfect-christmas-date",
      "las-cinco-calaveras"
     ],
-    "total": 22651,
+    "total": 22654,
     "same_as_baseline": false
    },
    "orden-recientes": {
     "http": 200,
     "items": 30,
     "first": [
-     "ray-gunn",
-     "dreamquil",
-     "maserati-the-brothers"
+     "the-fox",
+     "the-eyes-of-others",
+     "hollywoods"
     ],
-    "total": 5171,
+    "total": 5174,
     "same_as_baseline": true
    }
   },
@@ -656,7 +656,7 @@
   "comedia": {
    "http": 200,
    "items": 30,
-   "total": 6497,
+   "total": 6498,
    "first": [
     "persiguiendo-a-michael",
     "diary-of-a-wimpy-kid-christmas-the-getaway"
@@ -682,7 +682,7 @@
   "drama": {
    "http": 200,
    "items": 30,
-   "total": 9122,
+   "total": 9123,
    "first": [
     "persiguiendo-a-michael",
     "las-cinco-calaveras"
@@ -695,7 +695,7 @@
   "fantasia": {
    "http": 200,
    "items": 30,
-   "total": 1965,
+   "total": 1966,
    "first": [
     "in-a-holidaze",
     "en-busca-del-saco-magico"
@@ -708,7 +708,7 @@
   "suspense": {
    "http": 200,
    "items": 30,
-   "total": 5857,
+   "total": 5858,
    "first": [
     "secretos",
     "las-nuevas-desventuras-de-cliff-booth"
@@ -721,10 +721,10 @@
   "terror": {
    "http": 200,
    "items": 30,
-   "total": 3887,
+   "total": 3888,
    "first": [
     "unholy-night",
-    "santaphobia"
+    "hollywoods"
    ],
    "generos": [
     "Terror, Comedia",
@@ -772,7 +772,7 @@
   "audio-latino": {
    "http": 200,
    "items": 30,
-   "total": 16311,
+   "total": 16312,
    "first": [
     "the-perfect-christmas-date",
     "diary-of-a-wimpy-kid-christmas-the-getaway"
@@ -781,10 +781,10 @@
   "idioma-latino": {
    "http": 200,
    "items": 30,
-   "total": 5171,
+   "total": 5174,
    "first": [
-    "ray-gunn",
-    "dreamquil"
+    "the-fox",
+    "the-eyes-of-others"
    ]
   },
   "plataforma-netflix": {
@@ -799,20 +799,20 @@
   "tipo-anime": {
    "http": 200,
    "items": 30,
-   "total": 5171,
+   "total": 5174,
    "first": [
-    "ray-gunn",
-    "dreamquil"
+    "the-fox",
+    "the-eyes-of-others"
    ]
   }
  },
  "populares_page2": {
   "movies.php": {
    "http": 200,
-   "items": 19,
+   "items": 18,
    "first": [
-    "duna-parte-dos",
-    "hermanastras"
+    "resident-evil",
+    "proyecto-fin-del-mundo"
    ],
    "total_paginas": "1001"
   },
@@ -820,8 +820,8 @@
    "http": 200,
    "items": 9,
    "first": [
-    "los-vigilantes",
-    "ozark"
+    "siempre-hay-sol-en-filadelfia",
+    "la-edad-dorada"
    ],
    "total_paginas": "1001"
   }
@@ -835,7 +835,7 @@
    },
    "http": 200,
    "items": 30,
-   "total": 16311,
+   "total": 16312,
    "first": [
     "the-perfect-christmas-date",
     "diary-of-a-wimpy-kid-christmas-the-getaway"
@@ -863,7 +863,7 @@
    },
    "http": 200,
    "items": 30,
-   "total": 9962,
+   "total": 9963,
    "first": [
     "persiguiendo-a-michael",
     "las-cinco-calaveras"
@@ -877,7 +877,7 @@
    },
    "http": 200,
    "items": 30,
-   "total": 12854,
+   "total": 12856,
    "first": [
     "the-gallerist",
     "unholy-night"
@@ -891,7 +891,7 @@
    },
    "http": 200,
    "items": 30,
-   "total": 3792,
+   "total": 3794,
    "first": [
     "el-don",
     "joya-sagrada"
@@ -1000,10 +1000,10 @@
    },
    "http": 200,
    "items": 30,
-   "total": 5171,
+   "total": 5174,
    "first": [
-    "ray-gunn",
-    "dreamquil"
+    "the-fox",
+    "the-eyes-of-others"
    ]
   },
   "pelis-genero-ciencia-ficcion": {
