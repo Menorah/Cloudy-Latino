@@ -1294,6 +1294,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 client = client,
                 pliUrl = captured.first,
                 playerOrigin = wvOrigin,
+                playerReferer = handshake.playerUrl,
                 streamHeaders = wvHeaders,
                 sourceName = sourceName,
                 callback = callback,
@@ -1542,26 +1543,38 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             client: OkHttpClient,
             pliUrl: String,
             playerOrigin: String,
+            playerReferer: String = "",
             streamHeaders: Map<String, String>,
             sourceName: String,
             callback: (ExtractorLink) -> Unit,
         ): Boolean {
+            val refererHeader = playerReferer.takeIf { it.isNotBlank() } ?: "$playerOrigin/"
             val m3u8Res = withTimeoutOrNull(5_000L) {
                 httpGetText(
                     client = client,
                     url = pliUrl,
-                    referer = "$playerOrigin/",
+                    referer = refererHeader,
                     origin = playerOrigin,
                     userAgent = streamHeaders["User-Agent"] ?: DESKTOP_USER_AGENT,
                     accept = "*/*",
                 )
-            } ?: return false
-            if (m3u8Res.code !in 200..299 || !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)) {
-                return false
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "m3u8 http=${m3u8Res?.code} bytes=${m3u8Res?.body?.length ?: 0} " +
+                    "ext=${m3u8Res?.body?.contains("#EXTM3U", ignoreCase = true) ?: false}",
+            )
+            if (m3u8Res == null || m3u8Res.code !in 200..299 ||
+                !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)
+            ) {
+                // El CDN puede exigir cookies de la sesión del WebView o no aceptar nuestra
+                // petición; se entrega la URL tal cual para que la pida el propio reproductor
+                // de CloudStream, que sí envía estas cabeceras.
+                emitDirectPli(pliUrl, refererHeader, streamHeaders, sourceName, callback)
+                return true
             }
 
             val body = m3u8Res.body
-            val referer = "$playerOrigin/"
+            val referer = refererHeader
             val hasSeparateAudio = body.contains("#EXT-X-MEDIA:TYPE=AUDIO", ignoreCase = true)
             if (!hasSeparateAudio && body.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
                 val variants = withTimeoutOrNull(4_500L) {
@@ -1599,6 +1612,25 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 },
             )
             return true
+        }
+
+        private suspend fun emitDirectPli(
+            pliUrl: String,
+            referer: String,
+            streamHeaders: Map<String, String>,
+            sourceName: String,
+            callback: (ExtractorLink) -> Unit,
+        ) {
+            val guessed = Regex("""[^0-9](\d{3,4})p""").find(pliUrl)?.groupValues?.get(1)?.toIntOrNull()
+            val quality = guessed?.let { getQualityFromName(it.toString()) } ?: Qualities.P1080.value
+            callback(
+                newExtractorLink(sourceName, sourceName, pliUrl, ExtractorLinkType.M3U8) {
+                    this.referer = referer
+                    this.headers = streamHeaders
+                    this.quality = quality
+                },
+            )
+            PelisJuanitaVidsrcDiag.log("emitido directo q=$quality ${pliUrl.take(120)}")
         }
 
         private suspend fun pickReachableSubtitleUrl(
