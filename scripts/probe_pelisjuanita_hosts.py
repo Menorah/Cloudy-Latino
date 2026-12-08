@@ -228,7 +228,7 @@ def main() -> int:
             "body": body[:2500],
         }
         srcs = ",".join(re.findall(r'<script[^>]+src="([^"]+)"', body)[:2])
-        notice(f"{variant} http={code} bytes={len(body)} m3u8={body.count('.m3u8')} src={src}")
+        notice(f"{variant} http={code} bytes={len(body)} m3u8={body.count('.m3u8')}")
         notice(f"{variant} src_detail={srcs}")
 
     # 2c) Savefiles: el host responde con desafío de Cloudflare; se prueban endpoints alternos.
