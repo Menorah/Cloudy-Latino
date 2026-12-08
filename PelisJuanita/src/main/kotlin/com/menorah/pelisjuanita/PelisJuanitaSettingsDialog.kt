@@ -304,6 +304,25 @@ internal object PelisJuanitaSettingsDialog {
             }
             content.addView(adultCheck)
 
+            // ---------------------------------------------------------------- 3c. Vidsrc
+            content.addView(sectionLabel("VIDSRC / TURNSTILE"))
+            content.addView(
+                bodyText(
+                    "Las películas cuyo único servidor es Vidsrc pasan por un reto de Cloudflare. " +
+                        "Si con la ventana oculta no aparecen enlaces, activa esto: la extensión " +
+                        "mostrará el reproductor mientras lo resuelve y podrás tocar la casilla.",
+                ),
+            )
+            val vidsrcCheck = CheckBox(activity).apply {
+                text = "Mostrar la ventana del reto de Vidsrc"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isChecked = PelisJuanitaPreferences.vidsrcShowPlayer(activity)
+                val padH = dp(16)
+                setPadding(padH, dp(4), padH, dp(4))
+            }
+            content.addView(vidsrcCheck)
+
             // ---------------------------------------------------------------- 4. AES servidores
 
             content.addView(sectionLabel("CIFRADO DE SERVIDORES (AES)"))
@@ -430,6 +449,7 @@ internal object PelisJuanitaSettingsDialog {
                 val config = collectConfig()
                 appApi.saveConfig(config)
                 PelisJuanitaPreferences.setShowAdult(activity, adultCheck.isChecked)
+                PelisJuanitaPreferences.setVidsrcShowPlayer(activity, vidsrcCheck.isChecked)
                 if (!silent) {
                     Toast.makeText(activity, "Ajustes guardados", Toast.LENGTH_SHORT).show()
                 }
