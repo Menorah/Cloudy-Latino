@@ -164,7 +164,7 @@ internal object SoloLatinoVoeDecoder {
 internal object SoloLatinoHls {
     private val RESOLUTION_HEIGHT_REGEX = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
 
-    fun emitHlsSafely(
+    suspend fun emitHlsSafely(
         sourceName: String,
         displayName: String,
         masterUrl: String,
@@ -452,7 +452,8 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
         if (!res.isSuccessful) return
 
         val doc = Jsoup.parse(res.text, res.url)
-        val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim().takeIf { it.isNotBlank() } ?: return
+        val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim()
+        if (inner.isNullOrBlank()) return
         val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
 
         SoloLatinoExtractorDispatcher.extract(
