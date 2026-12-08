@@ -19,6 +19,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import http.cookiejar
+
+COOKIES = http.cookiejar.CookieJar()
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(COOKIES))
 
 BASE = "https://pelisjuanita.com/tv/app"
 MAIN = "https://pelisjuanita.com"
@@ -54,7 +58,7 @@ def fetch(url: str, referer: str = MAIN + "/") -> tuple[int, str, str]:
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as res:
+        with OPENER.open(req, timeout=25) as res:
             body = res.read().decode("utf-8", "replace")
             return res.status, res.geturl(), body
     except urllib.error.HTTPError as exc:
@@ -80,6 +84,7 @@ def summarize(label: str, url: str, referer: str = MAIN + "/") -> dict[str, obje
         "file_key": bool(re.search(r"\bfile\s*:", body)),
         "iframe": len(re.findall(r"<iframe", body, re.I)),
         "preview": re.sub(r"\s+", " ", body)[:600],
+        "body": body[:3000],
     }
     REPORT.setdefault("hosts", {})[label] = info
     notice(
@@ -193,8 +198,56 @@ def main() -> int:
     for index, embed in enumerate(embeds[:3]):
         summarize(f"vimeus-embed-{index}", embed["url"], referer=final)
 
+    # 2b) Variantes del reproductor de Vimeos (el embed devuelve "Loading video" sin packer).
+    for variant, extra in (
+        ("vimeos-origin", {"Origin": "https://vimeus.net"}),
+        ("vimeos-xhr", {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/plain, */*"}),
+    ):
+        code, final, body = fetch(embeds[0]["url"] if embeds else vimeus_movie, referer=vimeus_movie)
+        req_headers = extra
+        try:
+            req = urllib.request.Request(
+                embeds[0]["url"] if embeds else vimeus_movie,
+                headers={
+                    "User-Agent": UA,
+                    "Referer": "https://vimeus.net/",
+                    "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+                    **req_headers,
+                },
+            )
+            with urllib.request.urlopen(req, timeout=25) as res:
+                body = res.read().decode("utf-8", "replace")
+                code = res.status
+        except Exception as exc:  # noqa: BLE001
+            code, body = 0, f"EXC {exc}"
+        REPORT.setdefault("vimeos_variants", {})[variant] = {
+            "http": code,
+            "bytes": len(body),
+            "m3u8": len(re.findall(r"\.m3u8", body)),
+            "script_src": re.findall(r'<script[^>]+src="([^"]+)"', body)[:4],
+            "body": body[:2500],
+        }
+        srcs = ",".join(re.findall(r'<script[^>]+src="([^"]+)"', body)[:2])
+        notice(f"{variant} http={code} bytes={len(body)} m3u8={body.count('.m3u8')} src={src}")
+        notice(f"{variant} src_detail={srcs}")
+
+    # 2c) Savefiles: el host responde con desafío de Cloudflare; se prueban endpoints alternos.
+    sf_code = "lpkobe2ki65z"
+    for label, url in (
+        ("savefiles-api", f"https://savefiles.com/api/source/{sf_code}"),
+        ("savefiles-dl", f"https://savefiles.com/dl?op=view&file_code={sf_code}"),
+        ("savefiles-v", f"https://savefiles.com/v/{sf_code}"),
+        ("savefiles-e-post", f"https://savefiles.com/e/{sf_code}"),
+    ):
+        summarize(label, url)
+        time.sleep(0.4)
+
     # 3) Enlaces reales de la API (por si las muestras fijas caducaron).
-    servers = real_servers()
+    try:
+        servers = real_servers()
+    except Exception as exc:  # noqa: BLE001
+        servers = []
+        notice(f"real_servers EXC {type(exc).__name__}: {exc}")
     REPORT["live_servers"] = servers[:12]
     notice("servidores reales=" + ",".join(f"{s['server']}:{s['url'][:40]}" for s in servers[:6]))
     for index, srv in enumerate(servers[:4]):
