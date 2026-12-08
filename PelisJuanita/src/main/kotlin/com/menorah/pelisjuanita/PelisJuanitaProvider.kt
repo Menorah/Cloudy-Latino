@@ -38,6 +38,7 @@ class PelisJuanitaProvider(
     override val loadLinksTimeoutMs: Long? = 60_000L
 
     override val mainPage = mainPageOf(
+        "apk:estrenos" to "Estrenos (APK)",
         "pelis:estrenos:" to "Películas Estrenos",
         "pelis:ultimas-agregadas:" to "Últimas Películas",
         "pelis:populares:" to "Películas Populares",
@@ -91,6 +92,7 @@ class PelisJuanitaProvider(
         publicCatalogCache.clear()
         movieIdCache.clear()
         seriesIdCache.clear()
+        seedInfoCache = null
     }
 
     private data class FetchedSitePage(
@@ -99,6 +101,188 @@ class PelisJuanitaProvider(
         val text: String,
         val gated: Boolean,
     )
+
+    // ------------------------------------------------------------------
+    // Canal APK (token pj_token). Reemplaza el captcha web cuando se activa.
+    // ------------------------------------------------------------------
+
+    private data class ApkFetch(
+        val code: Int,
+        val text: String,
+    ) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    @Volatile
+    private var seedInfoCache: PelisJuanitaApi.SeedInfo? = null
+
+    private fun apiMode(): String =
+        appContext?.let { PelisJuanitaSettings.apiMode(it) } ?: PelisJuanitaSettings.MODE_LEGACY
+
+    private fun apiEligible(): Boolean = when (apiMode()) {
+        PelisJuanitaSettings.MODE_APK -> true
+        PelisJuanitaSettings.MODE_AUTO -> !sessionStore.read().hasPhpSession()
+        else -> false
+    }
+
+    private fun tokenConfig(): PelisJuanitaApi.TokenConfig =
+        appContext?.let { PelisJuanitaApi.tokenConfig(it) }
+            ?: PelisJuanitaApi.TokenConfig()
+
+    /** version.php (sin token): entrega sec_rule/sec_seed vigentes. */
+    private suspend fun ensureSeedInfo(): PelisJuanitaApi.SeedInfo? {
+        seedInfoCache?.let { return it }
+        val headers = mapOf(
+            "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
+            "Accept" to "application/json",
+            "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
+        )
+        return runCatching {
+            val res = app.get(PelisJuanitaApi.versionUrl(), headers = headers, timeout = 15L)
+            if (!res.isSuccessful) return@runCatching null
+            PelisJuanitaApi.parseSeedInfo(res.text).also { seedInfoCache = it }
+        }.getOrNull()
+    }
+
+    /**
+     * Configuración efectiva: lo guardado en Ajustes, con seed/regla del servidor.
+     * Si el usuario dejó seed/regla en blanco, se adoptan los de version.php.
+     */
+    private suspend fun effectiveTokenConfig(): PelisJuanitaApi.TokenConfig {
+        val base = tokenConfig()
+        val info = ensureSeedInfo() ?: return base
+        val ctx = appContext ?: return base
+        val manualSeed = PelisJuanitaSettings.readString(ctx, PelisJuanitaSettings.KEY_SEED).trim()
+        val manualRule = PelisJuanitaSettings.readString(ctx, PelisJuanitaSettings.KEY_RULE).trim()
+        val seed = manualSeed.takeUnless { it.isEmpty() || it.equals(PelisJuanitaApi.AUTO, true) } ?: info.secSeed
+        val rule = manualRule.takeUnless { it.isEmpty() || it.equals(PelisJuanitaApi.AUTO, true) } ?: info.secRule
+        return base.copy(seed = seed, rule = rule)
+    }
+
+    /** GET a un endpoint /tv/app con token. `null` = error de red. */
+    private suspend fun fetchApkApi(
+        endpoint: String,
+        query: Map<String, String> = emptyMap(),
+    ): ApkFetch? {
+        val config = effectiveTokenConfig()
+        val url = PelisJuanitaApi.buildUrl(endpoint, query, config)
+        val headers = mapOf(
+            "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
+            "Accept" to "application/json",
+            "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
+            "Referer" to "$mainUrl/",
+        )
+        return try {
+            val res = app.get(url, headers = headers, timeout = 20L)
+            ApkFetch(res.code, res.text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Filas de home.php (canales / agenda / estrenos). */
+    private suspend fun getApkHomeRow(request: MainPageRequest, page: Int): HomePageResponse? {
+        if (page > 1) return null
+        val fetched = fetchApkApi("home.php") ?: return null
+        if (!fetched.ok) return null
+        val names = PelisJuanitaApi.homeSectionNames(fetched.text)
+        val index = names.indexOfFirst { name ->
+            val norm = name.lowercase()
+            when {
+                request.name.contains("Canal", true) || request.name.contains("Vivo", true) ->
+                    norm.contains("canal") || norm.contains("vivo")
+                request.name.contains("Agenda", true) || request.name.contains("Deport", true) ->
+                    norm.contains("agenda") || norm.contains("deport")
+                request.name.contains("Estreno", true) ->
+                    norm.contains("estreno")
+                else -> norm == request.name.lowercase()
+            }
+        }.takeIf { it >= 0 } ?: return null
+        val section = PelisJuanitaApi.parseHomeSection(fetched.text, index)
+        val items = section.items
+            .filter { apiMode() == PelisJuanitaSettings.MODE_APK || it.slug.isNotEmpty() }
+            .map(::toSearchResponse)
+        if (items.isEmpty()) return null
+        return newHomePageResponse(
+            list = HomePageList(
+                name = request.name,
+                list = items,
+                isHorizontalImages = request.horizontalImages,
+            ),
+            hasNext = false,
+        )
+    }
+
+    /** Los `data` de mainPage ya vienen URL-encoded (p. ej. acci%C3%B3n); se decodifican una vez. */
+    private fun decodeParam(raw: String): String =
+        runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+
+    private fun movieCatalogQuery(page: Int, data: String): Map<String, String> {
+        val q = linkedMapOf("pagina" to page.toString())
+        when {
+            data.startsWith("ultimas-agregadas") -> q["orden"] = "recientes"
+            data.startsWith("estrenos") -> q["orden"] = "estrenos"
+            data.startsWith("populares") -> q["orden"] = "populares"
+            data.startsWith("genero:") -> q["genero"] = decodeParam(data.removePrefix("genero:"))
+            data.startsWith("audio:") -> q["audio"] = decodeParam(data.removePrefix("audio:"))
+        }
+        return q
+    }
+
+    private fun seriesCatalogQuery(page: Int, data: String): Map<String, String> {
+        val q = linkedMapOf("pagina" to page.toString())
+        when {
+            data.startsWith("ultimos-episodios") -> q["ultimos-episodios"] = "1"
+            data.startsWith("ultimas-agregadas") -> q["orden"] = "recientes"
+            data.startsWith("estrenos") -> q["orden"] = "estrenos"
+            data.startsWith("populares") -> q["orden"] = "populares"
+            data.startsWith("genero:") -> q["genero"] = decodeParam(data.removePrefix("genero:"))
+            data.startsWith("plataforma:") -> q["plataforma"] = decodeParam(data.removePrefix("plataforma:"))
+        }
+        return q
+    }
+
+    /** Catálogo JSON (movies.php o series.php) para la fila pedida. */
+    private suspend fun getApkApiRow(request: MainPageRequest, page: Int): HomePageResponse? {
+        if (request.data == "apk:estrenos") {
+            val estrenos = fetchApkApi("movies.php", mapOf("orden" to "estrenos", "pagina" to page.toString()))
+                ?: return null
+            if (!estrenos.ok) return null
+            val parsed = PelisJuanitaApi.parseCatalog(estrenos.text)
+            if (parsed.items.isEmpty()) return null
+            cachePublicRecords(parsed.items)
+            return newHomePageResponse(
+                list = HomePageList(
+                    name = request.name,
+                    list = parsed.items.filter(::includeInCatalog).map(::toSearchResponse),
+                    isHorizontalImages = request.horizontalImages,
+                ),
+                hasNext = parsed.hasNext,
+            )
+        }
+        val isSeries = request.data.startsWith("series:")
+        val endpoint = if (isSeries) "series.php" else "movies.php"
+        val query = if (isSeries) {
+            seriesCatalogQuery(page, request.data.removePrefix("series:"))
+        } else {
+            movieCatalogQuery(page, request.data.removePrefix("pelis:"))
+        }
+        val fetched = fetchApkApi(endpoint, query) ?: return null
+        if (!fetched.ok) return null
+        val parsed = PelisJuanitaApi.parseCatalog(fetched.text)
+        if (parsed.items.isEmpty()) return null
+        cachePublicRecords(parsed.items)
+        return newHomePageResponse(
+            list = HomePageList(
+                name = request.name,
+                list = parsed.items.map(::toSearchResponse),
+                isHorizontalImages = request.horizontalImages,
+            ),
+            hasNext = parsed.hasNext,
+        )
+    }
 
     private suspend fun fetchSite(
         url: String,
@@ -320,6 +504,12 @@ class PelisJuanitaProvider(
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
+        if (apiEligible()) {
+            runCatching { getApkApiRow(request, page) }.getOrNull()?.let { return it }
+            runCatching { getApkHomeRow(request, page) }.getOrNull()?.let { return it }
+            // cae al flujo heredado (web) si la API no responde
+        }
+        if (request.data == "apk:estrenos") return null
         val req = PelisJuanitaMarkup.buildCatalogRequest(request.data, page)
         val referer = if (req.isMovies) "$mainUrl/movies/" else "$mainUrl/series/"
         val fetched = fetchSite(
@@ -400,8 +590,10 @@ class PelisJuanitaProvider(
         val jsonPage = rawJson?.let { PelisJuanitaMarkup.parseSearchJson(it) }
         if (jsonPage != null && (jsonPage.items.isNotEmpty() || !sessionStore.read().hasPhpSession())) {
             cachePublicRecords(jsonPage.items)
+            val apiItems = jsonPage.items.filter { includeInCatalog(it) }
+            // Se filtra por la preferencia de adultos cuando el detalle ya la conoce.
             return newSearchResponseList(
-                list = jsonPage.items.map(::toSearchResponse),
+                list = apiItems.map(::toSearchResponse),
                 hasNext = jsonPage.hasNext,
             )
         }
@@ -465,6 +657,31 @@ class PelisJuanitaProvider(
     override suspend fun quickSearch(query: String): List<SearchResponse>? =
         search(query, 1)?.items
 
+    /**
+     * Filtro de catálogo: respeta la preferencia de adultos (es_adulto=1).
+     * El título en sí no distingue contenido adulto en buscar.php; cuando el
+     * canal APK está activo, la edad se consulta en el detalle (movies.php).
+     */
+    private fun includeInCatalog(record: PelisJuanitaSearchRecord): Boolean {
+        val ctx = appContext ?: return true
+        if (PelisJuanitaSettings.readBool(ctx, PelisJuanitaSettings.KEY_ADULT, false)) return true
+        return !isKnownAdult(record.slug)
+    }
+
+    /** El catálogo no marca adultos; se aprende al abrir el detalle (ver rememberAdultFlag). */
+    private fun isKnownAdult(slug: String): Boolean = adultSlugCache[slug] == true
+
+    private val adultSlugCache = ConcurrentHashMap<String, Boolean>()
+
+    /** Marca el slug como adulto si el detalle JSON lo dice (es_adulto=1). */
+    private suspend fun rememberAdultFlag(slug: String) {
+        if (appContext == null || adultSlugCache.containsKey(slug)) return
+        val fetched = runCatching { fetchApkApi("movies.php", mapOf("slug" to slug)) }.getOrNull() ?: return
+        if (!fetched.ok) return
+        val flag = PelisJuanitaApi.intField(fetched.text, "es_adulto")
+        if (flag != null) adultSlugCache[slug] = flag == 1
+    }
+
     private suspend fun resolveMovieIdAndShell(slug: String, fetchShellIfMissing: Boolean): Pair<Long?, FetchedSitePage?> {
         val cached = movieIdCache[slug]
         if (cached != null && cached > 0) return cached to null
@@ -494,6 +711,11 @@ class PelisJuanitaProvider(
     override suspend fun load(url: String): LoadResponse? {
         val normalizedUrl = PelisJuanitaMarkup.resolveSiteUrl(url) ?: return null
         val target = PelisJuanitaMarkup.parseTargetUrl(normalizedUrl) ?: return null
+
+        if (apiEligible()) {
+            runCatching { loadFromApkApi(target) }.getOrNull()?.let { return it }
+            // cae al flujo heredado (web/captcha) si la API no responde
+        }
 
         if (target.isSeries) {
             val parentUrl = target.parentSeriesUrl
@@ -741,6 +963,153 @@ class PelisJuanitaProvider(
         }
     }
 
+    // ------------------------------------------------------------------
+    // Detalle vía canal APK (JSON)
+    // ------------------------------------------------------------------
+
+    private suspend fun loadFromApkApi(target: PelisJuanitaTargetUrl): LoadResponse? {
+        return if (target.isSeries) loadSeriesFromApkApi(target) else loadMovieFromApkApi(target)
+    }
+
+    private suspend fun loadMovieFromApkApi(target: PelisJuanitaTargetUrl): LoadResponse? {
+        val fetched = fetchApkApi("movies.php", mapOf("slug" to target.slug)) ?: return null
+        if (!fetched.ok) return null
+        val detail = PelisJuanitaApi.parseMovieDetail(fetched.text) ?: return null
+        rememberAdultFlag(target.slug)
+
+        val fallback = lookupPublicRecord(target.slug)
+        return newMovieLoadResponse(detail.title, target.publicUrl, TvType.Movie, target.publicUrl) {
+            this.posterUrl = detail.posterUrl ?: fallback?.posterUrl
+            this.backgroundPosterUrl = detail.backdropUrl ?: fallback?.backdropUrl ?: this.posterUrl
+            this.plot = detail.plot
+            this.year = detail.year
+            this.duration = detail.runtimeMinutes
+            this.score = Score.from10(detail.rating)
+            if (detail.genres.isNotEmpty()) this.tags = detail.genres
+            if (detail.actors.isNotEmpty()) addActors(detail.actors.map { Actor(it) })
+            detail.trailerUrl?.let { addTrailer(it) }
+        }
+    }
+
+    private suspend fun loadSeriesFromApkApi(target: PelisJuanitaTargetUrl): LoadResponse? {
+        val shell = fetchApkApi("series.php", mapOf("slug" to target.slug)) ?: return null
+        if (!shell.ok) return null
+        val detail = PelisJuanitaApi.parseSeriesDetail(shell.text) ?: return null
+
+        val seasonCount = detail.seasons.coerceIn(1, 40)
+        val episodes = Collections.synchronizedList(mutableListOf<com.lagradost.cloudstream3.TvSeriesEpisode>())
+        coroutineScope {
+            seasonCount.let { count ->
+                (1..count).map { season ->
+                    async(Dispatchers.IO) {
+                        seasonGate.withPermit {
+                            val page = runCatching {
+                                fetchApkApi(
+                                    "series.php",
+                                    mapOf("slug" to target.slug, "t" to season.toString()),
+                                )
+                            }.getOrNull() ?: return@withPermit
+                            if (!page.ok) return@withPermit
+                            val parsed = PelisJuanitaApi.parseEpisodePage(page.text, season)
+                            val url = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/${target.slug}/" +
+                                "${parsed.season.toString().padStart(2, '0')}x"
+                            for (ep in parsed.episodes) {
+                                episodes.add(
+                                    newEpisode(url + ep.number.toString().padStart(2, '0')) {
+                                        this.name = ep.title
+                                        this.season = ep.season
+                                        this.episode = ep.number
+                                        this.runTime = ep.runtimeMinutes
+                                        this.description = ep.synopsis.ifBlank { null }
+                                        this.posterUrl = ep.stillUrl
+                                        ep.airDate?.let { date ->
+                                            this.addDate(date, "yyyy-MM-dd")
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        val sorted = episodes.sortedWith(compareBy({ it.season }, { it.episode }))
+        if (sorted.isEmpty()) return null
+
+        val fallback = lookupPublicRecord(target.slug)
+        return newTvSeriesLoadResponse(detail.title, target.parentSeriesUrl, TvType.TvSeries, sorted) {
+            this.posterUrl = detail.posterUrl ?: fallback?.posterUrl
+            this.backgroundPosterUrl = detail.backdropUrl ?: fallback?.backdropUrl ?: this.posterUrl
+            this.plot = detail.plot
+            this.year = detail.year
+            this.score = Score.from10(detail.rating)
+            if (detail.genres.isNotEmpty()) this.tags = detail.genres
+            if (detail.actors.isNotEmpty()) addActors(detail.actors.map { Actor(it) })
+            detail.trailerUrl?.let { addTrailer(it) }
+        }
+    }
+
+    /**
+     * Servidores vía canal APK: descifra `servidores` (AES) y resuelve cada link
+     * con los extractores ya registrados por el complemento.
+     */
+    private suspend fun loadLinksFromApkApi(
+        target: PelisJuanitaTargetUrl,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
+        val fetched = if (target.isSeries) {
+            fetchApkApi(
+                "series.php",
+                mapOf(
+                    "slug" to target.slug,
+                    "t" to (target.season ?: 1).toString(),
+                    "e" to (target.episode ?: 1).toString(),
+                ),
+            )
+        } else {
+            fetchApkApi("movies.php", mapOf("slug" to target.slug))
+        } ?: return false
+        if (!fetched.ok) return false
+
+        val servers = PelisJuanitaApi.parseServers(fetched.text)
+        if (servers.isEmpty()) return false
+
+        val sources = servers
+            .filter { it.url.isNotBlank() }
+            .distinctBy { it.url }
+            .map { entry ->
+                PelisJuanitaStreamSource(
+                    serverName = entry.serverName,
+                    languageLabel = entry.audio.replaceFirstChar { c -> c.uppercase() }.ifBlank { "Latino" },
+                    qualityLabel = entry.quality.ifBlank { "HD" },
+                    url = entry.url,
+                )
+            }
+            .take(24)
+
+        val langPriority = mapOf("Latino" to 0, "Español" to 1, "Subtitulado" to 2)
+        val ordered = sources.sortedBy { langPriority[it.languageLabel] ?: 5 }
+
+        val emitted = java.util.concurrent.atomic.AtomicInteger(0)
+        coroutineScope {
+            ordered.map { source ->
+                async(Dispatchers.IO) {
+                    linkGate.withPermit {
+                        withTimeoutOrNull(24_000L) {
+                            val links = resolveSingleSource(source, subtitleCallback)
+                            for (link in links) {
+                                callback(labelExtractorLink(source.languageLabel, source.serverName, source.qualityLabel, link))
+                                emitted.incrementAndGet()
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        return emitted.get() > 0
+    }
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -762,6 +1131,15 @@ class PelisJuanitaProvider(
         }
 
         val target = PelisJuanitaMarkup.parseTargetUrl(data) ?: return false
+
+        if (apiEligible()) {
+            val served = runCatching {
+                loadLinksFromApkApi(target, subtitleCallback, callback)
+            }.getOrDefault(false)
+            if (served) return true
+            // cae al flujo heredado (web/captcha) si la API no devolvió servidores
+        }
+
         var infoRes = if (target.isSeries) {
             val season = target.season ?: 1
             val episode = target.episode ?: 1

@@ -11,7 +11,9 @@ class PelisJuanitaPlugin : Plugin() {
         val sessionStore = AndroidPelisJuanitaSessionStore(context)
         val provider = PelisJuanitaProvider(context, sessionStore)
         openSettings = { ctx ->
-            PelisJuanitaVerificationDialog.show(ctx, sessionStore) {
+            // Panel completo: modo de datos (heredada/APK/auto), token pj_token,
+            // certificado/paquete/regla/seed, diagnóstico y verificación web.
+            PelisJuanitaSettingsScreen.show(ctx, sessionStore) {
                 provider.clearCaches()
             }
         }
