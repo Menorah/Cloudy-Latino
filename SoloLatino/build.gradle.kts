@@ -10,5 +10,5 @@ cloudstream {
     status = 1
     tvTypes = listOf("Movie", "TvSeries", "Anime", "AsianDrama")
     language = "mx"
-    iconUrl = "https://raw.githubusercontent.com/Menorah/Cloudy-Latino/main/assets/icons/sololatino.png"
+    iconUrl = "https://www.google.com/s2/favicons?domain=sololatino.net&sz=256"
 }
