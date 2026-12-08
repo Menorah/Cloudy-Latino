@@ -282,6 +282,29 @@ def main() -> int:
     REPORT["search"] = {"http": code, "results": len(re.findall(r'"slug"\s*:\s*"', body))}
     notice(f"buscar dune http={code} resultados={REPORT['search']['results']} total={total.group(1) if total else '?'}")
 
+    # Comparativa de parámetros de orden: `orden=` (lo que usa el complemento) vs `filtro=` (port1).
+    variants = {}
+    for label, query in (
+        ("orden-recientes", {"orden": "recientes", "pagina": "1"}),
+        ("orden-estrenos", {"orden": "estrenos", "pagina": "1"}),
+        ("filtro-recientes", {"filtro": "recientes", "pagina": "1"}),
+        ("filtro-estrenos", {"filtro": "estrenos", "pagina": "1"}),
+        ("solo-pagina", {"pagina": "1"}),
+    ):
+        c, b = get(build("movies.php", query, seed))
+        first = re.search(r'"slug"\s*:\s*"([^"]+)"', b)
+        variants[label] = {
+            "http": c,
+            "items": len(re.findall(r'"slug"\s*:\s*"', b)),
+            "first": first.group(1) if first else None,
+            "total": (re.search(r'"total_registros"\s*:\s*(\d+)', b) or [None, None])[1],
+        }
+        notice(
+            f"movies {label} http={c} items={variants[label]['items']} "
+            f"first={variants[label]['first']} total={variants[label]['total']}"
+        )
+    REPORT["param_variants"] = variants
+
     # Control negativo: token inválido debe ser 403.
     bad = f"{BASE}/movies.php?app_version=9&pj_token=deadbeef.1"
     code_bad, _ = get(bad)
