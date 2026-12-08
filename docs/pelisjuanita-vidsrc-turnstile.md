@@ -55,23 +55,45 @@ lo que lo inutilizaba en la práctica:
 
 ## Veredicto
 
-* El código está: en un móvil real, con WebView moderno y la IP del usuario, el reto Turnstile se
-  resuelve solo y los enlaces aparecen. Ese es exactamente el camino que sigue el navegador.
-* En el emulador de CI (API 29, `google_apis`, sin Play, sin ventana) el WebView **no ejecuta la
-  página**: `evaluateJavascript` nunca responde y `onPageFinished` no llega. Por eso la sonda
-  reporta `NOTE unholy-night (Vidsrc/vsembed) sin enlaces en emulador` en lugar de un fallo: es una
-  limitación del entorno de pruebas, no una regresión.
-* No se añadió rascar los mirrors del `multi.html` de Vidsrc (`2embed.stream`, `vidlink.pro`,
-  `111movies.net`, `vidfast.vc`…): se midieron y todos son aplicaciones JS que exigen su propio
-  ingeniería inversa (varios devuelven 403 desde IP de datacenter). Perseguirlos sería una carrera
-  de parches, no una corrección.
+El código está y el WebView hace su trabajo. Medido en el emulador de CI (`pelisjuanita-playback.yml`,
+run `48135773234`):
 
-Si en un móvil concreto sigue sin aparecer nada, el siguiente dato útil es el logcat:
+```
+vidsrc: page finished total=13 cf=1 verify=0 samples=…/embed/player/movie/1477963, …/player.css, …
+vidsrc: js 15s -> {"rs":"complete","loc":"…/embed/player/movie/1477963?vs=…",
+                   "ts":"_private,execute,getResponse,isExpired,ready,remove,render,reset", …}
+vidsrc: click -> "clicked=2 ts=_private,execute,…"
+vidsrc: console: Uncaught SyntaxError: Unexpected token .
+vidsrc: webview timeout sin playlist total=17 cf=2 verify=0
+```
+
+Es decir: la página carga completa (`readyState=complete`), la API de Turnstile está presente
+(`execute`, `render`, `getResponse`…), se simula el clic que suele dispararla… y aun así **cero**
+peticiones a `/embed/verify.php` en 30 s, con sólo 2 peticiones a `challenges.cloudflare.com` y un
+`SyntaxError: Unexpected token .` en consola.
+
+Ese error es la clave: el `System WebView` de la imagen `google_apis` API 28 del emulador es un
+Chromium viejo (sin Play Store que lo actualice) y no puede parsear el JS moderno del reto
+(*optional chaining* `?.`, `??`). El widget nunca se resuelve, así que nunca hay `api_token`.
+
+* En un móvil real con Android System WebView actualizado (Chromium 80+) el reto debería resolverse
+  solo, igual que en el navegador, y los enlaces aparecerían. **Eso no se puede demostrar en CI**:
+  la imagen del emulador no lo permite.
+* Por eso la sonda reporta `NOTE unholy-night (Vidsrc/vsembed) sin enlaces en emulador` en vez de un
+  fallo: es una limitación del entorno de pruebas, no una regresión de la extensión.
+* No se añadió rascar los mirrors del `multi.html` de Vidsrc (`2embed.stream`, `vidlink.pro`,
+  `111movies.net`, `vidfast.vc`, `vidrift`, `vidnest`, `vidcore`, `nxsha`, `vidrock`): se midieron
+  todos por HTTP y ninguno entrega un `m3u8` sin ejecutar su propia aplicación JS; varios responden
+  403 desde IP de datacenter. Sería una carrera de parches, no una corrección.
+
+## Qué hacer si en un móvil concreto sigue sin salir nada
 
 ```bash
 adb logcat -s CSPlaybackProbe:I | grep vidsrc:
 ```
 
-Debe verse `embed → vs_src → landing → player`, luego `webview start`, luego
-`capturado api stream_urls` o `webview sin resultado`. Con esa línea se distingue si el reto no se
-resolvió (`sin resultado`) o si se resolvió pero la API cambió de forma (`api capturada ok=false`).
+* `webview sin resultado (timeout o error)` + `verify=0`: el WebView del móvil tampoco resolvió el
+  reto (System WebView antiguo). Actualizar «Android System WebView» / «Chrome» en el móvil.
+* `capturado api stream_urls` y luego `api capturada ok=false`: el reto se resolvió pero cambió la
+  forma de la respuesta de `data.vidsrc.sh`; ahí sí hay trabajo que hacer en la extensión.
+* `embed http=403` al principio: el `vs_src.php` de vsembed falló de forma transitoria; reintentar.
