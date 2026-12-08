@@ -1,0 +1,23 @@
+== 1. version.php (sin token) ==
+HTTP 200
+{
+  "versionCode": 9,
+  "versionName": "1.9",
+  "minVersionCode": 8,
+  "apkUrl": "https://full-online.xyz/Pelisjuanita.apk?v=9",
+  "changelog": "Mejoras en códec y rendimiento.",
+  "codAftv": "9329726",
+  "onlineUsers": 1104,
+  "sec_rule": "r1",
+  "sec_seed": "pj_seed_ncuJEqlQ2784Z4hxGw0X"
+}
+
+== 2. movies.php firmado (r1) ==
+HTTP 200 | items=30 total_registros=5170 total_paginas=173
+ejemplo: {"id": 56004, "TMDbId": 1125627, "slug": "dreamquil", "titulo": "DreamQuil", "titulo2": "DreamQuil", "titulo_original": "DreamQuil", "img_frente": "/jiTZ0Ti3p7jfI80h6ppGSdqIuBt.jpg", "img_fondo": "/aRfZdEvvPYAoJNn25qJTTYmcyi2.jpg", "img_logo": "", "votos": "6.0", "nvotos": 0, "duracion": 89, "direccion": "Alex Prager", "reparto": "Elizabeth Banks, Juliette Lewis, Kathryn Newton, Sofia Boutella, Jo
+
+== 3. buscar.php firmado ==
+HTTP 200 | resultados=30
+
+== 4. token invalido (control negativo) ==
+HTTP 403 | b'{"error":true,"message":"Acceso no autorizado"}'
