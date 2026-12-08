@@ -1772,7 +1772,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         val js = "(function(){try{return JSON.stringify({" +
                             "rs:document.readyState," +
                             "loc:String(location.href).slice(0,90)," +
-                            "ts:typeof window.turnstile," +
+                            "ts:(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no')," +
                             "txt:(document.body?document.body.innerText:'').slice(0,90)" +
                             "});}catch(e){return 'ERR:'+e}})()"
                         wv.evaluateJavascript(js) { raw ->
@@ -1780,6 +1780,19 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
                     handler.postDelayed({ probeJs("5s") }, 5_000L)
+                    // Muchos reproductores sólo ejecutan el reto de Turnstile tras un gesto
+                    // (clic en «play»). Se simula el clic para no depender del autoplay.
+                    handler.postDelayed({
+                        if (finished.get()) return@postDelayed
+                        val clickJs = "(function(){try{var n=0;var sel=['#play','.play','[data-play]'," +
+                            "'button','.sp-root'];for(var i=0;i<sel.length;i++){var e=document.querySelector(sel[i]);" +
+                            "if(e){try{e.click();n++;}catch(_){}}}" +
+                            "return 'clicked='+n+' ts='+(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no');" +
+                            "}catch(e){return 'ERR:'+e}})()"
+                        wv.evaluateJavascript(clickJs) { raw ->
+                            PelisJuanitaVidsrcDiag.log("click -> ${raw.orEmpty().take(200)}")
+                        }
+                    }, 7_000L)
                     handler.postDelayed({ probeJs("15s") }, 15_000L)
                     handler.postDelayed({
                         probeJs("25s")
