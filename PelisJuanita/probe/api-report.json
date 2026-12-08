@@ -3,13 +3,29 @@
   "http": 200,
   "sec_rule": "r1",
   "seed_len": 28,
-  "bytes": 313
+  "bytes": 312
  },
  "catalog": {
   "http": 200,
   "items": 30,
   "total_paginas": 173,
   "first": "dreamquil"
+ },
+ "servers_shape": {
+  "movie": {
+   "shape": "string",
+   "len": 1196,
+   "prefix": "azcycnBLdjhHZXVMb3E4dk03MUhUWSs3MVpUeVF6SDlWcVExWVBOUXIrL095bjRxeE14NXZHRGhwUUNs",
+   "html_escaped": false,
+   "single_base64": true,
+   "single_preview": "[{\"id\":324689,\"slug\":\"dreamquil\",\"url\":\"https:\\/\\/voe.sx\\/e\\/vmx1lbdlj2os\",\"idioma\":\"SUBTITULADA\",\"calidad\":\"HD\",\"server-name\":\"voesx\",\"ServerName\":\"VOE\"},{\"id\"",
+   "servers_single": 4
+  },
+  "episode": {
+   "shape": "array",
+   "items": 9,
+   "decoded": 9
+  }
  },
  "movie": {
   "http": 200,
