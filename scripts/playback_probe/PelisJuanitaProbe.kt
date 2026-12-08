@@ -54,6 +54,7 @@ object PlaybackProbe {
                 delay(4000)
                 withTimeout(660_000) {
                     val appApi = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
+                    PelisJuanitaVidsrcDiag.sink = { msg -> Log.i("CSPlaybackProbe", "vidsrc: $msg") }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
                     val started = android.os.SystemClock.elapsedRealtime()
@@ -149,6 +150,45 @@ object PlaybackProbe {
                         check(p2Items.first().url != p1.first().url) { "page 2 duplicated page 1 on $secName" }
                     }
                     Log.i("CSPlaybackProbe", "PASS pagination on PelisJuanita public catalog")
+
+                    // Caso reportado: «unholy-night» solo tiene el servidor Vidsrc (vsembed.su →
+                    // data.vidsrc.sh con Turnstile). Se registra el resultado; en el emulador el
+                    // WebView no ejecuta la página, así que 0 enlaces es la limitación conocida.
+                    val unholyLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                    val unholyStart = android.os.SystemClock.elapsedRealtime()
+                    var unholyError = ""
+                    try {
+                        provider.loadLinks(
+                            "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/unholy-night",
+                            false,
+                            {},
+                            { unholyLinks.add(it) },
+                        )
+                    } catch (e: ErrorLoadingException) {
+                        unholyError = e.message.orEmpty()
+                    }
+                    val unholyMs = android.os.SystemClock.elapsedRealtime() - unholyStart
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "unholy-night links=${unholyLinks.size} ms=$unholyMs error=$unholyError " +
+                            "labels=${unholyLinks.take(4).joinToString(", ") { it.name }}",
+                    )
+                    if (unholyLinks.isNotEmpty()) {
+                        check(unholyLinks.all { it.url.startsWith("http") }) {
+                            "unholy-night devolvió URLs no http: ${unholyLinks.map { it.url }}"
+                        }
+                        check(unholyLinks.none { it.name.isBlank() }) { "unholy-night con nombre vacío" }
+                        Log.i("CSPlaybackProbe", "PASS unholy-night (Vidsrc/vsembed) links=${unholyLinks.size}")
+                    } else {
+                        // Limitación conocida: vsembed exige resolver Cloudflare Turnstile y el
+                        // WebView del emulador (sin Play, sin ventana) no ejecuta la página.
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "NOTE unholy-night (Vidsrc/vsembed) sin enlaces en emulador " +
+                                "ms=$unholyMs error=$unholyError",
+                        )
+                        PelisJuanitaVidsrcDiag.log("probe unholy-night sin enlaces en emulador")
+                    }
 
                     // Search checks
                     val searchMatrix = provider.search("matrix", 1) ?: error("null search matrix")

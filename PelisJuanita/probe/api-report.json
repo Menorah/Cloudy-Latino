@@ -306,18 +306,18 @@
    "name": "Destacadas por Pelisjuanita",
    "items": 20,
    "slugs": [
-    "klara-and-the-sun",
-    "marshals-una-historia-de-yellowstone",
-    "--17"
+    "sin-senos-si-hay-paraiso",
+    "kyouran-reijou-nia-liston-byoujaku-reijou-ni-tensei-shita-kamigoroshi-no-bujin-no-karei-naru-musouroku",
+    "cats-eyes"
    ]
   },
   {
    "name": "Series Favoritas",
    "items": 20,
    "slugs": [
-    "bridgerton",
-    "stranger-things",
-    "spartacus-house-of-ashur"
+    "en-el-barro",
+    "spartacus-house-of-ashur",
+    "envidiosa"
    ]
   },
   {
@@ -333,9 +333,9 @@
    "name": "Últimas Series Agregadas",
    "items": 20,
    "slugs": [
+    "the-f-ward-la-planta-de-los-repescados",
     "bluey",
-    "el-don",
-    "andrew-tate-toxic-empire"
+    "el-don"
    ]
   }
  ],
@@ -411,7 +411,7 @@
  },
  "item_genero": {
   "movie": "Animación, Ciencia ficción, Crimen, Misterio",
-  "series": "Sci-Fi & Fantasy, Drama"
+  "series": "Drama"
  },
  "section_variants": {
   "movies.php": {
@@ -527,22 +527,22 @@
     "http": 200,
     "items": 30,
     "first": [
+     "the-f-ward-la-planta-de-los-repescados",
      "el-don",
-     "andrew-tate-toxic-empire",
-     "los-segelstrom-el-arte-del-engano"
+     "andrew-tate-toxic-empire"
     ],
-    "total": 1852,
+    "total": 1853,
     "same_as_baseline": true
    },
    "genre-accion": {
     "http": 200,
     "items": 30,
     "first": [
+     "the-f-ward-la-planta-de-los-repescados",
      "el-don",
-     "andrew-tate-toxic-empire",
-     "los-segelstrom-el-arte-del-engano"
+     "andrew-tate-toxic-empire"
     ],
-    "total": 1852,
+    "total": 1853,
     "same_as_baseline": true
    },
    "genero-id28": {
@@ -554,11 +554,11 @@
    },
    "orden-populares": {
     "http": 200,
-    "items": 17,
+    "items": 16,
     "first": [
+     "la-ley-y-el-orden-unidad-de-victimas-especiales",
      "los-simpson",
-     "mentes-criminales",
-     "el-senor-de-los-anillos-los-anillos-de-poder"
+     "stranger-things"
     ],
     "total": 20001,
     "same_as_baseline": false
@@ -571,18 +571,18 @@
      "joya-sagrada",
      "seveso-il-disastro-della-diossina"
     ],
-    "total": 5395,
+    "total": 5396,
     "same_as_baseline": false
    },
    "orden-recientes": {
     "http": 200,
     "items": 30,
     "first": [
+     "the-f-ward-la-planta-de-los-repescados",
      "el-don",
-     "andrew-tate-toxic-empire",
-     "los-segelstrom-el-arte-del-engano"
+     "andrew-tate-toxic-empire"
     ],
-    "total": 1852,
+    "total": 1853,
     "same_as_baseline": true
    }
   }
@@ -812,7 +812,7 @@
    "items": 19,
    "first": [
     "duna-parte-dos",
-    "hechizo-bienvenidos-a-hexe"
+    "hermanastras"
    ],
    "total_paginas": "1001"
   },
@@ -972,10 +972,10 @@
    },
    "http": 200,
    "items": 30,
-   "total": 5395,
+   "total": 5396,
    "first": [
-    "bluey",
-    "el-don"
+    "the-f-ward-la-planta-de-los-repescados",
+    "bluey"
    ]
   },
   "series-orden-recientes": {
@@ -986,10 +986,10 @@
    },
    "http": 200,
    "items": 30,
-   "total": 1852,
+   "total": 1853,
    "first": [
-    "el-don",
-    "andrew-tate-toxic-empire"
+    "the-f-ward-la-planta-de-los-repescados",
+    "el-don"
    ]
   },
   "pelis-orden-recientes": {
@@ -1032,6 +1032,138 @@
    "first": [
     "storm-on-sesame-street",
     "snoopy-presents-theres-no-place-like-home-snoopy"
+   ]
+  }
+ },
+ "focus": {
+  "unholy-night": {
+   "http": 200,
+   "titulo": "Unholy Night",
+   "servidores_shape": "string",
+   "servidores_len": 856,
+   "idiomas": [
+    "SUBTITULADA"
+   ],
+   "servers": [
+    {
+     "server": "VIDSRC",
+     "audio": "SUBTITULADA",
+     "quality": "HD",
+     "url": "https://vsembed.su/embed/movie?tmdb=1629109&ds_lang=es&sub_url=https%3A%2F%2Fpelisjuanita.com%2Fvidsrc%2Fcorsproxy.php%3Furl%3Dhttps%253A%252F%252Fwww.subtitlecat.com%252Fsubs%252F1826%252FUnholy.Night.2026.720p.WEBRip.x264.AAC-%255BYTS.GG%2520-%2520YTS.BZ%255D-es-419.srt&sub_label=Espa%C3%B1ol&sub_lang=es&utm_source=pelisjuanita.com"
+    }
+   ],
+   "keys": [
+    "TMDbId",
+    "actualizada",
+    "anime",
+    "averageRating",
+    "año",
+    "calidad",
+    "direccion",
+    "duracion",
+    "es_adulto",
+    "genero",
+    "id",
+    "ignorarVimeos",
+    "imdb_id",
+    "img_fondo",
+    "img_frente",
+    "img_logo",
+    "isTop",
+    "numVotes",
+    "nvotos",
+    "origin_country",
+    "plataformas",
+    "production_companies",
+    "reparto",
+    "saga",
+    "servidores",
+    "sinopsis",
+    "slug",
+    "temp",
+    "titulo",
+    "titulo2",
+    "titulo_original",
+    "trailer",
+    "visitas",
+    "votos"
+   ]
+  },
+  "ray-gunn": {
+   "http": 200,
+   "titulo": "Ray Gunn",
+   "servidores_shape": "string",
+   "servidores_len": 1484,
+   "idiomas": [
+    "SUBTITULADA"
+   ],
+   "servers": [
+    {
+     "server": "VOE",
+     "audio": "SUBTITULADA",
+     "quality": "CAM",
+     "url": "https://voe.sx/e/utlkca4pdgtl"
+    },
+    {
+     "server": "LULUSTREAM",
+     "audio": "SUBTITULADA",
+     "quality": "CAM",
+     "url": "https://lulustream.com/e/lk6eq8hqtpei"
+    },
+    {
+     "server": "VIDARA",
+     "audio": "SUBTITULADA",
+     "quality": "CAM",
+     "url": "https://vidara.to/e/SjCql3hxQr7i7"
+    },
+    {
+     "server": "DOOD",
+     "audio": "SUBTITULADA",
+     "quality": "CAM",
+     "url": "https://playmogo.com/e/c5seszj2ncfi"
+    },
+    {
+     "server": "UNKNOWN",
+     "audio": "SUBTITULADA",
+     "quality": "CAM",
+     "url": "https://savefiles.com/e/i8alzi6pvf3t"
+    }
+   ],
+   "keys": [
+    "TMDbId",
+    "actualizada",
+    "anime",
+    "averageRating",
+    "año",
+    "calidad",
+    "direccion",
+    "duracion",
+    "es_adulto",
+    "genero",
+    "id",
+    "ignorarVimeos",
+    "imdb_id",
+    "img_fondo",
+    "img_frente",
+    "img_logo",
+    "isTop",
+    "numVotes",
+    "nvotos",
+    "origin_country",
+    "plataformas",
+    "production_companies",
+    "reparto",
+    "saga",
+    "servidores",
+    "sinopsis",
+    "slug",
+    "temp",
+    "titulo",
+    "titulo2",
+    "titulo_original",
+    "trailer",
+    "visitas",
+    "votos"
    ]
   }
  },
