@@ -651,12 +651,24 @@ internal object PelisJuanitaWasmChaCha {
  * Canal de diagnóstico del camino Vidsrc/vsembed (handshake → player → WebView con Turnstile).
  * En producción no emite nada: solo la sonda de reproducción instala un [sink].
  */
+/**
+ * Trazas del camino Vidsrc.
+ *
+ * En producción van al logcat con la etiqueta `PelisJuanita` (útiles para diagnosticar
+ * desde el propio móvil: `logcat -s PelisJuanita:I`). Las sondas de CI sustituyen el
+ * [sink] por uno propio y así las líneas quedan etiquetadas como `CSPlaybackProbe`.
+ */
 internal object PelisJuanitaVidsrcDiag {
     @Volatile
     var sink: ((String) -> Unit)? = null
 
     fun log(message: String) {
-        sink?.invoke(message)
+        val custom = sink
+        if (custom != null) {
+            runCatching { custom(message) }
+        } else {
+            runCatching { android.util.Log.i("PelisJuanita", "vidsrc: $message") }
+        }
     }
 }
 
