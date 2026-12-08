@@ -315,9 +315,9 @@
    "name": "Series Favoritas",
    "items": 20,
    "slugs": [
-    "juego-de-tronos",
-    "vis-a-vis",
-    "gambito-de-dama"
+    "bridgerton",
+    "stranger-things",
+    "spartacus-house-of-ashur"
    ]
   },
   {
@@ -557,8 +557,8 @@
     "items": 17,
     "first": [
      "los-simpson",
-     "el-senor-de-los-anillos-los-anillos-de-poder",
-     "mentes-criminales"
+     "mentes-criminales",
+     "el-senor-de-los-anillos-los-anillos-de-poder"
     ],
     "total": 20001,
     "same_as_baseline": false
@@ -824,6 +824,215 @@
     "ozark"
    ],
    "total_paginas": "1001"
+  }
+ },
+ "home_filters": {
+  "pelis-audio-latino": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "latino",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 16311,
+   "first": [
+    "the-perfect-christmas-date",
+    "diary-of-a-wimpy-kid-christmas-the-getaway"
+   ]
+  },
+  "pelis-audio-espanol": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "espanol",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 761,
+   "first": [
+    "las-cinco-calaveras",
+    "quien-mato-a-la-viuda-del-banquero"
+   ]
+  },
+  "pelis-audio-castellano": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "castellano",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 9962,
+   "first": [
+    "persiguiendo-a-michael",
+    "las-cinco-calaveras"
+   ]
+  },
+  "pelis-audio-subtitulado": {
+   "endpoint": "movies.php",
+   "query": {
+    "audio": "subtitulado",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 12854,
+   "first": [
+    "the-gallerist",
+    "unholy-night"
+   ]
+  },
+  "series-audio-latino": {
+   "endpoint": "series.php",
+   "query": {
+    "audio": "latino",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 3792,
+   "first": [
+    "el-don",
+    "joya-sagrada"
+   ]
+  },
+  "series-plataforma-netflix": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "netflix",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2134,
+   "first": [
+    "todo-el-amor-que-guardamos",
+    "amada-mia-la-esencia-del-deseo"
+   ]
+  },
+  "series-plataforma-hbo": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "hbo max",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 727,
+   "first": [
+    "seveso-il-disastro-della-diossina",
+    "los-segelstrom-el-arte-del-engano"
+   ]
+  },
+  "series-plataforma-disney": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "disney plus",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 778,
+   "first": [
+    "vienna-game",
+    "get-huge-looksmaxxing-to-death"
+   ]
+  },
+  "series-plataforma-amazon": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "amazon video",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2390,
+   "first": [
+    "el-chico-que-robo-miles-de-millones",
+    "de-nueve-a-seis"
+   ]
+  },
+  "series-plataforma-prime": {
+   "endpoint": "series.php",
+   "query": {
+    "plataforma": "prime video",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 0,
+   "total": 0,
+   "first": []
+  },
+  "series-orden-ultimos-episodios": {
+   "endpoint": "series.php",
+   "query": {
+    "orden": "ultimos-episodios",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 5395,
+   "first": [
+    "bluey",
+    "el-don"
+   ]
+  },
+  "series-orden-recientes": {
+   "endpoint": "series.php",
+   "query": {
+    "orden": "recientes",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 1852,
+   "first": [
+    "el-don",
+    "andrew-tate-toxic-empire"
+   ]
+  },
+  "pelis-orden-recientes": {
+   "endpoint": "movies.php",
+   "query": {
+    "orden": "recientes",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 5171,
+   "first": [
+    "ray-gunn",
+    "dreamquil"
+   ]
+  },
+  "pelis-genero-ciencia-ficcion": {
+   "endpoint": "movies.php",
+   "query": {
+    "genero": "ciencia ficcion",
+    "pagina": "1"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 2016,
+   "first": [
+    "ray-gunn",
+    "amphibi-man"
+   ]
+  },
+  "pelis-genero-animacion-p2": {
+   "endpoint": "movies.php",
+   "query": {
+    "genero": "animacion",
+    "pagina": "2"
+   },
+   "http": 200,
+   "items": 30,
+   "total": 1830,
+   "first": [
+    "storm-on-sesame-street",
+    "snoopy-presents-theres-no-place-like-home-snoopy"
+   ]
   }
  },
  "search_filters": {
