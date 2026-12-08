@@ -1,0 +1,70 @@
+{
+  "embed": {
+    "http": 200,
+    "bytes": 4899,
+    "scripts": [
+      "/js/primesrc-721da52cb2946b08b6857416463c6ef7.js?vsn=d"
+    ]
+  },
+  "js": {
+    "https://primesrc.me/js/primesrc-721da52cb2946b08b6857416463c6ef7.js?vsn=d": {
+      "http": 200,
+      "bytes": 201756,
+      "api_ctx": [
+        "ction(e){r[e]=e})),\"abcdefghijklmnopqrst\"===Object.keys(Object.assign({},r)).join(\"\")}catch(e){return!1}}()?Object.assign:function(e,t){for(var n,l,u=i(e),s=1;s<arguments.length;s++){for(var c in n=Object(arguments[s]))a.call(n,c)&&(u[c]=n[c]);if(r){l=r(n);for(var f=0;f<l.length;f++)o.call(n,l[f])&&(u[l[f]]=n[l[f]])}}return u}},function(e,t,n){\"use strict\";var r={getSources:function(e,t,n){var r=\"/api/v1/s?type=\"+e.type;e.imdb&&(r=r+\"&imdb=\"+e.imdb),e.tmdb&&(r=r+\"&tmdb=\"+e.tmdb),e.tvmaze&&(r=r+\"&tvmaze=\"+e.tvmaze),e.s_id&&(r=r+\"&s_id=\"+e.s_id),e.e_id&&(r=r+\"&e_id=\"+e.e_id),e.episode&&(r=r+\"&episode=\"+e.episode),e.season&&(r=r+\"&season=\"+e.season),fetch(r).then((function(e){e.ok?e.json().then((function(e){return t(e)})):e.json().then((function(e){try{n(e.error)}catch(e){n(\"Error getting ser"
+      ],
+      "param_ctx": []
+    }
+  },
+  "api": {
+    "tmdb": {
+      "url": "https://primesrc.me/api/v1/s?type=movie&tmdb=1629109",
+      "http": 200,
+      "bytes": 1416,
+      "m3u8": 0,
+      "preview": "{\"info\":{\"status\":\"Released\",\"type\":\"movie\",\"description\":\"The film centers on Gino, whose traditional Italian family Christmas Eve celebration descends into chaos when his deceased grandmother returns from the dead and embarks on a killing spree. As more dead relatives begin appearing throughout th"
+    },
+    "id": {
+      "url": "https://primesrc.me/api/v1/s?type=movie&id=1629109",
+      "http": 400,
+      "bytes": 27,
+      "m3u8": 0,
+      "preview": "{\"error\":\"Movie not found\"}"
+    },
+    "tmdbId": {
+      "url": "https://primesrc.me/api/v1/s?type=movie&tmdbId=1629109",
+      "http": 400,
+      "bytes": 27,
+      "m3u8": 0,
+      "preview": "{\"error\":\"Movie not found\"}"
+    },
+    "imdb": {
+      "url": "https://primesrc.me/api/v1/s?type=movie&imdb=tt39386269",
+      "http": 200,
+      "bytes": 1416,
+      "m3u8": 0,
+      "preview": "{\"info\":{\"status\":\"Released\",\"type\":\"movie\",\"description\":\"The film centers on Gino, whose traditional Italian family Christmas Eve celebration descends into chaos when his deceased grandmother returns from the dead and embarks on a killing spree. As more dead relatives begin appearing throughout th"
+    },
+    "imdb_id": {
+      "url": "https://primesrc.me/api/v1/s?type=movie&imdb_id=tt39386269",
+      "http": 400,
+      "bytes": 27,
+      "m3u8": 0,
+      "preview": "{\"error\":\"Movie not found\"}"
+    },
+    "bare": {
+      "url": "https://primesrc.me/api/v1/s?tmdb=1629109",
+      "http": 500,
+      "bytes": 45,
+      "m3u8": 0,
+      "preview": "{\"errors\":{\"detail\":\"Internal Server Error\"}}"
+    },
+    "id_only": {
+      "url": "https://primesrc.me/api/v1/s?id=1629109",
+      "http": 400,
+      "bytes": 27,
+      "m3u8": 0,
+      "preview": "{\"error\":\"Movie not found\"}"
+    }
+  }
+}
