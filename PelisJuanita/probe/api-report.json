@@ -69,7 +69,62 @@
  },
  "episode": {
   "http": 200,
-  "servers": [],
+  "servers": [
+   {
+    "server": "BYSE",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://bysesukior.com/e/umrbx1gt5a36"
+   },
+   {
+    "server": "VOE",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://voe.sx/e/1ymhzw5oqnu5"
+   },
+   {
+    "server": "STREAMWISH",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://vibuxer.com/e/k44feqhl414v"
+   },
+   {
+    "server": "DOOD",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://playmogo.com/e/tfblnqoqrr0s"
+   },
+   {
+    "server": "MIXDROP",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://mixdrop.top/e/mkkwp8n7fr3dw8"
+   },
+   {
+    "server": "LULUSTREAM",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://lulustream.com/e/5fim5xnzjouo"
+   },
+   {
+    "server": "VIDARA",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://vidara.to/e/iHdJFMmoVY97l"
+   },
+   {
+    "server": "UNKNOWN",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://savefiles.com/e/bsyszsovefq7"
+   },
+   {
+    "server": "EARNVIDS",
+    "audio": "LATINO",
+    "quality": "HD",
+    "url": "https://morencius.com/embed/u8rcu33j0fns"
+   }
+  ],
   "has_servidores": true,
   "keys": [
    "Id",
@@ -149,8 +204,16 @@
    "Últimas Películas Agregadas",
    "Últimas Series Agregadas"
   ],
-  "first_section_keys": [],
-  "first_section_preview": ""
+  "first_section_keys": [
+   "categoria",
+   "dash",
+   "data",
+   "key",
+   "nombre",
+   "sections",
+   "slug"
+  ],
+  "first_section_preview": "status\": \"success\", \"sections\": [ { \"categoria\": \"Canales en Vivo\", \"data\": [ { \"nombre\": \"ESPN\", \"slug\": \"espn\", \"m3u8\": \"\", \"dash\": \"https:\\/\\/chromecast.cvattv.com.ar\\/live\\/c3eds\\/ESPN2HD\\/SA_Live_dash_enc_C\\/ESPN2HD.mpd\", \"key\": \"d079ffa3757e8335611fc48be6ba47ff\", \"key2\": \"05059d1cb21b6708a55e9"
  },
  "search": {
   "http": 200,
