@@ -486,6 +486,36 @@ def main() -> int:
         time.sleep(0.35)
     REPORT["home_filters"] = home_filters
 
+    # Caso concreto: película que falla en el complemento («enlaces no encontrados»).
+    focus_slugs = ("unholy-night", "ray-gunn")
+    focus: dict[str, object] = {}
+    for slug in focus_slugs:
+        c, b = get(build("movies.php", {"slug": slug}, seed))
+        servers_focus = decrypt_servers(b)
+        try:
+            node = json.loads(b).get("datos") or {}
+        except Exception:  # noqa: BLE001
+            node = {}
+        shape = "string" if '"servidores":"' in b or '"servidores": "' in b else (
+            "array" if re.search(r'"servidores"\s*:\s*\[', b) else "none"
+        )
+        focus[slug] = {
+            "http": c,
+            "titulo": node.get("titulo") or node.get("nombre"),
+            "servidores_shape": shape,
+            "servidores_len": len(node.get("servidores") or ""),
+            "idiomas": sorted({s["audio"] for s in servers_focus}),
+            "servers": servers_focus,
+            "keys": sorted(node.keys())[:40] if isinstance(node, dict) else [],
+        }
+        notice(
+            f"focus {slug} http={c} shape={shape} servers={len(servers_focus)} "
+            f"idiomas={','.join(sorted({s['audio'] for s in servers_focus}))} "
+            f"urls={' | '.join(s['url'][:60] for s in servers_focus[:4])}"
+        )
+        time.sleep(0.4)
+    REPORT["focus"] = focus
+
     # ¿buscar.php acepta filtros de género sin consulta?
     for label, query in (
         ("buscar-genero", {"q": "", "genero": "accion", "pagina": "1"}),
