@@ -98,18 +98,29 @@ internal object PelisJuanitaPrimesrcFallback {
             val ok = withTimeoutOrNull(20_000L) {
                 runCatching {
                     when (name.lowercase()) {
-                        "filemoon" ->
+                        "filemoon" -> {
                             com.lagradost.cloudstream3.extractors.FilemoonV2()
                                 .getUrl(url, REFERER, subtitleCallback, callback)
+                            true
+                        }
                         "voe" -> PelisJuanitaVoeExtractor.extract(url, REFERER, "Voe", subtitleCallback, callback)
-                        "mixdrop" -> PelisJuanitaMixDropTopExtractor()
-                            .getUrl(url, REFERER, subtitleCallback, callback)
-                        "streamwish", "streamwish.to" -> PelisJuanitaStreamWishExtractor
-                            .extract(url, REFERER, "StreamWish", subtitleCallback, callback)
-                        "byse", "bysekoze" -> com.lagradost.cloudstream3.extractors.ByseSX()
-                            .getUrl(url, REFERER, subtitleCallback, callback)
-                        "lulustream", "lulu" -> com.lagradost.cloudstream3.extractors.LuluStream()
-                            .getUrl(url, REFERER, subtitleCallback, callback)
+                        "mixdrop" -> {
+                            PelisJuanitaMixDropTopExtractor().getUrl(url, REFERER, subtitleCallback, callback)
+                            true
+                        }
+                        "streamwish", "streamwish.to" ->
+                            PelisJuanitaStreamWishExtractor
+                                .extract(url, REFERER, "StreamWish", subtitleCallback, callback)
+                        "byse", "bysekoze" -> {
+                            com.lagradost.cloudstream3.extractors.ByseSX()
+                                .getUrl(url, REFERER, subtitleCallback, callback)
+                            true
+                        }
+                        "lulustream", "lulu" -> {
+                            com.lagradost.cloudstream3.extractors.LuluStream()
+                                .getUrl(url, REFERER, subtitleCallback, callback)
+                            true
+                        }
                         "vidhide" -> PelisJuanitaVidHideExtractor
                             .extract(url, REFERER, "Vidhide", subtitleCallback, callback)
                         else -> false
