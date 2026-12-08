@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * Verifica en el emulador el canal APK (`/tv/app/*.php` con `pj_token`) usando la misma
+ * Verifica en el emulador el canal APK (endpoints /tv/app con pj_token) usando la misma
  * lógica del complemento: token, endpoints JSON y descifrado AES de `servidores`.
  * Se ejecuta solo con `-e live true`, igual que el resto de pruebas en vivo.
  */

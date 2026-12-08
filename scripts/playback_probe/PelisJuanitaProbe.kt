@@ -97,14 +97,23 @@ object PlaybackProbe {
                         verifyCoilImage(context, "skin-crawler-bg", skinCrawlerLoad.backgroundPosterUrl, skinCrawlerLoad.posterHeaders)
                     }
 
+                    // Con el canal APK (modo por defecto) los enlaces llegan sin captcha; en modo
+                    // heredado sin sesión debe salir el aviso de Ajustes. Cualquiera de los dos vale.
+                    val apkLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
                     var gateOk = false
                     try {
-                        provider.loadLinks(movieLoad.dataUrl, false, {}, {})
+                        provider.loadLinks(movieLoad.dataUrl, false, {}, { apkLinks.add(it) })
                     } catch (e: ErrorLoadingException) {
                         gateOk = e.message.orEmpty().contains("Ajustes") && e.message.orEmpty().contains("PelisJuanita")
                     }
-                    check(gateOk) { "expected clear Ajustes verification ErrorLoadingException" }
-                    Log.i("CSPlaybackProbe", "PASS unverified movie metadata and verification prompt")
+                    check(gateOk || apkLinks.isNotEmpty()) {
+                        "expected APK links without captcha or the Ajustes verification prompt"
+                    }
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "PASS movie loadLinks sin captcha links=${apkLinks.size} gate=$gateOk " +
+                            "labels=${apkLinks.take(6).joinToString(", ") { it.name }}",
+                    )
 
                     // Verified-session WebView regression check: CookieManager wipe recovery,
                     // empty #ulTemporada + bare temporada=N fragment series loading, and movie ?p=<id> loadLinks.
