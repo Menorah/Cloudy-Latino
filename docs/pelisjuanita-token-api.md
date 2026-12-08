@@ -84,13 +84,34 @@ token inválido http=403
 Servidores descifrados del episodio: `BYSE`, `VOE`, `STREAMWISH`, `DOOD`, `MIXDROP`, `LULUSTREAM`,
 `VIDARA`, `UNKNOWN` (savefiles), `EARNVIDS` (morencius).
 
-En el emulador:
+En el emulador (run `47987935973`, `PASS all`):
 
 - `PelisJuanitaApiLiveTest` (androidTest, `-e live true`): catálogo, detalle, servidores de película
   y de episodio, búsqueda y control negativo del token — **PASS**.
-- `Reproducción real PelisJuanita`: 28 secciones de portada no vacías, `loadLinks` entrega enlaces
-  **sin captcha** y 10 servidores reproducen en Media3 (`PASS all`). `Vimeus` y `Savefiles` quedan
-  como opcionales porque sus hosts no entregan enlaces desde hace días.
+- `apk mode=auto version=200 rule=r1 seedLen=28 movie=200 servers=4` — el canal responde dentro de
+  la app con el UA de navegador.
+- Película: `loadLinks` entrega **2 enlaces sin captcha** (`[ESPAÑOL] MixDrop`, `[ESPAÑOL] DoodStream`).
+- Serie `El Don`: detalle con **2 episodios** y **16 enlaces** del primer episodio
+  (`DoodStream`, `MixDrop`, `StreamWish`, `Voe`), todo sin captcha.
+- 28 secciones de portada no vacías y 10 servidores reproduciendo en Media3.
+  `Vimeus` y `Savefiles` quedan como opcionales porque sus hosts no entregan enlaces desde hace días.
+
+### Límite de peticiones (HTTP 429)
+
+El backend corta ráfagas: la portada pide 28 filas a la vez y la primera pasada recibió `429`. Por eso
+`fetchApkApi` ahora limita a 2 peticiones simultáneas, espacia ~120 ms entre llamadas, reintenta dos
+veces con espera creciente y cachea `home.php` durante 90 s. Con eso las filas salen del canal APK y,
+si aun así falla, cada fila cae al flujo web sin error visible.
+
+### Errores encontrados en el paquete y corregidos
+
+1. KDoc con `/*` dentro de la ruta de ejemplo → comentario sin cerrar (no compilaba).
+2. `TvSeriesEpisode` no existe en esta versión de la API (`Episode`).
+3. `android.util.Base64` no está disponible en pruebas JVM → decodificador Base64 propio.
+4. `decryptServerBlob` solo aceptaba arrays; las películas llegan como objeto suelto.
+5. Vector de prueba del formato película inválido (se regeneró con la misma clave/IV).
+6. `series.php` no manda `tipo` → las series se listaban como películas
+   (`/movies/pelicula/el-don`); ahora se asume serie por endpoint y por `temporadas`.
 
 ## Origen del cambio
 
