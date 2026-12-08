@@ -1,0 +1,99 @@
+{
+ "version": {
+  "http": 200,
+  "sec_rule": "r1",
+  "seed_len": 28,
+  "bytes": 313
+ },
+ "catalog": {
+  "http": 200,
+  "items": 30,
+  "total_paginas": 173,
+  "first": "dreamquil"
+ },
+ "movie": {
+  "http": 200,
+  "slug": "dreamquil",
+  "titulo": "DreamQuil",
+  "servers": [
+   {
+    "server": "VOE",
+    "audio": "SUBTITULADA",
+    "quality": "HD",
+    "url": "https://voe.sx/e/vmx1lbdlj2os"
+   },
+   {
+    "server": "DOOD",
+    "audio": "SUBTITULADA",
+    "quality": "HD",
+    "url": "https://doodstream.com/e/994kout61d5u"
+   },
+   {
+    "server": "STREAMWISH",
+    "audio": "SUBTITULADA",
+    "quality": "HD",
+    "url": "https://streamwish.to/e/waa5b1vexl0e"
+   },
+   {
+    "server": "VIDARA",
+    "audio": "SUBTITULADA",
+    "quality": "HD",
+    "url": "https://vidara.to/e/bWfZo3GyFdPsJ"
+   }
+  ],
+  "raw_len": 2387
+ },
+ "series": {
+  "http": 200,
+  "episodes": 2,
+  "first": [
+   "1",
+   "2"
+  ]
+ },
+ "episode": {
+  "http": 200,
+  "servers": []
+ },
+ "home": {
+  "http": 200,
+  "sections": [
+   "Canales en Vivo",
+   "Deportes",
+   "Variedad",
+   "Deportes",
+   "Deportes",
+   "Deportes",
+   "Deportes",
+   "Deportes",
+   "Deportes",
+   "Películas y series",
+   "Variedad",
+   "Películas y series",
+   "Deportes",
+   "Películas y series",
+   "Deportes",
+   "Películas y series",
+   "Deportes",
+   "Variedad",
+   "Películas y series",
+   "Películas y series",
+   "Películas y series",
+   "Deportes",
+   "Películas Estrenos",
+   "Top Series",
+   "Películas más vistas esta semana",
+   "Destacadas por Pelisjuanita",
+   "Series Favoritas",
+   "Últimas Películas Agregadas",
+   "Últimas Series Agregadas"
+  ]
+ },
+ "search": {
+  "http": 200,
+  "results": 12
+ },
+ "negative": {
+  "http": 403
+ }
+}
