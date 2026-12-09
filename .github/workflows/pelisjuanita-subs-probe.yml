@@ -37,8 +37,13 @@ jobs:
                   return None, str(e).encode()
 
           code, body = get(FICHA)
+          if code is None:
+              code, body = get(PROXY + urllib.parse.quote(FICHA, safe=""), referer="https://pelisjuanita.com/")
+              print("reintento por corsproxy http=", code, "bytes=", len(body))
           html = body.decode("utf-8", "replace")
           print("== ficha http=", code, "bytes=", len(body))
+          if code is None:
+              print("error:", body.decode("utf-8", "replace")[:300])
           tmdb = re.findall(r'data-tmdb=["\'](\d+)', html) + re.findall(r'tmdb["\']?\s*[:=]\s*["\']?(\d{4,8})', html)
           print("tmdb:", sorted(set(tmdb))[:5])
           for m in re.finditer(r'.{80}sub[_-]?url.{200}', html, re.I):
