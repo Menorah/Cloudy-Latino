@@ -1,0 +1,220 @@
+// Función para guardar la cookie (dura 30 días)
+function setCookie(name, value, days) {
+  let expires = "";
+  if (days) {
+    let date = new Date();
+    date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+    expires = "; expires=" + date.toUTCString();
+  }
+  document.cookie = name + "=" + (value || "") + expires + "; path=/; SameSite=Lax";
+}
+
+// Función para leer la cookie
+function getCookie(name) {
+  let nameEQ = name + "=";
+  let ca = document.cookie.split(';');
+  for (let i = 0; i < ca.length; i++) {
+    let c = ca[i];
+    while (c.charAt(0) === ' ') c = c.substring(1, c.length);
+    if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length, c.length);
+  }
+  return null;
+}
+
+// Comprobar estado actual de la cookie (por defecto 'true' si no existe)
+const navidadStatus = getCookie('navidad_enabled');
+const isNavidadEnabled = navidadStatus !== 'false'; // Si es false se apaga, sino está activo
+
+if (!isNavidadEnabled) {
+  document.documentElement.classList.add('navidad-off');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // 1. Crear el botón flotante del arbolito de Navidad
+  const navidadBtn = document.createElement('div');
+  navidadBtn.id = 'navidad-toggle-btn';
+  navidadBtn.innerHTML = '🎄';
+  navidadBtn.title = isNavidadEnabled ? 'Desactivar Navidad' : 'Activar Navidad';
+
+  // Estilos para que flote fijo abajo a la derecha (igual que Halloween)
+  navidadBtn.style.position = 'fixed';
+  navidadBtn.style.bottom = '140px';
+  navidadBtn.style.right = '20px';
+  navidadBtn.style.fontSize = '24px';
+  navidadBtn.style.cursor = 'pointer';
+  navidadBtn.style.zIndex = '99';
+  navidadBtn.style.userSelect = 'none';
+  navidadBtn.style.transition = 'transform 0.2s ease, filter 0.2s ease';
+  navidadBtn.style.filter = isNavidadEnabled ? 'drop-shadow(0 0 8px gold)' : 'grayscale(100%) opacity(0.5)';
+
+  // Efecto hover al pasar el mouse
+  navidadBtn.addEventListener('mouseenter', () => {
+    navidadBtn.style.transform = 'scale(1.15) rotate(10deg)';
+  });
+  navidadBtn.addEventListener('mouseleave', () => {
+    navidadBtn.style.transform = 'scale(1) rotate(0deg)';
+  });
+
+  // Acción al hacer clic en el ícono navideño
+  navidadBtn.addEventListener('click', () => {
+    const estadoActual = getCookie('navidad_enabled');
+    const nuevoEstado = (estadoActual === 'false') ? 'true' : 'false';
+
+    // Guardamos la preferencia por 30 días
+    setCookie('navidad_enabled', nuevoEstado, 30);
+
+    // Recargamos para que PHP apague el carrusel y JS detenga las animaciones
+    window.location.reload();
+  });
+
+  document.body.appendChild(navidadBtn);
+
+  // Si el usuario desactivó Navidad, cortamos la ejecución de las animaciones aquí
+  if (!isNavidadEnabled) {
+    console.log("🎄 Tema de Navidad apagado. Quitando decoraciones...");
+
+    const limpiarHeaders = () => {
+      document.querySelectorAll('.group-header').forEach(header => {
+        if (header.style.backgroundImage !== 'none') {
+          header.style.setProperty('background-image', 'none', 'important');
+        }
+      });
+    };
+
+    // 1. Quitar por si ya existen en este microsegundo
+    limpiarHeaders();
+
+    // 2. Vigilar si aparecen más tarde de forma dinámica
+    const observer = new MutationObserver(() => {
+      limpiarHeaders();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return; // Cortamos la ejecución de las animaciones
+  }
+
+  // todo tu código dentro
+  
+  const logoImg = document.querySelector('.logo img');
+  if (logoImg) {
+    logoImg.src = '/movies/navidad/logo-navidad.png'; // ruta de tu logo de Navidad
+  }else{
+      
+    console.log('no ta');
+  }
+
+ 
+  
+  if (!window.location.pathname.endsWith('/movies/')) return;
+  
+
+  const snowContainer = document.createElement('div');
+  Object.assign(snowContainer.style, {
+    position: 'fixed',
+    top: '0',
+    left: '0',
+    width: '100%',
+    height: '100%',
+    pointerEvents: 'none',
+    overflow: 'hidden',
+    zIndex: '99999'
+  });
+  document.body.appendChild(snowContainer);
+
+  function createSnowflake() {
+    // wrapper controla la caída (translateY)
+    const wrapper = document.createElement('div');
+    wrapper.style.position = 'absolute';
+    wrapper.style.top = '-10px';
+    wrapper.style.left = Math.random() * 100 + '%';
+    wrapper.style.pointerEvents = 'none';
+    wrapper.style.willChange = 'transform';
+
+    // hijo controla el vaivén (translateX)
+    const snowflake = document.createElement('span');
+    snowflake.textContent = '❄';
+    Object.assign(snowflake.style, {
+      display: 'inline-block',
+      fontSize: (Math.random() * 8 + 2) + 'px',
+      color: 'white',
+      willChange: 'transform'
+    });
+
+    const fallDuration = 5 + Math.random() * 6;      // segundos
+    const swayDuration = 2 + Math.random() * 3;      // segundos por ciclo de sway
+    const swayAmount = (Math.random() * 30 + 8) * (Math.random() < 0.5 ? -1 : 1); // px
+
+    // Animación vertical en wrapper
+    wrapper.style.animation = `fall ${fallDuration}s linear forwards`;
+
+    // Animación horizontal en hijo (vaivén, alternate para ir/volver)
+    snowflake.style.setProperty('--sway', swayAmount + 'px');
+    snowflake.style.animation = `sway ${swayDuration}s ease-in-out infinite alternate`;
+
+    wrapper.appendChild(snowflake);
+    snowContainer.appendChild(wrapper);
+
+    // eliminar cuando termine la caída
+    setTimeout(() => wrapper.remove(), fallDuration * 1000 + 100);
+  }
+
+  // frecuencia de creación (ajustá si querés más o menos copos)
+  setInterval(createSnowflake, 170);
+
+  // estilos/keyframes
+  const style = document.createElement('style');
+  style.textContent = `
+    @keyframes fall {
+      0% { transform: translateY(-10vh); opacity: 0.95; }
+      10% { opacity: 1; }
+      100% { transform: translateY(110vh); opacity: 0; }
+    }
+    @keyframes sway {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(var(--sway)); }
+    }
+  `;
+  document.head.appendChild(style);
+  
+
+  
+
+  setTimeout(() => {
+    const santa = document.createElement('img');
+    santa.src = 'navidad/renos.gif';
+    santa.alt = 'Papá Noel volando';
+    santa.style.position = 'fixed';
+    santa.style.top = '120px';
+    santa.style.left = '-300px';
+    santa.style.width = '220px';
+    santa.style.zIndex = '99999';
+    santa.style.pointerEvents = 'none';
+    santa.style.opacity = '0';
+    santa.style.transition = 'opacity 1s ease-in';
+    //santa.style.filter = 'drop-shadow(-2px 0px 3px rgba(20,200,255,0.8))';
+
+    document.body.appendChild(santa);
+
+    const style = document.createElement('style');
+    style.textContent = `
+      @keyframes flySanta {
+        0% { left: -300px; opacity: 1; }
+        50% { transform: translateY(-25px) scale(1.05); }
+        100% { left: 100vw; opacity: 1; }
+      }
+    `;
+    document.head.appendChild(style);
+
+    requestAnimationFrame(() => {
+      santa.style.opacity = '1';
+      santa.style.animation = 'flySanta 10s linear 0s 1';
+    });
+
+    setTimeout(() => santa.remove(), 15000);
+  }, 5000);
+
+
+
+
+
+});
