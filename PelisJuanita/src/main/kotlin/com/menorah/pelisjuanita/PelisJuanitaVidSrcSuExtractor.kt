@@ -1274,9 +1274,18 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             val capturedUrl = captured.first
             if (capturedUrl.startsWith("api:")) {
                 val apiUrl = capturedUrl.removePrefix("api:")
+                // El api_token de esa URL sirve también para /generate.php (mismo rango de IP).
+                val capturedToken = runCatching {
+                    java.net.URI(apiUrl).rawQuery.orEmpty()
+                        .split('&')
+                        .firstOrNull { it.startsWith("api_token=") }
+                        ?.substringAfter('=')
+                        ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+                }.getOrNull().orEmpty()
+                PelisJuanitaVidsrcDiag.log("api capturada token=${capturedToken.length}")
                 val ok = extractViaApiToken(
                     client = client,
-                    config = handshake.config.copy(api = apiUrl, apiToken = "", metaApi = ""),
+                    config = handshake.config.copy(api = apiUrl, apiToken = capturedToken, metaApi = ""),
                     playerOrigin = wvOrigin,
                     sourceName = sourceName,
                     emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
@@ -1444,18 +1453,40 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 }
             }
 
-            val streamApiUrl = PelisJuanitaVidSrcSuParser.buildStreamApiUrl(config, streamHost) ?: return false
+            val streamApiUrl = PelisJuanitaVidSrcSuParser.buildStreamApiUrl(config, streamHost)
+            if (streamApiUrl == null) {
+                PelisJuanitaVidsrcDiag.log("api: sin URL (api='${config.api.take(60)}' base='${config.streamBase.take(40)}')")
+                return false
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "api: pedir ${streamApiUrl.take(240)} token=${config.apiToken.isNotBlank()}",
+            )
             val streamRes = httpGetText(
                 client = client,
                 url = streamApiUrl,
                 referer = apiReferer,
                 origin = playerOrigin,
                 accept = "application/json, text/plain, */*",
-            ) ?: return false
+            )
+            if (streamRes == null) {
+                PelisJuanitaVidsrcDiag.log("api: sin respuesta")
+                return false
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "api: http=${streamRes.code} bytes=${streamRes.body.length} cuerpo=${streamRes.body.take(160)}",
+            )
             if (streamRes.code !in 200..299 || streamRes.body.isBlank()) return false
 
             val apiData = PelisJuanitaVidSrcSuParser.parseStreamApiResponse(streamRes.body, streamRes.finalUrl)
-                ?: return false
+            if (apiData == null) {
+                PelisJuanitaVidsrcDiag.log("api: JSON no reconocido")
+                return false
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "api: plain=${apiData.plainStreamUrls.size} enc=${apiData.encryptedStreamUrls.length} " +
+                    "wasm=${apiData.wasmBase64.length}/${apiData.wasmUrl.take(60)} cast=${apiData.castUrls.size} " +
+                    "subs=${apiData.defaultSubtitles.size} primera=${apiData.plainStreamUrls.firstOrNull()?.take(140)}",
+            )
             if (apiData.defaultSubtitles.isNotEmpty()) {
                 emitSubtitleCandidates(apiData.defaultSubtitles)
             }
@@ -1509,8 +1540,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         playerOrigin = playerOrigin,
                     )
                 }
-                if (token.isBlank()) continue
+                if (token.isBlank()) {
+                    PelisJuanitaVidsrcDiag.log("api: sin token para ${streamOrigin.take(50)}")
+                    continue
+                }
                 val pliUrl = PelisJuanitaVidSrcSuParser.toMedia3PlaylistUrl(rawUrl, token)
+                PelisJuanitaVidsrcDiag.log("api: token=${token.length} url=${pliUrl.take(200)}")
                 val label = if (index == 0) sourceName else "$sourceName (Mirror ${index + 1})"
                 val ok = emitPlayablePliUrl(
                     client = client,
@@ -1548,6 +1583,9 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 origin = playerOrigin,
                 accept = "*/*",
             ) ?: return ""
+            PelisJuanitaVidsrcDiag.log(
+                "gen: http=${res.code} bytes=${res.body.length} cuerpo=${res.body.take(80)}",
+            )
             if (res.code !in 200..299) return ""
             return PelisJuanitaVidSrcSuParser.parseTokenResponse(res.body)
         }
@@ -1857,7 +1895,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             if (reqUrl.contains("stream_urls", ignoreCase = true) &&
                                 reqUrl.contains("api_token=", ignoreCase = true)
                             ) {
-                                PelisJuanitaVidsrcDiag.log("capturado api stream_urls: ${reqUrl.take(160)}")
+                                PelisJuanitaVidsrcDiag.log("capturado api stream_urls: ${reqUrl.take(700)}")
                                 finish("api:$reqUrl" to uaString)
                                 return super.shouldInterceptRequest(view, request)
                             }
@@ -1991,13 +2029,19 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     // HLS) tras un gesto. Se simulan clics y scroll para no depender del autoplay.
                     fun nudge(tag: String) {
                         if (finished.get()) return
-                        val clickJs = "(function(){try{var n=0;var sel=['#play','.play','[data-play]'," +
-                            "'button','.sp-root','video','#plx','.jw-icon-playback'];for(var i=0;i<sel.length;i++){" +
-                            "var e=document.querySelector(sel[i]);if(e){try{if(i===5&&e.play){e.play();}else{" +
+                        // `#bigPlay` es el botón grande de la portada: en modo landing su
+                        // clic ejecuta boot(), que es lo que pide stream_urls al API.
+                        // `#play` sólo hace play/pause del <video> (vacío) y no arranca nada.
+                        val clickJs = "(function(){try{var n=0;var sel=['#bigPlay','#poster','#player'," +
+                            "'#play','.jw-bigplay','[data-play]','video'];for(var i=0;i<sel.length;i++){" +
+                            "var e=document.querySelector(sel[i]);if(e){try{if(sel[i]==='video'&&e.play){e.play();}else{" +
                             "['mousedown','mouseup','click'].forEach(function(t){try{e.dispatchEvent(new MouseEvent(t," +
                             "{bubbles:true}));}catch(_){}});}n++;}catch(_){}}}" +
+                            "var b=document.querySelector('#bigPlay');if(b&&!b.classList.contains('hidden')){n+=10;}" +
                             "try{window.scrollBy(0,1);}catch(_){}" +
-                            "return 'clicked='+n+' ts='+(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no');" +
+                            "return 'clicked='+n+' st='+(window.CONFIG?('booted:'+(document.querySelector('#poster')?" +
+                            "document.querySelector('#poster').className:'?')):'noCfg')+" +
+                            "' ts='+(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no');" +
                             "}catch(e){return 'ERR:'+e}})()"
                         wv.evaluateJavascript(clickJs) { raw ->
                             PelisJuanitaVidsrcDiag.log("click $tag -> ${raw.orEmpty().take(200)}")
