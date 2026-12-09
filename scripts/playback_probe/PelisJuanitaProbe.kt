@@ -101,11 +101,15 @@ object PlaybackProbe {
                     }
                     val sectionTimings = Collections.synchronizedList(mutableListOf<Pair<Long, String>>())
                     val started = android.os.SystemClock.elapsedRealtime()
+                    // Concurrencia acotada a 4, como el reproductor real: 27 secciones a la vez
+                    // disparan el 429 del backend y falsean la medición.
+                    val homeGate = kotlinx.coroutines.sync.Semaphore(4)
                     val homePages = withContext(Dispatchers.IO) {
                         coroutineScope {
                             provider.mainPage.map { section ->
                                 async {
                                     val sectionStart = android.os.SystemClock.elapsedRealtime()
+                                    homeGate.withPermit {
                                     val page = provider.getMainPage(
                                         1,
                                         MainPageRequest(section.name, section.data, section.horizontalImages),
@@ -114,6 +118,7 @@ object PlaybackProbe {
                                         (android.os.SystemClock.elapsedRealtime() - sectionStart) to section.name,
                                     )
                                     section.name to page.items.flatMap { it.list }
+                                    }
                                 }
                             }.awaitAll()
                         }

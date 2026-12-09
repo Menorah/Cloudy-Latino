@@ -483,6 +483,17 @@ class PelisJuanitaProvider internal constructor(
         }
     }
 
+    /** Fila vacía: mejor una sección sin resultados que un error de carga en la portada. */
+    private fun emptyHomePage(request: MainPageRequest): HomePageResponse =
+        newHomePageResponse(
+            list = HomePageList(
+                name = request.name,
+                list = emptyList(),
+                isHorizontalImages = request.horizontalImages,
+            ),
+            hasNext = false,
+        )
+
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
         val plan = homeSectionPlan(request.data)
 
@@ -530,7 +541,9 @@ class PelisJuanitaProvider internal constructor(
         // temáticas el catálogo público no respeta el filtro pedido (serían «los mismos títulos
         // de siempre»), así que se descartan los que no coincidan con el género y se oculta la
         // fila si no queda nada.
-        val publicPage = fetchPublicCatalogPage(page) ?: return null
+        // Sin catálogo público (red, 429, gate) se devuelve la fila vacía en vez de null:
+        // null hacía que CloudStream mostrara un error de carga en esa sección.
+        val publicPage = fetchPublicCatalogPage(page) ?: return emptyHomePage(request)
         val wantSeries = !req.isMovies
         val base = if (wantSeries) {
             fetchPublicSeriesItems(page, publicPage)
@@ -546,7 +559,7 @@ class PelisJuanitaProvider internal constructor(
             }
         }
         val filtered = base.filter(matchesPlan)
-        if (filtered.isEmpty() && plan?.filtered == true) return null
+        if (filtered.isEmpty() && plan?.filtered == true) return emptyHomePage(request)
 
         return newHomePageResponse(
             list = HomePageList(
