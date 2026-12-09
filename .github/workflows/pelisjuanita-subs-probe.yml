@@ -92,6 +92,23 @@ jobs:
                   t2 = b2.decode("utf-8", "replace")
                   print("stellar page http=", c2, "bytes=", len(b2),
                         "config=", "CONFIG" in t2, "subs=", re.findall(r'"sub[^"]*"\s*:\s*"[^"]{0,120}', t2)[:6])
+          # OpenSubtitles REST: lo que usa el panel de subtítulos del player
+          IMDB = "tt30247172"
+          for lang in ("mex", "spa", "eng"):
+              u = f"https://rest.opensubtitles.org/search/imdbid-{IMDB}/sublanguageid-{lang}"
+              req = urllib.request.Request(u, headers={"X-User-Agent": "trailers.to-UA", "User-Agent": UA})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      data = r.read()
+                  print(f"OS {lang}: http={r.status} bytes={len(data)}")
+                  arr = json.loads(data)
+                  print("  n=", len(arr))
+                  for it in arr[:3]:
+                      print("   ", {k: it.get(k) for k in
+                             ("SubFileName", "LanguageName", "SubFormat", "SubEncoding",
+                              "SubDownloadsCnt", "SubDownloadLink")})
+              except Exception as e:
+                  print(f"OS {lang}: ERROR {e}")
           print("== fin")
           PY
           tail -c 20000 /tmp/probe.txt
