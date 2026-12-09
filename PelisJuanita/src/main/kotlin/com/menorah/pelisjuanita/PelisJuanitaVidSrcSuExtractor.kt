@@ -1530,7 +1530,13 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             )
             val tokenCache = HashMap<String, String>()
             var emittedAny = false
-            for ((index, rawUrl) in rawStreams.distinct().take(3).withIndex()) {
+            // Primero los servidores con playlist estática (/pl/ -> /pli/), que lleva el
+            // token incrustado en cada URL y por tanto la puede seguir ExoPlayer.
+            val ordered = rawStreams.distinct().sortedBy { if (it.contains("/pl")) 0 else 1 }
+            var fallbackUrl = ""
+            var fallbackHeaders: Map<String, String> = emptyMap()
+            var fallbackLabel = sourceName
+            for ((index, rawUrl) in ordered.take(6).withIndex()) {
                 val streamOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(rawUrl) }.getOrNull() ?: continue
                 val token = tokenCache.getOrPut(streamOrigin) {
                     fetchStreamToken(
@@ -1547,6 +1553,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 val pliUrl = PelisJuanitaVidSrcSuParser.toMedia3PlaylistUrl(rawUrl, token)
                 PelisJuanitaVidsrcDiag.log("api: token=${token.length} url=${pliUrl.take(200)}")
                 val label = if (index == 0) sourceName else "$sourceName (Mirror ${index + 1})"
+                if (fallbackUrl.isBlank()) {
+                    fallbackUrl = pliUrl
+                    fallbackHeaders = streamHeaders
+                    fallbackLabel = label
+                }
                 val ok = emitPlayablePliUrl(
                     client = client,
                     pliUrl = pliUrl,
@@ -1554,11 +1565,20 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     streamHeaders = streamHeaders,
                     sourceName = label,
                     callback = callback,
+                    allowDirectFallback = false,
                 )
+                PelisJuanitaVidsrcDiag.log("api: servidor ${index + 1} ok=$ok")
                 if (ok) {
                     emittedAny = true
                     break
                 }
+            }
+            if (!emittedAny && fallbackUrl.isNotBlank()) {
+                // Ningún servidor respondió 200 a la sonda: se entrega el primero igualmente
+                // (el reproductor puede tener mejor suerte que nosotros).
+                PelisJuanitaVidsrcDiag.log("api: sin servidor 200, se entrega el primero")
+                emitDirectPli(fallbackUrl, apiReferer, fallbackHeaders, fallbackLabel, callback)
+                emittedAny = true
             }
             return emittedAny
         }
@@ -1598,6 +1618,9 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             streamHeaders: Map<String, String>,
             sourceName: String,
             callback: (ExtractorLink) -> Unit,
+            // Con varios servidores disponibles no se entrega un enlace que ya sabemos que
+            // falla: se devuelve false para que se pruebe el siguiente.
+            allowDirectFallback: Boolean = true,
         ): Boolean {
             val refererHeader = playerReferer.takeIf { it.isNotBlank() } ?: "$playerOrigin/"
             val m3u8Res = withTimeoutOrNull(5_000L) {
@@ -1644,6 +1667,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             if (m3u8Res == null || m3u8Res.code !in 200..299 ||
                 !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)
             ) {
+                if (!allowDirectFallback) {
+                    PelisJuanitaVidsrcDiag.log("m3u8 descartado (la sonda no dio playlist)")
+                    return false
+                }
                 // El CDN puede exigir cookies de la sesión del WebView o no aceptar nuestra
                 // petición; se entrega la URL tal cual para que la pida el propio reproductor
                 // de CloudStream, que sí envía estas cabeceras.
