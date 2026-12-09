@@ -12,3 +12,6 @@ local.properties
 .vscode
 __pycache__/
 *.py[cod]
+
+# Volcados de depuración (HTML/zip de análisis)
+PelisJuanita/dump/
