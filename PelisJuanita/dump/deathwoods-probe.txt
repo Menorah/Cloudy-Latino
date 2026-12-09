@@ -1,4 +1,5 @@
-== ficha http= None bytes= 25
+reintento por corsproxy http= 200 bytes= 20360
+== ficha http= 200 bytes= 20360
 tmdb: []
 embed: None
 == fin
