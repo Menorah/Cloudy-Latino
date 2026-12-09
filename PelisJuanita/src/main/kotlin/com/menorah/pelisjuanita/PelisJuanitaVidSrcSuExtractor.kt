@@ -1735,7 +1735,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 PelisJuanitaVidsrcDiag.log("api: cuerpo cifrado = ${streamRes.body}")
             }
             if (apiData.defaultSubtitles.isNotEmpty()) {
-                emitSubtitleCandidates(apiData.defaultSubtitles, "api")
+                emitSubtitleCandidates(apiData.defaultSubtitles)
             }
 
             return emitFromApiData(
