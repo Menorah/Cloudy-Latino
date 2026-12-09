@@ -197,3 +197,38 @@ de la foto en los segmentos `/staticp/<a32>/<b32>/<22>-<hex>.jpg`.
 
 Lección para el futuro: antes de declarar «lo bloquea el CDN», comprobar qué hay **dentro** de la
 playlist (formato de segmento y token por petición) y qué hace el `player.js` del sitio.
+
+### Resuelto (v32) — cuando el host del stream no responde a esta IP
+
+`unholy-night` siguió fallando después de v28 porque sus dos URLs descifradas no son `/plp/`
+(estáticas) sino **`/pla/<hash>`** (adaptativo fMP4), y su host `meditationandmending.space`
+**resuelve pero no contesta** desde la IP del móvil:
+
+```
+wasm descifrado n=2 https://meditationandmending.space/pla/u5RD… | …/pla/SPLD…
+http fallo https://meditationandmending.space/generate.php: SocketTimeoutException timeout
+```
+
+Tres hallazgos, en orden:
+
+1. **`/pla/` no es `/plp/`.** El player lo documenta como «playlists **sin token** como `/pl/`,
+   segmentos en `/sa/<P>/…` del mismo host», y sus variantes `/plai/` (iOS adaptativo) y `/plac/`
+   (cast) llevan el token **incrustado por el servidor en cada URL**. Antes de pedir
+   `/generate.php` hay que probar esas formas: el orden importa, porque el token cuesta 12 s
+   cuando el host no contesta.
+2. **`SocketTimeoutException` con DNS correcto = bloqueo por IP**, no token inválido. Ningún
+   `api_token`, ni siquiera uno recién capturado del WebView (`403 invalid api token`), puede
+   arreglarlo.
+3. **El `corsproxy` del sitio sí alcanza el host.** `pelisjuanita.com/vidsrc/corsproxy.php` es el
+   mismo proxy con el que ya se obtenía `vs_src.php` y el `embed`; usándolo para la playlist y
+   para cada segmento la reproducción deja de depender de la IP del dispositivo.
+
+Implementación: `PelisJuanitaVidSrcSuParser.playlistCandidates()` enumera las variantes
+(`/plai/` → `/plac/` → `/pla/master.m3u8` → `?token=`), `emitPlayablePliUrl()` sondea en directo y
+si falla repite por `corsproxy`, y `PelisJuanitaHlsProxy` pasa a modo remoto (`x=1`, heredado a
+todas las URLs hijas de la playlist) para pedir también los segmentos desde el servidor del sitio.
+
+**Verificado en el dispositivo del usuario: `unholy-night` reproduce.**
+
+Lección: un fallo de red no es un fallo de token. Antes de gastar presupuesto en credenciales,
+probar las variantes sin token y comprobar **si el host responde a esta IP** (la excepción lo dice).
