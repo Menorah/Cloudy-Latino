@@ -103,7 +103,9 @@ object PlaybackProbe {
                     val started = android.os.SystemClock.elapsedRealtime()
                     // De 4 en 4, como el reproductor real: lanzar las 27 secciones a la vez
                     // dispara el 429 del backend y falsea la medición.
-                    val homeCounts = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+                    val homeCounts = Collections.synchronizedList(
+                        mutableListOf<Pair<String, List<com.lagradost.cloudstream3.SearchResponse>>>(),
+                    )
                     withContext(Dispatchers.IO) {
                         for (batch in provider.mainPage.chunked(4)) {
                             coroutineScope {
@@ -123,7 +125,7 @@ object PlaybackProbe {
                                                 section.name,
                                         )
                                         homeCounts.add(
-                                            section.name to (page?.items?.sumOf { it.list.size } ?: 0),
+                                            section.name to (page?.items?.flatMap { it.list }.orEmpty()),
                                         )
                                     }
                                 }.awaitAll()
@@ -131,7 +133,8 @@ object PlaybackProbe {
                         }
                     }
                     val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                    val emptySections = homeCounts.filter { it.second == 0 }.map { it.first }
+                    val homePages = homeCounts.toList()
+                    val emptySections = homeCounts.filter { it.second.isEmpty() }.map { it.first }
                     Log.i(
                         "CSPlaybackProbe",
                         "home sections=${homeCounts.size} empty=$emptySections elapsedMs=$elapsed",
