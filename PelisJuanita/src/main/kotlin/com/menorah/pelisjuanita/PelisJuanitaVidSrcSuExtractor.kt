@@ -1279,16 +1279,26 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             val client = newScopedClient()
             val emittedSubs = Collections.synchronizedSet(mutableSetOf<String>())
 
-            suspend fun emitSubtitleCandidates(candidates: List<PelisJuanitaVidsrcSubtitleCandidate>) {
+            suspend fun emitSubtitleCandidates(
+                candidates: List<PelisJuanitaVidsrcSubtitleCandidate>,
+                from: String,
+            ) {
+                PelisJuanitaVidsrcDiag.log("subs[$from] n=${candidates.size}")
                 for (cand in candidates) {
                     val chosen = pickReachableSubtitleUrl(client, cand) ?: continue
                     if (emittedSubs.add(chosen)) {
+                        PelisJuanitaVidsrcDiag.log("subs[$from] emitido ${cand.label} ${chosen.take(140)}")
                         subtitleCallback(newSubtitleFile(cand.label, chosen))
+                    } else {
+                        PelisJuanitaVidsrcDiag.log("subs[$from] repetido ${chosen.take(120)}")
                     }
                 }
             }
 
-            emitSubtitleCandidates(PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url))
+            emitSubtitleCandidates(
+                PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url),
+                from = "embed",
+            )
 
             val effReferer = referer?.takeIf { it.isNotBlank() } ?: "${PelisJuanitaMarkup.MAIN_URL}/"
             val handshake = performHandshake(client, url, effReferer) ?: return@withContext false
@@ -1298,7 +1308,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     handshake.config.subLabel,
                     handshake.config.subLang,
                 )
-                emitSubtitleCandidates(listOf(PelisJuanitaVidSrcSuParser.buildSubtitleCandidate(lbl, handshake.config.subUrl)))
+                emitSubtitleCandidates(
+                    listOf(PelisJuanitaVidSrcSuParser.buildSubtitleCandidate(lbl, handshake.config.subUrl)),
+                    from = "config",
+                )
+            } else {
+                PelisJuanitaVidsrcDiag.log("subs[config] vacío")
             }
 
             val config = handshake.config
@@ -1310,7 +1325,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     config = config,
                     playerOrigin = playerOrigin,
                     sourceName = sourceName,
-                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands, "api") },
                     callback = callback,
                 )
                 if (okOpen) return@withContext true
@@ -1355,14 +1370,16 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         "wasm=${data.wasmBase64.length}/${data.wasmUrl.take(60)} cast=${data.castUrls.size} " +
                         "subs=${data.defaultSubtitles.size}",
                 )
-                if (data.defaultSubtitles.isNotEmpty()) emitSubtitleCandidates(data.defaultSubtitles)
+                if (data.defaultSubtitles.isNotEmpty()) {
+                    emitSubtitleCandidates(data.defaultSubtitles, from = "api")
+                }
                 val ok = emitFromApiData(
                     client = client,
                     apiData = data,
                     playerOrigin = playerOrigin,
                     sourceName = sourceName,
                     apiToken = "",
-                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands, "api") },
                     callback = callback,
                 )
                 PelisJuanitaVidsrcDiag.log("apijson enlaces ok=$ok")
@@ -1384,7 +1401,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     config = handshake.config.copy(api = apiUrl, apiToken = capturedToken, metaApi = ""),
                     playerOrigin = wvOrigin,
                     sourceName = sourceName,
-                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands, "api") },
                     callback = callback,
                 )
                 PelisJuanitaVidsrcDiag.log("api capturada ok=$ok")
@@ -1698,7 +1715,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 PelisJuanitaVidsrcDiag.log("api: cuerpo cifrado = ${streamRes.body}")
             }
             if (apiData.defaultSubtitles.isNotEmpty()) {
-                emitSubtitleCandidates(apiData.defaultSubtitles)
+                emitSubtitleCandidates(apiData.defaultSubtitles, "api")
             }
 
             return emitFromApiData(
@@ -2074,6 +2091,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             cand: PelisJuanitaVidsrcSubtitleCandidate,
         ): String? {
             val direct = cand.directUrl
+            PelisJuanitaVidsrcDiag.log(
+                "subs cand label=${cand.label} directo=${direct?.take(110) ?: "null"} " +
+                    "raw=${cand.rawUrl.take(110)}",
+            )
             if (direct != null) {
                 if (probeSubtitleReachable(client, direct)) return direct
                 if (probeSubtitleReachable(client, cand.rawUrl)) return cand.rawUrl
@@ -2086,8 +2107,16 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             val res = withTimeoutOrNull(3_000L) {
                 httpGetText(client = client, url = url, referer = "${PelisJuanitaMarkup.MAIN_URL}/", accept = "*/*")
             } ?: return false
-            if (res.code !in 200..299 || res.body.isBlank()) return false
-            return res.body.contains("-->") || res.body.contains("WEBVTT", ignoreCase = true)
+            val ok = res.code in 200..299 && res.body.isNotBlank() &&
+                (res.body.contains("-->") || res.body.contains("WEBVTT", ignoreCase = true))
+            if (!ok) {
+                PelisJuanitaVidsrcDiag.log(
+                    "subs sonda http=${res.code} bytes=${res.body.length} " +
+                        "html=${res.body.contains("<html", ignoreCase = true)} " +
+                        "url=${url.substringBefore('?').take(90)}",
+                )
+            }
+            return ok
         }
 
         @SuppressLint("SetJavaScriptEnabled")
