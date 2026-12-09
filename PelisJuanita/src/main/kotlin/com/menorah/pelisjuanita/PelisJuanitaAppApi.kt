@@ -307,14 +307,19 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
      * El backend limita ráfagas (HTTP 429): la portada pide varias filas a la vez, así que se
      * espacian las llamadas y se reintenta con espera creciente.
      */
-    private suspend fun fetchJsonText(url: String): String {
+    /**
+     * [patient] para peticiones únicas e imprescindibles (el detalle de una ficha): espera más
+     * ante un 429. Las peticiones masivas (temporadas, catálogo) usan esperas cortas para no
+     * comerse el presupuesto de carga.
+     */
+    private suspend fun fetchJsonText(url: String, patient: Boolean = false): String {
         var attempt = 0
         var res = requestOnce(url)
-        // El backend limita por ráfaga (≈5/s). Se reintenta, pero con esperas cortas: antes se
-        // acumulaban hasta 18 s por petición y la carga de una serie se pasaba del timeout.
-        while (res.code == 429 && attempt < 3) {
+        val maxAttempts = if (patient) 5 else 3
+        val step = if (patient) 800L else 400L
+        while (res.code == 429 && attempt < maxAttempts) {
             attempt++
-            delay(400L * attempt)
+            delay(step * attempt)
             res = requestOnce(url)
         }
         val body = res.text
@@ -352,8 +357,12 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     @Volatile
     private var lastRequestAtMs: Long = 0L
 
-    private suspend fun fetchJsonTree(endpoint: String, payload: String = ""): JsonNode =
-        PelisJuanitaMarkup.jsonMapper.readTree(fetchJsonText(signedUrl(endpoint, payload)))
+    private suspend fun fetchJsonTree(
+        endpoint: String,
+        payload: String = "",
+        patient: Boolean = false,
+    ): JsonNode =
+        PelisJuanitaMarkup.jsonMapper.readTree(fetchJsonText(signedUrl(endpoint, payload), patient))
 
     // ------------------------------------------------------------------ catálogo
 
@@ -435,12 +444,18 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     // ------------------------------------------------------------------ detalle
 
     suspend fun fetchMovieDetail(slug: String): JsonNode? =
-        fetchJsonTree("movies.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+        fetchJsonTree(
+            "movies.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}",
+            patient = true,
+        )
             .get("datos")
             ?.takeIf { it.isObject }
 
     suspend fun fetchSeriesDetail(slug: String): JsonNode? {
-        val root = fetchJsonTree("series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+        val root = fetchJsonTree(
+            "series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}",
+            patient = true,
+        )
         return root.get("serie")?.takeIf { it.isObject }
             ?: root.get("datos")?.takeIf { it.isObject }
             ?: root.get("episodio")?.takeIf { it.isObject }
