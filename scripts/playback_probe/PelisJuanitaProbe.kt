@@ -33,6 +33,9 @@ import kotlin.coroutines.resume
 
 // Added to a temporary build only; never part of the published plugin.
 object PlaybackProbe {
+    /** Últimas trazas del extractor: se incluyen en los fallos de las comprobaciones. */
+    private val diagLines = java.util.Collections.synchronizedList(mutableListOf<String>())
+
     /** Diagnóstico del canal APK: version.php, token y endpoints firmados. */
     private suspend fun probeApkChannel(context: Context) {
         val api = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
@@ -54,7 +57,10 @@ object PlaybackProbe {
                 delay(4000)
                 withTimeout(660_000) {
                     val appApi = PelisJuanitaAppApi(PelisJuanitaAppApiStore(context))
-                    PelisJuanitaVidsrcDiag.sink = { msg -> Log.i("CSPlaybackProbe", "vidsrc: $msg") }
+                    PelisJuanitaVidsrcDiag.sink = { msg ->
+                        Log.i("CSPlaybackProbe", "vidsrc: $msg")
+                        diagLines.add(msg)
+                    }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
                     val started = android.os.SystemClock.elapsedRealtime()
@@ -625,7 +631,10 @@ object PlaybackProbe {
                 {},
             )
         }
-        check(osSubs.isNotEmpty()) { "expected OpenSubtitles fallback subtitle, got $osSubs" }
+        check(osSubs.isNotEmpty()) {
+            "expected OpenSubtitles fallback subtitle, got $osSubs diag=" +
+                diagLines.takeLast(12).joinToString(" || ")
+        }
         val osUrl = osSubs.first().url
         check(osUrl.contains("/s?u=")) { "expected local subtitle proxy, got $osUrl" }
         val osText = withContext(Dispatchers.IO) {
