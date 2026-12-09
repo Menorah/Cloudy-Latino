@@ -1659,6 +1659,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     "wasm=${apiData.wasmBase64.length}/${apiData.wasmUrl.take(60)} cast=${apiData.castUrls.size} " +
                     "subs=${apiData.defaultSubtitles.size} primera=${apiData.plainStreamUrls.firstOrNull()?.take(140)}",
             )
+            if (apiData.plainStreamUrls.isEmpty() && apiData.encryptedStreamUrls.isNotBlank()) {
+                // La respuesta en cifrado no se puede reproducir sin saber su forma exacta:
+                // se vuelca entera (≈1,3 KB) para poder ajustar el descifrado.
+                PelisJuanitaVidsrcDiag.log("api: cuerpo cifrado = ${streamRes.body}")
+            }
             if (apiData.defaultSubtitles.isNotEmpty()) {
                 emitSubtitleCandidates(apiData.defaultSubtitles)
             }
