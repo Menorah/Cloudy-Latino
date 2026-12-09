@@ -2151,18 +2151,29 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }.getOrDefault("")
                     }
                 }.orEmpty()
-                PelisJuanitaVidsrcDiag.log("subs[os] $lang http bytes=${body.length}")
-                if (body.isBlank()) continue
+                if (body.isBlank()) {
+                    PelisJuanitaVidsrcDiag.log("subs[os] $lang sin respuesta")
+                    continue
+                }
+                val objects = Regex("\\{[^{}]*\\}").findAll(body).map { it.value }.toList()
+                PelisJuanitaVidsrcDiag.log(
+                    "subs[os] $lang bytes=${body.length} objetos=${objects.size} " +
+                        "cabeza=${body.replace(Regex("\\s+"), " ").take(140)}",
+                )
                 // Cada resultado es un objeto plano: se extraen los campos que interesan.
-                for (obj in Regex("\\{[^{}]*\\}").findAll(body).map { it.value }) {
+                for (obj in objects) {
                     if (emitted >= limit) break
                     val format = field(obj, "SubFormat")
                     if (format.isNotBlank() && !format.equals("srt", true)) continue
                     val link = field(obj, "SubDownloadLink")
                     if (link.isBlank() || !seen.add(link)) continue
                     val name = field(obj, "SubFileName").ifBlank { label }
-                    val proxied = PelisJuanitaHlsProxy.wrapSubtitle(link) ?: link
-                    if (alreadyEmitted.add(proxied)) {
+                    val proxied = PelisJuanitaHlsProxy.wrapSubtitle(link)
+                    PelisJuanitaVidsrcDiag.log(
+                        "subs[os] candidato $label fmt=${format.ifBlank { "?" }} " +
+                            "proxy=${proxied != null}",
+                    )
+                    if (proxied != null && alreadyEmitted.add(proxied)) {
                         PelisJuanitaVidsrcDiag.log("subs[os] emitido $label $name")
                         subtitleCallback(newSubtitleFile("$label · $name", proxied))
                         emitted++
