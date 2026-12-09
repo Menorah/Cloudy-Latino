@@ -250,7 +250,7 @@ class PelisJuanitaProvider internal constructor(
         homeWarmUpAtMs = now
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val plans = mainPage
-                .mapNotNull { homeSectionPlan(it.first) }
+                .mapNotNull { homeSectionPlan(it.data) }
                 .distinctBy { it.series to it.apiParams }
             plans.chunked(2).forEach { chunk ->
                 chunk.map { plan ->
