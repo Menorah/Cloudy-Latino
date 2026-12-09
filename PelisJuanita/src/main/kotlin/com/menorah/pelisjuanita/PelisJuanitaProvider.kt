@@ -37,7 +37,7 @@ class PelisJuanitaProvider internal constructor(
     override val searchTimeoutMs: Long? = 30_000L
     override val quickSearchTimeoutMs: Long? = 25_000L
     override val loadTimeoutMs: Long? = 45_000L
-    override val loadLinksTimeoutMs: Long? = 90_000L
+    override val loadLinksTimeoutMs: Long? = 60_000L
 
     override val mainPage = mainPageOf(
         "pelis:estrenos:" to "Películas Estrenos",
@@ -1222,7 +1222,7 @@ class PelisJuanitaProvider internal constructor(
                 async(Dispatchers.IO) {
                     linkGate.withPermit {
                         // Vidsrc/vsembed necesitan WebView + Turnstile (~20-35 s); el resto responde antes.
-                        val budgetMs = if (isVidsrcSource(source)) 56_000L else 24_000L
+                        val budgetMs = if (isVidsrcSource(source)) 42_000L else 24_000L
                         withTimeoutOrNull(budgetMs) {
                             val links = resolveSingleSource(source, subtitleCallback)
                             for (link in links) {

@@ -1143,7 +1143,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
     companion object {
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val WEBVIEW_TIMEOUT_MS = 50_000L
+        private const val WEBVIEW_TIMEOUT_MS = 35_000L
 
         private val webViewSlots = Semaphore(1)
 
@@ -1773,43 +1773,6 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 PelisJuanitaVidsrcDiag.log(
                     "m3u8 rechazo: ${m3u8Res.body.replace(Regex("\\s+"), " ").take(220)}",
                 )
-                // Se prueban variantes de cabeceras para saber qué exige el CDN.
-                val cdnOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(pliUrl) }.getOrDefault("")
-                val tries = listOf(
-                    Triple("sin referer", "", ""),
-                    Triple("referer del CDN", cdnOrigin, cdnOrigin),
-                )
-                for ((label, ref, orig) in tries) {
-                    val res = withTimeoutOrNull(4_000L) {
-                        httpGetText(
-                            client = client,
-                            url = pliUrl,
-                            referer = ref,
-                            origin = orig.ifBlank { null },
-                            userAgent = streamHeaders["User-Agent"] ?: DESKTOP_USER_AGENT,
-                            accept = "*/*",
-                        )
-                    }
-                    PelisJuanitaVidsrcDiag.log(
-                        "m3u8 variante $label -> http=${res?.code} " +
-                            "ext=${res?.body?.contains("#EXTM3U", ignoreCase = true) ?: false}",
-                    )
-                }
-                // ¿El CDN acepta la petición si la hace el servidor de pelisjuanita.com
-                // (proxy CORS del propio sitio)? Es la única vía que quedaría si el CDN
-                // rechaza cualquier cliente que no sea el navegador.
-                val proxied = withTimeoutOrNull(6_000L) {
-                    httpGetText(
-                        client = client,
-                        url = PelisJuanitaVidSrcSuParser.corsProxyUrl(pliUrl),
-                        referer = "${PelisJuanitaMarkup.MAIN_URL}/",
-                        accept = "*/*",
-                    )
-                }
-                PelisJuanitaVidsrcDiag.log(
-                    "m3u8 vía corsproxy -> http=${proxied?.code} bytes=${proxied?.body?.length ?: 0} " +
-                        "ext=${proxied?.body?.contains("#EXTM3U", ignoreCase = true) ?: false}",
-                )
             }
             if (m3u8Res == null || m3u8Res.code !in 200..299 ||
                 !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)
@@ -1919,8 +1882,6 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             var uaString = ""
             // Contadores de diagnóstico: peticiones totales, retos de Cloudflare y verificaciones.
             val reqTotal = AtomicInteger(0)
-            // Evita interceptar la petición que usamos para comprobar el m3u8 dentro del WebView.
-            val probingSecondShot = AtomicBoolean(false)
             val reqCf = AtomicInteger(0)
             val reqVerify = AtomicInteger(0)
             val reqSamples = Collections.synchronizedList(mutableListOf<String>())
@@ -2081,57 +2042,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             if (rewritten != null) {
                                 PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
                                 finish(rewritten to uaString)
-                            } else if (isPlaylist && !probingSecondShot.get()) {
-                                // Los reproductores actuales piden el HLS directamente al CDN
-                                // (`.../vd/<token>/index-s1080p-v1-a1.m3u8`), sin pasar por la ruta
-                                // `/pl/` de antes. Se captura cualquier `.m3u8`.
+                            } else if (isPlaylist) {
+                                // Los reproductores piden el HLS directamente al CDN
+                                // (`.../vd/<token>/index-s1080p-v1-a1.m3u8`), sin pasar por /pl/.
                                 PelisJuanitaVidsrcDiag.log("interceptado m3u8: ${reqUrl.take(160)}")
-                                // Antes de entregarlo: ¿el CDN sirve la misma URL a una segunda
-                                // petición del propio WebView? Distingue «enlace de un solo uso»
-                                // de «bloqueo a clientes que no son el navegador».
-                                probingSecondShot.set(true)
-                                val shotUrl = reqUrl
-                                handler.post {
-                                    val wvNow = webView
-                                    if (wvNow == null) {
-                                        finish(shotUrl to uaString)
-                                        return@post
-                                    }
-                                    val done = AtomicBoolean(false)
-                                    fun report(status: String) {
-                                        if (!done.compareAndSet(false, true)) return
-                                        PelisJuanitaVidsrcDiag.log("m3u8 en WebView: $status")
-                                        finish(shotUrl to uaString)
-                                    }
-                                    wvNow.webViewClient = object : WebViewClient() {
-                                        override fun onReceivedHttpError(
-                                            view: WebView?,
-                                            request: WebResourceRequest?,
-                                            errorResponse: WebResourceResponse?,
-                                        ) {
-                                            report("http=${errorResponse?.statusCode}")
-                                        }
-
-                                        override fun onReceivedError(
-                                            view: WebView?,
-                                            request: WebResourceRequest?,
-                                            error: WebResourceError?,
-                                        ) {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                                report("error ${error?.description}")
-                                            }
-                                        }
-
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            report("cargó")
-                                        }
-                                    }
-                                    handler.postDelayed({ report("sin respuesta") }, 6_000L)
-                                    wvNow.loadUrl(shotUrl, mapOf("Referer" to playerUrl))
-                                }
-                                return super.shouldInterceptRequest(view, request)
-                            } else if (reqUrl.contains("/pl") || reqUrl.contains(".php")) {
-                                PelisJuanitaVidsrcDiag.log("request ${request?.method} ${reqUrl.take(140)}")
+                                finish(reqUrl to uaString)
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
@@ -2222,19 +2137,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
                     handler.postDelayed({ nudge("7s") }, 7_000L)
-                    handler.postDelayed({ nudge("13s") }, 13_000L)
-                    handler.postDelayed({ nudge("21s") }, 21_000L)
-                    fun progress(tag: String) {
-                        if (finished.get()) return
-                        PelisJuanitaVidsrcDiag.log(
-                            "webview t=$tag total=${reqTotal.get()} cf=${reqCf.get()} " +
-                                "samples=${reqSamples.joinToString(" , ")}",
-                        )
-                    }
-                    handler.postDelayed({ probeJs("15s"); progress("15s") }, 15_000L)
-                    handler.postDelayed({ progress("25s") }, 25_000L)
-                    handler.postDelayed({ progress("35s") }, 35_000L)
-                    handler.postDelayed({ progress("45s") }, 45_000L)
+                    handler.postDelayed({ nudge("15s") }, 15_000L)
                     handler.postDelayed({
                         probeJs("25s")
                         PelisJuanitaVidsrcDiag.log(

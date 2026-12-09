@@ -128,3 +128,38 @@ Con PC: `adb logcat -s PelisJuanita:I | grep -iE "primesrc|webview|verify="`.
 * `capturado api stream_urls` y luego `api capturada ok=false`: el reto se resolvió pero cambió la
   forma de la respuesta de `data.vidsrc.sh`; ahí sí hay trabajo que hacer en la extensión.
 * `embed http=403` al principio: el `vs_src.php` de vsembed falló de forma transitoria; reintentar.
+
+## Estado del caso «unholy-night» (2026-12-09)
+
+Cadena resuelta y verificada en el móvil del usuario (v19–v25):
+
+```
+embed (vs_src.php)  → landing (?vs=) → player  → WebView sin captcha
+clic en #bigPlay    → boot() → data.vidsrc.sh/api.php?…&stream_urls&api_token=…  (capturado)
+```
+
+Ese último paso es el que hacía falta: el player se sirve en **modo landing** y sólo pide los
+streams cuando se pulsa `#bigPlay` (`bigPlay.addEventListener('click', primaryAction)` →
+`boot()`); pulsar `#play` únicamente hace *play/pause* sobre un `<video>` vacío.
+
+Lo que queda bloqueado y **no depende de la extensión**: el CDN del vídeo
+(`moon.goldenkite.top`) responde **403** a cualquier cliente que no sea el WebView
+(`m3u8 http=403 bytes=552`, página `openresty`), tanto con `Referer`/`Origin` del player como
+sin ellos, con y sin cookie de sesión, y también al reproductor de CloudStream
+(`ERROR_CODE_IO_BAD_HTTP_STATUS 2004`). La firma del enlace (`?s=s1.<ts>.<hash>`) y el token de
+`/generate.php` son válidos: el rechazo es por identidad del cliente (huella TLS/HTTP), no por
+credenciales.
+
+Vías exploradas y descartadas:
+
+* reenviar la cookie del WebView al CDN → no hay cookie (`cookie para el CDN: ninguna`);
+* variantes de `Referer` (player, CDN, ninguno) y cabeceras de navegador (`Sec-Fetch-*`,
+  `Accept-Language`) → siempre 403;
+* proxy CORS del propio sitio (`/vidsrc/corsproxy.php`), que sí sirve el embed y `vs_src.php`
+  desde el servidor de pelisjuanita.com → se sondeó con `m3u8 vía corsproxy` sin éxito;
+* mirrors de primesrc (Filemoon/Voe/Dood/Mixdrop) para esta película → claves caducadas o
+  embeds sin fuentes (`enlaces=0`).
+
+Conclusión: para películas cuyo único servidor es este embed, la reproducción dentro de
+CloudStream depende de que el CDN acepte clientes que no son el navegador. La extensión entrega
+el enlace cuando lo consigue; si el CDN lo rechaza, el fallo es del lado del CDN.
