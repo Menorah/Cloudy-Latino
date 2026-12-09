@@ -1295,6 +1295,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 put("Origin", wvOrigin)
                 put("Referer", handshake.playerUrl)
                 put("User-Agent", captured.second.ifBlank { DESKTOP_USER_AGENT })
+                // Los CDN con protección de bots (openresty) miran estas cabeceras.
+                put("Accept", "*/*")
+                put("Accept-Language", "es-MX,es;q=0.9,en;q=0.8")
+                put("Sec-Fetch-Dest", "video")
+                put("Sec-Fetch-Mode", "no-cors")
+                put("Sec-Fetch-Site", "cross-site")
                 if (!wvCookie.isNullOrBlank()) put("Cookie", wvCookie)
             }
             val emitted = emitPlayablePliUrl(
@@ -1701,6 +1707,8 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             var uaString = ""
             // Contadores de diagnóstico: peticiones totales, retos de Cloudflare y verificaciones.
             val reqTotal = AtomicInteger(0)
+            // Evita interceptar la petición que usamos para comprobar el m3u8 dentro del WebView.
+            val probingSecondShot = AtomicBoolean(false)
             val reqCf = AtomicInteger(0)
             val reqVerify = AtomicInteger(0)
             val reqSamples = Collections.synchronizedList(mutableListOf<String>())
@@ -1861,12 +1869,55 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                             if (rewritten != null) {
                                 PelisJuanitaVidsrcDiag.log("interceptado playlist: ${reqUrl.take(140)}")
                                 finish(rewritten to uaString)
-                            } else if (isPlaylist) {
+                            } else if (isPlaylist && !probingSecondShot.get()) {
                                 // Los reproductores actuales piden el HLS directamente al CDN
                                 // (`.../vd/<token>/index-s1080p-v1-a1.m3u8`), sin pasar por la ruta
                                 // `/pl/` de antes. Se captura cualquier `.m3u8`.
                                 PelisJuanitaVidsrcDiag.log("interceptado m3u8: ${reqUrl.take(160)}")
-                                finish(reqUrl to uaString)
+                                // Antes de entregarlo: ¿el CDN sirve la misma URL a una segunda
+                                // petición del propio WebView? Distingue «enlace de un solo uso»
+                                // de «bloqueo a clientes que no son el navegador».
+                                probingSecondShot.set(true)
+                                val shotUrl = reqUrl
+                                handler.post {
+                                    val wvNow = webView
+                                    if (wvNow == null) {
+                                        finish(shotUrl to uaString)
+                                        return@post
+                                    }
+                                    val done = AtomicBoolean(false)
+                                    fun report(status: String) {
+                                        if (!done.compareAndSet(false, true)) return
+                                        PelisJuanitaVidsrcDiag.log("m3u8 en WebView: $status")
+                                        finish(shotUrl to uaString)
+                                    }
+                                    wvNow.webViewClient = object : WebViewClient() {
+                                        override fun onReceivedHttpError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            errorResponse: WebResourceResponse?,
+                                        ) {
+                                            report("http=${errorResponse?.statusCode}")
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?,
+                                        ) {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                                report("error ${error?.description}")
+                                            }
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            report("cargó")
+                                        }
+                                    }
+                                    handler.postDelayed({ report("sin respuesta") }, 6_000L)
+                                    wvNow.loadUrl(shotUrl, mapOf("Referer" to playerUrl))
+                                }
+                                return super.shouldInterceptRequest(view, request)
                             } else if (reqUrl.contains("/pl") || reqUrl.contains(".php")) {
                                 PelisJuanitaVidsrcDiag.log("request ${request?.method} ${reqUrl.take(140)}")
                             }

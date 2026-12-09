@@ -47,7 +47,7 @@ function initReacciones(divId) {
   display:block;
 }
 
-/* LOTTIE SOLO ANIMACIÓN */
+/* LOTTIE SOLO ANIMACI锟�0锟�7N */
 .lottie{
   position:absolute;
   top:0;
