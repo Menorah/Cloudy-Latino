@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -495,6 +496,16 @@ class PelisJuanitaProvider internal constructor(
         )
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
+        // Una fila vacía casi siempre es un 429 pasajero del backend: se reintenta una vez
+        // en vez de dejar el hueco en la portada.
+        val first = loadHomePage(page, request)
+        if (first != null && first.items.any { it.list.isNotEmpty() }) return first
+        if (page != 1) return first
+        delay(1_500)
+        return loadHomePage(page, request) ?: first
+    }
+
+    private suspend fun loadHomePage(page: Int, request: MainPageRequest): HomePageResponse? {
         val plan = homeSectionPlan(request.data)
 
         // 1) API de la app con pj_token (sin verificación humana)
