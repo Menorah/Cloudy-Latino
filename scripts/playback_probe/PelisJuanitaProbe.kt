@@ -646,6 +646,26 @@ object PlaybackProbe {
             "PASS subtítulos OpenSubtitles (${osSubs.size}) ${osSubs.first().lang} bytes=${osText.length}",
         )
 
+        // Series populares que fallaban en el dispositivo (Los Simpson / La ley y el orden):
+        // ¿la API de la app devuelve temporadas y episodios?
+        for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
+            val detail = runCatching { appApi.fetchSeriesDetail(slug) }.getOrNull()
+            val season1 = runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
+            val loadResult = runCatching {
+                verifiedProvider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
+            }
+            val seasons = detail?.get("temporadas")?.asText()
+            Log.i(
+                "CSPlaybackProbe",
+                "series $slug detail=${detail != null} temporadas=$seasons s1=${season1.size} " +
+                    "load=${loadResult.isSuccess} err=${loadResult.exceptionOrNull()?.message?.take(80)}",
+            )
+            check(loadResult.isSuccess) {
+                "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
+                    " detail=${detail != null} temporadas=$seasons s1=${season1.size}"
+            }
+        }
+
         clearWebViewCookies()
         apiStore.save(previousConfig)
     }
