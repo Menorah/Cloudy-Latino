@@ -33,6 +33,17 @@ jobs:
             curl -sS -D - -o /tmp/dump.zip -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
                  -e "https://tmpfiles.org/" --max-time 240 "$u" >> "$dir/_download.txt" 2>&1
             echo "bytes=$(stat -c%s /tmp/dump.zip 2>/dev/null || echo 0)" >> "$dir/_download.txt"
+            cp /tmp/dump.zip "$dir/_cuerpo.bin" 2>/dev/null || true
+            python3 - "$dir/_cuerpo.bin" >> "$dir/_download.txt" 2>&1 <<'PYEOF'
+import sys, re
+try:
+    raw = open(sys.argv[1], 'rb').read()
+except Exception as e:
+    print('sin cuerpo:', e); raise SystemExit
+txt = raw.decode('utf-8', 'replace')
+print('--- extracto del cuerpo ---')
+print(' '.join(re.sub(r'<[^>]+>', ' ', txt).split())[:600])
+PYEOF
             if unzip -tq /tmp/dump.zip >/dev/null 2>&1; then
               unzip -o -q /tmp/dump.zip -d "$dir"
               echo "OK extraido" >> "$dir/_download.txt"
