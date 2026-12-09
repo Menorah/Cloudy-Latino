@@ -87,10 +87,13 @@ class PelisJuanitaProvider internal constructor(
     private val movieIdCache = ConcurrentHashMap<String, Long>()
     private val seriesIdCache = ConcurrentHashMap<String, Long>()
     private val siteGate = Semaphore(4)
-    private val seasonGate = Semaphore(8)
+    private val seasonGate = Semaphore(4)
 
     /** Tope para pedir los episodios de todas las temporadas de una serie. */
     private val SERIES_EPISODES_BUDGET_MS = 22_000L
+
+    /** Margen para reintentar de una en una las temporadas que la ráfaga dejó con 429. */
+    private val SERIES_RETRY_BUDGET_MS = 14_000L
 
     private val linkGate = Semaphore(4)
 
@@ -806,6 +809,31 @@ class PelisJuanitaProvider internal constructor(
         if (title.isBlank()) return null
         val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 40) ?: 1
         val episodes = Collections.synchronizedList(mutableListOf<Episode>())
+        val missingSeasons = Collections.synchronizedList(mutableListOf<Int>())
+
+        fun appendNodes(season: Int, nodes: List<JsonNode>) {
+            for (node in nodes) {
+                val epNum = node.textOr("enum").toIntOrNull() ?: continue
+                val sNum = node.textOr("snum").toIntOrNull() ?: season
+                val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }
+                val epUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug/" +
+                    "${sNum.toString().padStart(2, '0')}x${epNum.toString().padStart(2, '0')}"
+                val air = node.textOr("air_date").takeIf { it.isNotBlank() }
+                val epPoster = node.get("img_frente")?.asText()
+                    ?.let { PelisJuanitaMarkup.resolvePosterUrl(it) }
+                episodes.add(
+                    newEpisode(epUrl) {
+                        this.name = epTitle
+                        this.season = sNum
+                        this.episode = epNum
+                        this.runTime = node.intOrApp("duracion")
+                        this.description = node.textOr("sinopsis").takeIf { it.isNotBlank() }
+                        this.posterUrl = epPoster
+                        air?.let { a -> this.addDate(a, "yyyy-MM-dd") }
+                    },
+                )
+            }
+        }
         // Presupuesto acotado: CloudStream corta `load` a los 45 s, así que las temporadas se
         // piden con un tope propio y se entrega lo que llegue (mejor serie parcial que Timeout).
         withTimeoutOrNull(SERIES_EPISODES_BUDGET_MS) {
@@ -823,31 +851,30 @@ class PelisJuanitaProvider internal constructor(
                                 )
                                 emptyList()
                             }
-                        for (node in nodes) {
-                            val epNum = node.textOr("enum").toIntOrNull() ?: continue
-                            val sNum = node.textOr("snum").toIntOrNull() ?: season
-                            val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }
-                            val epUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug/" +
-                                "${sNum.toString().padStart(2, '0')}x${epNum.toString().padStart(2, '0')}"
-                            val air = node.textOr("air_date").takeIf { it.isNotBlank() }
-                            val epPoster = node.get("img_frente")?.asText()
-                                ?.let { PelisJuanitaMarkup.resolvePosterUrl(it) }
-                            episodes.add(
-                                newEpisode(epUrl) {
-                                    this.name = epTitle
-                                    this.season = sNum
-                                    this.episode = epNum
-                                    this.runTime = node.intOrApp("duracion")
-                                    this.description = node.textOr("sinopsis").takeIf { it.isNotBlank() }
-                                    this.posterUrl = epPoster
-                                    air?.let { a -> this.addDate(a, "yyyy-MM-dd") }
-                                },
-                            )
-                        }
+                        if (nodes.isEmpty()) missingSeasons.add(season) else appendNodes(season, nodes)
                         }
                     }
                 }.awaitAll()
             }
+        }
+        // Segunda pasada para las temporadas que el backend limitó en la ráfaga: de una en una
+        // y con pausa, que es cuando el 429 desaparece. Se entrega antes de agotar el tope.
+        if (missingSeasons.isNotEmpty() && missingSeasons.size < seasonsCount) {
+            val recovered = Collections.synchronizedList(mutableListOf<Int>())
+            withTimeoutOrNull(SERIES_RETRY_BUDGET_MS) {
+                for (season in missingSeasons.sorted()) {
+                    val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
+                        .getOrNull().orEmpty()
+                    if (nodes.isNotEmpty()) {
+                        appendNodes(season, nodes)
+                        recovered.add(season)
+                    }
+                    delay(250)
+                }
+            }
+            PelisJuanitaVidsrcDiag.log(
+                "serie $slug reintento temporadas=${missingSeasons.size} recuperadas=${recovered.size}",
+            )
         }
         PelisJuanitaVidsrcDiag.log("serie $slug episodios=${episodes.size} de $seasonsCount temporadas")
         if (episodes.isEmpty()) return null
