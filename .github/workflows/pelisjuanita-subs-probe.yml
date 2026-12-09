@@ -42,10 +42,17 @@ jobs:
               print("reintento por corsproxy http=", code, "bytes=", len(body))
           html = body.decode("utf-8", "replace")
           print("== ficha http=", code, "bytes=", len(body))
+          open("/tmp/ficha.html", "wb").write(body)
           if code is None:
               print("error:", body.decode("utf-8", "replace")[:300])
           tmdb = re.findall(r'data-tmdb=["\'](\d+)', html) + re.findall(r'tmdb["\']?\s*[:=]\s*["\']?(\d{4,8})', html)
           print("tmdb:", sorted(set(tmdb))[:5])
+          for kw in ("tmdb", "vidsrc", "vsembed", "sub_url", "subtitle", "data-id", "iframe"):
+              hits = [ " ".join(m.group(0).split())[:200]
+                       for m in re.finditer(r'.{0,90}' + kw + r'.{0,160}', html, re.I) ][:6]
+              print(f"-- {kw}: {len(hits)}")
+              for h in hits:
+                  print("   ", h)
           for m in re.finditer(r'.{80}sub[_-]?url.{200}', html, re.I):
               print("SUBURL:", " ".join(m.group(0).split())[:300])
           for m in re.finditer(r'.{60}(?:subtitlecat|subs/|\.srt).{160}', html, re.I):
@@ -93,9 +100,10 @@ jobs:
         run: |
           mkdir -p PelisJuanita/dump
           cp /tmp/probe.txt PelisJuanita/dump/deathwoods-probe.txt || true
+          cp /tmp/ficha.html PelisJuanita/dump/ficha-deathwoods.html || true
           git config user.name "arena-bot"
           git config user.email "arena-bot@users.noreply.github.com"
-          git add -f PelisJuanita/dump/deathwoods-probe.txt || true
+          git add -f PelisJuanita/dump/deathwoods-probe.txt PelisJuanita/dump/ficha-deathwoods.html || true
           git commit -q -m "probe: subtítulos deathwoods" || echo "sin cambios"
           git pull --rebase -q origin "${GITHUB_REF_NAME}" || true
           git push -q origin "HEAD:${GITHUB_REF_NAME}"
