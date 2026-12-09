@@ -1303,10 +1303,19 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 }
             }
 
-            emitSubtitleCandidates(
-                PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url),
-                from = "embed",
-            )
+            val embedSubs = PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url)
+            emitSubtitleCandidates(embedSubs, from = "embed")
+
+            // La ficha no trae `sub_url` (p. ej. Deathwoods): se buscan en OpenSubtitles ya
+            // aquí, sin esperar al handshake, porque ese paso puede quedar gated y devolver
+            // antes de emitir ningún subtítulo.
+            if (embedSubs.isEmpty()) {
+                val imdb = PelisJuanitaVidSrcSuParser.imdbIdOf(url)
+                PelisJuanitaVidsrcDiag.log("subs: sin sub_url en la ficha, imdb=$imdb")
+                if (imdb != null) {
+                    emitOpenSubtitles(client, imdb, subtitleCallback, emittedSubs)
+                }
+            }
 
             val effReferer = referer?.takeIf { it.isNotBlank() } ?: "${PelisJuanitaMarkup.MAIN_URL}/"
             val handshake = performHandshake(client, url, effReferer) ?: return@withContext false
