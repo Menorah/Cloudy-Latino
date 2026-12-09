@@ -632,8 +632,8 @@ object PlaybackProbe {
             )
         }
         check(osSubs.isNotEmpty()) {
-            "expected OpenSubtitles fallback subtitle, got $osSubs diag=" +
-                diagLines.takeLast(12).joinToString(" || ")
+            "expected OpenSubtitles fallback subtitle, got $osSubs subs=" +
+                diagLines.filter { it.startsWith("subs") }.takeLast(10).joinToString(" || ")
         }
         val osUrl = osSubs.first().url
         check(osUrl.contains("/s?u=")) { "expected local subtitle proxy, got $osUrl" }
