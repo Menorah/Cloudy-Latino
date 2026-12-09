@@ -1845,6 +1845,34 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
 
             val body = m3u8Res.body
             val referer = refererHeader
+            val topHeight = PelisJuanitaVidSrcSuParser.extractHighestHeight(body)
+            val quality = topHeight?.let { getQualityFromName(it.toString()) } ?: Qualities.P1080.value
+
+            // El player web estampa `?token=` en CADA petición y, en las playlists /plp/,
+            // antepone una foto a cada segmento. ExoPlayer no hace ninguna de las dos cosas,
+            // así que la playlist se sirve a través de un proxy local que sí.
+            val proxyToken = runCatching {
+                java.net.URI(pliUrl).rawQuery.orEmpty()
+                    .split('&')
+                    .firstOrNull { it.startsWith("token=") }
+                    ?.substringAfter('=')
+                    ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+            }.getOrNull().orEmpty()
+            if (proxyToken.isNotBlank()) PelisJuanitaHlsProxy.setToken(proxyToken)
+            val localUrl = PelisJuanitaHlsProxy.wrap(pliUrl, referer, playerOrigin)
+            if (localUrl != null) {
+                PelisJuanitaVidsrcDiag.log("proxy local http://127.0.0.1 activo")
+                callback(
+                    newExtractorLink(sourceName, sourceName, localUrl, ExtractorLinkType.M3U8) {
+                        this.referer = referer
+                        this.headers = streamHeaders
+                        this.quality = quality
+                    },
+                )
+                return true
+            }
+            PelisJuanitaVidsrcDiag.log("proxy local no disponible; se entrega la URL directa")
+
             val hasSeparateAudio = body.contains("#EXT-X-MEDIA:TYPE=AUDIO", ignoreCase = true)
             if (!hasSeparateAudio && body.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
                 val variants = withTimeoutOrNull(4_500L) {
@@ -1872,8 +1900,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 }
             }
 
-            val topHeight = PelisJuanitaVidSrcSuParser.extractHighestHeight(body)
-            val q = topHeight?.let { getQualityFromName(it.toString()) } ?: Qualities.P1080.value
+            val q = quality
             callback(
                 newExtractorLink(sourceName, sourceName, pliUrl, ExtractorLinkType.M3U8) {
                     this.referer = referer
