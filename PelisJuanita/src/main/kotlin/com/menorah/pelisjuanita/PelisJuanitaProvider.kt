@@ -128,6 +128,10 @@ class PelisJuanitaProvider internal constructor(
 
     private fun appApiOrNull(): PelisJuanitaAppApi? = appApi?.takeIf { it.isEnabled() }
 
+    /** Último error del canal de la app, para no culpar al captcha cuando fue otra cosa. */
+    @Volatile
+    private var lastAppApiError: String? = null
+
     private suspend fun <T> withAppApi(block: suspend (PelisJuanitaAppApi) -> T?): T? {
         val api = appApiOrNull() ?: return null
         return try {
@@ -139,7 +143,22 @@ class PelisJuanitaProvider internal constructor(
             // poder diagnosticar desde Ajustes > Diagnóstico y desde `adb logcat`.
             android.util.Log.w("PelisJuanita", "canal app: ${t.message}")
             PelisJuanitaVidsrcDiag.log("canal app falló: ${t.message}")
+            lastAppApiError = t.message
             null
+        }
+    }
+
+    /**
+     * Mensaje de error del flujo web: si el canal de la app falló por otra razón (429, red),
+     * se dice cuál fue en vez de pedirle al usuario una verificación que no hace falta.
+     */
+    private fun verificationMessage(): String {
+        val apiError = lastAppApiError
+        return if (apiError.isNullOrBlank()) {
+            PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE
+        } else {
+            "No se pudo cargar desde la API ($apiError) y el sitio web pide verificación. " +
+                "Reintenta en unos segundos."
         }
     }
 
@@ -674,7 +693,7 @@ class PelisJuanitaProvider internal constructor(
             isAjax = false,
         )
         if (shell.gated) {
-            throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+            throw ErrorLoadingException(verificationMessage())
         }
         val extracted = PelisJuanitaMarkup.extractMovieIdFromShell(shell.text)
         if (extracted != null && extracted > 0) {
@@ -820,7 +839,7 @@ class PelisJuanitaProvider internal constructor(
                 isAjax = false,
             )
             if (shellRes.gated) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
 
             val shellId = PelisJuanitaMarkup.extractSeriesIdFromShell(shellRes.text)
@@ -839,7 +858,7 @@ class PelisJuanitaProvider internal constructor(
                 isAjax = true,
             )
             if (infoRes.gated) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
 
             var detail = PelisJuanitaMarkup.parseSeriesDetailHtml(infoRes.text, parentUrl)
@@ -850,7 +869,7 @@ class PelisJuanitaProvider internal constructor(
                     isAjax = true,
                 )
                 if (seasonModeRes.gated) {
-                    throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                    throw ErrorLoadingException(verificationMessage())
                 }
                 if (seasonModeRes.text.isNotBlank()) {
                     detail = PelisJuanitaMarkup.parseSeriesDetailHtml(seasonModeRes.text, parentUrl)
@@ -862,7 +881,7 @@ class PelisJuanitaProvider internal constructor(
             }
             if (detail == null) {
                 if (infoRes.code == 403 || infoRes.code == 503 || infoRes.text.isBlank()) {
-                    throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                    throw ErrorLoadingException(verificationMessage())
                 }
                 return null
             }
@@ -938,7 +957,7 @@ class PelisJuanitaProvider internal constructor(
                 }
 
             if (sortedEpisodes.isEmpty() && (infoRes.code !in 200..299 || infoRes.text.isBlank())) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
 
             return newTvSeriesLoadResponse(detail.title, parentUrl, TvType.TvSeries, sortedEpisodes) {
@@ -991,7 +1010,7 @@ class PelisJuanitaProvider internal constructor(
                     useCache = false,
                 )
                 if (movieShell.gated) {
-                    throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                    throw ErrorLoadingException(verificationMessage())
                 }
                 val shellId = PelisJuanitaMarkup.extractMovieIdFromShell(movieShell.text)
                 if (shellId != null && shellId > 0) {
@@ -1020,7 +1039,7 @@ class PelisJuanitaProvider internal constructor(
                 }
             }
             if (detail == null && (movieRes.gated || movieRes.code == 403 || movieRes.code == 503 || movieRes.text.isBlank())) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
         }
         if (detail != null) {
@@ -1050,7 +1069,7 @@ class PelisJuanitaProvider internal constructor(
 
         // Unverified movie fallback from public /tv/app/buscar.php metadata
         val rec = lookupPublicRecord(target.slug)
-            ?: throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+            ?: throw ErrorLoadingException(verificationMessage())
         return newMovieLoadResponse(rec.title, target.publicUrl, TvType.Movie, target.publicUrl) {
             this.posterUrl = rec.posterUrl
             this.backgroundPosterUrl = rec.backdropUrl ?: rec.posterUrl
@@ -1105,7 +1124,7 @@ class PelisJuanitaProvider internal constructor(
             var serieId = seriesIdCache[target.slug]
             if (serieId == null) {
                 val shell = fetchSite(PelisJuanitaMarkup.buildSerieShellUrl(target.slug), "$mainUrl/series/")
-                if (shell.gated) throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                if (shell.gated) throw ErrorLoadingException(verificationMessage())
                 serieId = PelisJuanitaMarkup.extractSeriesIdFromShell(shell.text)
                     ?: lookupPublicRecord(target.slug, exactOnly = true)?.id
                 if (serieId != null && serieId > 0) seriesIdCache[target.slug] = serieId
@@ -1127,7 +1146,7 @@ class PelisJuanitaProvider internal constructor(
         }
 
         if (infoRes.gated || infoRes.code == 403 || infoRes.code == 503) {
-            throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+            throw ErrorLoadingException(verificationMessage())
         }
 
         var rawSources = PelisJuanitaMarkup.parseStreamSourcesHtml(infoRes.text)
@@ -1141,7 +1160,7 @@ class PelisJuanitaProvider internal constructor(
                 useCache = false,
             )
             if (serieShell.gated) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
             val shellId = PelisJuanitaMarkup.extractSeriesIdFromShell(serieShell.text)
                 ?: seriesIdCache[target.slug]
@@ -1156,7 +1175,7 @@ class PelisJuanitaProvider internal constructor(
                 useCache = false,
             )
             if (infoRes.gated || infoRes.code == 403 || infoRes.code == 503) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
             rawSources = PelisJuanitaMarkup.parseStreamSourcesHtml(infoRes.text)
             if (rawSources.isEmpty() && serieShell.text.isNotBlank()) {
@@ -1171,7 +1190,7 @@ class PelisJuanitaProvider internal constructor(
                 useCache = false,
             )
             if (movieShell.gated) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
             val shellId = PelisJuanitaMarkup.extractMovieIdFromShell(movieShell.text)
                 ?: movieIdCache[target.slug]
@@ -1186,7 +1205,7 @@ class PelisJuanitaProvider internal constructor(
                 useCache = false,
             )
             if (infoRes.gated || infoRes.code == 403 || infoRes.code == 503) {
-                throw ErrorLoadingException(PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE)
+                throw ErrorLoadingException(verificationMessage())
             }
             rawSources = PelisJuanitaMarkup.parseStreamSourcesHtml(infoRes.text)
             if (rawSources.isEmpty() && movieShell.text.isNotBlank()) {

@@ -315,8 +315,8 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     private suspend fun fetchJsonText(url: String, patient: Boolean = false): String {
         var attempt = 0
         var res = requestOnce(url)
-        val maxAttempts = if (patient) 5 else 3
-        val step = if (patient) 800L else 400L
+        val maxAttempts = if (patient) 6 else 3
+        val step = if (patient) 1_200L else 400L
         while (res.code == 429 && attempt < maxAttempts) {
             attempt++
             delay(step * attempt)

@@ -63,6 +63,9 @@ object PlaybackProbe {
                     }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
+                    // Se deja respirar al backend antes de pedir las series (el sondeo de la
+                    // portada acaba de hacer 27 peticiones y dispara el 429).
+                    delay(5_000)
                     // Series populares que fallan en el dispositivo: ¿la API de la app devuelve
                     // temporadas y episodios? (si no, el provider cae al HTML y éste pide captcha)
                     for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
