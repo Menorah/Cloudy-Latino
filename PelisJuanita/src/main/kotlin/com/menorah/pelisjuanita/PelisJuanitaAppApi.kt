@@ -355,6 +355,10 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     // ------------------------------------------------------------------ catálogo
 
+    /** Catálogo de películas ordenado (`recientes`, `estrenos`, …). */
+    suspend fun fetchMoviesCatalog(orden: String, page: Int): PelisJuanitaAppCatalogPage =
+        fetchCatalog("movies.php", mapOf("orden" to orden), page, series = false)
+
     /**
      * Catálogo de películas con filtros arbitrarios del backend: `genero=`, `audio=`, `orden=`.
      * Valores verificados en vivo contra el origen.
