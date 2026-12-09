@@ -12,7 +12,6 @@ internal object PelisJuanitaPreferences {
 
     private const val PREFS_NAME = "pelisjuanita_settings_v1"
     private const val KEY_ADULT = "show_adult"
-    private const val KEY_VIDSRC_PLAYER = "vidsrc_show_player"
 
     // Claves heredadas del token (v10/v11): se copian una sola vez al almacén nuevo.
     private const val KEY_API_MODE = "api_mode"
@@ -28,18 +27,6 @@ internal object PelisJuanitaPreferences {
 
     fun setShowAdult(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_ADULT, value).apply()
-    }
-
-    /**
-     * Muestra la ventana del reproductor de Vidsrc mientras se resuelve el reto de Cloudflare.
-     * Sirve cuando el WebView invisible no consigue verificar (System WebView antiguo o reto
-     * interactivo): al mostrarlo, el usuario puede tocar la casilla y el reto se completa.
-     */
-    fun vidsrcShowPlayer(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_VIDSRC_PLAYER, false)
-
-    fun setVidsrcShowPlayer(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(KEY_VIDSRC_PLAYER, value).apply()
     }
 
     /**
