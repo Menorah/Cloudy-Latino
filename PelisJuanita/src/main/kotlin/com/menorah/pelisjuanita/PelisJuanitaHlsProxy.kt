@@ -62,6 +62,19 @@ internal object PelisJuanitaHlsProxy {
         return q
     }
 
+    /**
+     * Igual que [wrap] pero pidiendo todo a través del `corsproxy` del sitio: sirve para
+     * hosts que resuelven pero no responden desde la IP del dispositivo (`SocketTimeout`).
+     */
+    fun wrapRemote(upstream: String, referer: String, origin: String): String? {
+        val base = wrap(upstream, referer, origin) ?: return null
+        return "$base&x=1"
+    }
+
+    private fun corsProxy(target: String): String =
+        "https://pelisjuanita.com/vidsrc/corsproxy.php?url=" +
+            java.net.URLEncoder.encode(target, "UTF-8")
+
     private fun ensureStarted(): Int? {
         if (started.get() && port > 0) return port
         synchronized(this) {
@@ -101,32 +114,24 @@ internal object PelisJuanitaHlsProxy {
         val referer = dec(param(query, "r"))
         val origin = dec(param(query, "o"))
         val target = withToken(upstream)
+        val remote = param(query, "x") == "1"
 
-        val req = Request.Builder()
-            .url(target)
-            .header("User-Agent", USER_AGENT)
-            .header("Accept", "*/*")
-            .header("Accept-Language", "es-MX,es;q=0.9,en;q=0.8")
-            .apply {
-                if (referer.isNotBlank()) header("Referer", referer)
-                if (origin.isNotBlank()) header("Origin", origin)
-            }
-            .get()
-            .build()
-
-        var received: ByteArray? = null
-        runCatching {
-            client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) {
-                    writeError(out, res.code, "upstream ${res.code}")
-                } else {
-                    received = res.body?.bytes()
-                }
-            }
-        }
-        val data = received
+        var usedRemote = remote
+        var data = if (remote) null else runCatching { download(target, referer, origin) }.getOrNull()
         if (data == null) {
-            if (received == null) writeError(out, 502, "fallo upstream")
+            // El host resuelve pero no responde desde esta IP (SocketTimeout / 403 de CDN):
+            // se pide desde el servidor del sitio, que sí lo alcanza.
+            if (!remote) {
+                PelisJuanitaVidsrcDiag.log(
+                    "proxy: directo falló ${target.substringBefore('?').take(70)}; probando corsproxy",
+                )
+            }
+            data = runCatching { download(corsProxy(target), "", null) }.getOrNull()
+            usedRemote = true
+            PelisJuanitaVidsrcDiag.log("proxy: corsproxy bytes=${data?.size ?: 0}")
+        }
+        if (data == null) {
+            writeError(out, 502, "fallo upstream")
             return@use
         }
         val bytes = data
@@ -134,7 +139,7 @@ internal object PelisJuanitaHlsProxy {
         val isPlaylist = looksLikePlaylist(target, bytes)
         if (isPlaylist) {
             val text = String(bytes, Charsets.UTF_8)
-            val rewritten = rewritePlaylist(text, upstream, referer, origin)
+            val rewritten = rewritePlaylist(text, upstream, referer, origin, usedRemote)
             writeBody(out, "application/vnd.apple.mpegurl", rewritten.toByteArray())
         } else {
             val payload = stripPhoto(target, bytes)
@@ -142,8 +147,33 @@ internal object PelisJuanitaHlsProxy {
         }
     }
 
+    /** Descarga [url] y devuelve el cuerpo, o `null` si no fue 2xx. */
+    private fun download(url: String, referer: String, origin: String?): ByteArray? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "es-MX,es;q=0.9,en;q=0.8")
+            .apply {
+                if (referer.isNotBlank()) header("Referer", referer)
+                if (origin.isNullOrBlank()) Unit else header("Origin", origin)
+            }
+            .get()
+            .build()
+        return client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return null
+            res.body?.bytes()
+        }
+    }
+
     /** Reescribe cada URI de la playlist para que pase por este proxy. */
-    private fun rewritePlaylist(text: String, upstream: String, referer: String, origin: String): String {
+    private fun rewritePlaylist(
+        text: String,
+        upstream: String,
+        referer: String,
+        origin: String,
+        remote: Boolean,
+    ): String {
         val out = StringBuilder(text.length + 512)
         text.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
@@ -151,9 +181,9 @@ internal object PelisJuanitaHlsProxy {
                 line.isEmpty() -> out.append(rawLine).append('\n')
                 line.startsWith("#") -> {
                     // #EXT-X-KEY / #EXT-X-MAP / #EXT-X-MEDIA llevan URI="…"
-                    out.append(rewriteTagUris(rawLine, upstream, referer, origin)).append('\n')
+                    out.append(rewriteTagUris(rawLine, upstream, referer, origin, remote)).append('\n')
                 }
-                else -> out.append(wrapChild(line, upstream, referer, origin)).append('\n')
+                else -> out.append(wrapChild(line, upstream, referer, origin, remote)).append('\n')
             }
         }
         return out.toString()
@@ -164,6 +194,7 @@ internal object PelisJuanitaHlsProxy {
         upstream: String,
         referer: String,
         origin: String,
+        remote: Boolean,
     ): String {
         if (!line.contains("URI=\"")) return line
         val sb = StringBuilder()
@@ -181,19 +212,26 @@ internal object PelisJuanitaHlsProxy {
                 break
             }
             val uri = line.substring(idx + 5, end)
-            sb.append("URI=\"").append(wrapChild(uri, upstream, referer, origin)).append('"')
+            sb.append("URI=\"").append(wrapChild(uri, upstream, referer, origin, remote)).append('"')
             i = end + 1
         }
         return sb.toString()
     }
 
-    private fun wrapChild(uri: String, upstream: String, referer: String, origin: String): String {
+    private fun wrapChild(
+        uri: String,
+        upstream: String,
+        referer: String,
+        origin: String,
+        remote: Boolean,
+    ): String {
         val absolute = resolve(upstream, uri)
         return buildString {
             append("http://127.0.0.1:").append(port).append("/p")
             append("?u=").append(enc(absolute))
             if (referer.isNotBlank()) append("&r=").append(enc(referer))
             if (origin.isNotBlank()) append("&o=").append(enc(origin))
+            if (remote) append("&x=1")
         }
     }
 
