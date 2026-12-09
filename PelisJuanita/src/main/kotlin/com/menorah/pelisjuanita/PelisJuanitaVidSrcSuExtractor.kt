@@ -826,6 +826,13 @@ internal object PelisJuanitaVidSrcSuParser {
         return meta.ifBlank { null }
     }
 
+    /** Convierte el valor devuelto por `evaluateJavascript` (JSON) a texto plano. */
+    fun jsStringToText(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty() || t == "null") return ""
+        return runCatching { tolerantMapper.readTree(t).asText("") }.getOrDefault("")
+    }
+
     fun resolveSubtitleLabel(subLabel: String?, subLang: String?): String {
         val cleanLabel = subLabel?.trim().orEmpty()
         if (cleanLabel.isNotEmpty()) return cleanLabel
@@ -1301,6 +1308,32 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
 
             // La captura puede ser la API de streams (con api_token ya resuelto por Turnstile).
             val capturedUrl = captured.first
+            if (capturedUrl.startsWith("apijson:")) {
+                val body = capturedUrl.removePrefix("apijson:")
+                PelisJuanitaVidsrcDiag.log("apijson capturado bytes=${body.length}")
+                val data = PelisJuanitaVidSrcSuParser.parseStreamApiResponse(body, handshake.playerUrl)
+                if (data == null) {
+                    PelisJuanitaVidsrcDiag.log("apijson no reconocido: ${body.take(200)}")
+                    return@withContext false
+                }
+                PelisJuanitaVidsrcDiag.log(
+                    "apijson plain=${data.plainStreamUrls.size} enc=${data.encryptedStreamUrls.length} " +
+                        "wasm=${data.wasmBase64.length}/${data.wasmUrl.take(60)} cast=${data.castUrls.size} " +
+                        "subs=${data.defaultSubtitles.size}",
+                )
+                if (data.defaultSubtitles.isNotEmpty()) emitSubtitleCandidates(data.defaultSubtitles)
+                val ok = emitFromApiData(
+                    client = client,
+                    apiData = data,
+                    playerOrigin = playerOrigin,
+                    sourceName = sourceName,
+                    apiToken = "",
+                    emitSubtitleCandidates = { cands -> emitSubtitleCandidates(cands) },
+                    callback = callback,
+                )
+                PelisJuanitaVidsrcDiag.log("apijson enlaces ok=$ok")
+                return@withContext ok
+            }
             if (capturedUrl.startsWith("api:")) {
                 val apiUrl = capturedUrl.removePrefix("api:")
                 // El api_token de esa URL sirve también para /generate.php (mismo rango de IP).
@@ -1623,6 +1656,28 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 emitSubtitleCandidates(apiData.defaultSubtitles)
             }
 
+            return emitFromApiData(
+                client = client,
+                apiData = apiData,
+                playerOrigin = playerOrigin,
+                sourceName = sourceName,
+                apiToken = config.apiToken,
+                emitSubtitleCandidates = emitSubtitleCandidates,
+                callback = callback,
+            )
+        }
+
+        /** Procesa la respuesta de `stream_urls` (ya descargada) hasta emitir enlaces. */
+        private suspend fun emitFromApiData(
+            client: OkHttpClient,
+            apiData: PelisJuanitaVidsrcStreamApiData,
+            playerOrigin: String,
+            sourceName: String,
+            apiToken: String,
+            emitSubtitleCandidates: suspend (List<PelisJuanitaVidsrcSubtitleCandidate>) -> Unit,
+            callback: (ExtractorLink) -> Unit,
+        ): Boolean {
+            val apiReferer = "$playerOrigin/"
             val rawStreams = mutableListOf<String>()
             rawStreams.addAll(apiData.plainStreamUrls)
 
@@ -1674,7 +1729,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     fetchStreamToken(
                         client = client,
                         streamOrigin = streamOrigin,
-                        apiToken = config.apiToken,
+                        apiToken = apiToken,
                         playerOrigin = playerOrigin,
                     )
                 }
@@ -2114,6 +2169,42 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
                     handler.postDelayed({ probeJs("5s") }, 5_000L)
+
+                    // Pide `stream_urls` desde el propio WebView: así el `api_token`, la IP y
+                    // el cliente son los del navegador, y el JSON llega tal cual a la extensión.
+                    fun apiProbe(launch: Boolean) {
+                        if (finished.get()) return
+                        val js = if (launch) {
+                            "(function(){try{var c=window.CONFIG||{};if(!c.api)return 'noCfg';" +
+                                "if(window.__pjApi)return 'ya:'+String(window.__pjApi).length;" +
+                                "var u=c.api+(c.api.indexOf('?')>-1?'&':'?')+'stream_urls'" +
+                                "+(c.apiToken?('&api_token='+encodeURIComponent(c.apiToken)):'');" +
+                                "window.__pjUrl=u;" +
+                                "fetch(u,{credentials:'omit'}).then(function(r){return r.text();})" +
+                                ".then(function(t){window.__pjApi='OK|'+t;})" +
+                                ".catch(function(e){window.__pjApi='ERR|'+e;});" +
+                                "return 'lanzado';}catch(e){return 'ERR:'+e}})()"
+                        } else {
+                            "String(window.__pjApi||'')"
+                        }
+                        wv.evaluateJavascript(js) { raw ->
+                            val text = PelisJuanitaVidSrcSuParser.jsStringToText(raw.orEmpty())
+                            when {
+                                launch -> PelisJuanitaVidsrcDiag.log("api js lanzado -> ${text.take(120)}")
+                                text.startsWith("OK|") -> {
+                                    val body = text.removePrefix("OK|")
+                                    PelisJuanitaVidsrcDiag.log("api js respuesta bytes=${body.length}")
+                                    finish("apijson:$body" to uaString)
+                                }
+                                text.startsWith("ERR|") ->
+                                    PelisJuanitaVidsrcDiag.log("api js error ${text.take(160)}")
+                                else -> Unit
+                            }
+                        }
+                    }
+                    handler.postDelayed({ apiProbe(true) }, 4_000L)
+                    handler.postDelayed({ apiProbe(false) }, 7_000L)
+                    handler.postDelayed({ apiProbe(false) }, 11_000L)
                     // Muchos reproductores sólo ejecutan el reto de Turnstile (o el arranque del
                     // HLS) tras un gesto. Se simulan clics y scroll para no depender del autoplay.
                     fun nudge(tag: String) {
