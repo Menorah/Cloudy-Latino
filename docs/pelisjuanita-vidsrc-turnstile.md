@@ -232,3 +232,35 @@ todas las URLs hijas de la playlist) para pedir también los segmentos desde el 
 
 Lección: un fallo de red no es un fallo de token. Antes de gastar presupuesto en credenciales,
 probar las variantes sin token y comprobar **si el host responde a esta IP** (la excepción lo dice).
+
+## Subtítulos: de dónde salen de verdad (v35)
+
+No todos los títulos traen subtítulo en la ficha. En `deathwoods`
+(`https://pelisjuanita.com/movies/pelicula/deathwoods`) el embed llega **sin `sub_url`**:
+
+```
+https://vsembed.su/embed/movie?imdb=tt30247172&ds_lang=es
+```
+
+y su `CONFIG` tampoco tiene `subUrl` ni `default_subs`. Comparado con las fichas que sí
+funcionan, que traen `sub_url=<corsproxy a subtitlecat>`.
+
+El subtítulo existe igualmente porque el **propio panel del player** lo busca en OpenSubtitles
+(`subtitles.js` del embed):
+
+```js
+var url = 'https://rest.opensubtitles.org/search/imdbid-' + SUB.imdbId + '/sublanguageid-' + lang;
+fetch(url, { headers: { 'X-User-Agent': 'trailers.to-UA' } })
+```
+
+Los resultados son `.gz` (`…/filead/1962589391.gz`), y el player los convierte a VTT con su
+backend (`cache.php?action=cache_subtitle`). La extensión hace lo mismo por su cuenta:
+
+1. Si la ficha no trae `sub_url`, consulta `rest.opensubtitles.org` por `imdbid` (idiomas `spa`,
+   `mex`, `eng`, máximo 3 resultados) **antes** del handshake, porque ese paso puede quedar gated.
+2. Entrega cada resultado a través de `PelisJuanitaHlsProxy` (`/s?u=…`), que descarga el `.gz`, lo
+   descomprime y lo sirve como texto UTF-8 (con fallback a windows-1252). Así el reproductor
+   recibe SRT de verdad y no un gzip.
+
+Trazas: `subs[os] <lang> bytes=… resultados=…`, `subs[os] emitido …`, `subs proxy: bytes=… srt=…`.
+La sonda de CI comprueba el caso completo (petición → proxy → texto con `-->`).
