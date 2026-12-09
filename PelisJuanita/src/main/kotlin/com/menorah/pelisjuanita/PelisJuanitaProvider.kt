@@ -71,10 +71,18 @@ class PelisJuanitaProvider internal constructor(
     )
 
     private data class CachedText(val text: String, val storedAtMs: Long)
+    private companion object {
+        /** El catálogo público cambia poco: cachearlo más tiempo evita la cadena de 429. */
+        const val PUBLIC_CATALOG_TTL_MS = 240_000L
+    }
+
     private data class CachedSearchPage(val page: PelisJuanitaSearchResultPage, val storedAtMs: Long)
 
     private val htmlCache = ConcurrentHashMap<String, CachedText>()
     private val publicCatalogCache = ConcurrentHashMap<Int, CachedSearchPage>()
+
+    /** Series ya localizadas por página: sin esto cada fila filtrada repetía 4 sondeos. */
+    private val publicSeriesCache = ConcurrentHashMap<Int, Pair<Long, List<PelisJuanitaSearchRecord>>>()
     private val publicCatalogMutex = Mutex()
     private val movieIdCache = ConcurrentHashMap<String, Long>()
     private val seriesIdCache = ConcurrentHashMap<String, Long>()
@@ -406,11 +414,13 @@ class PelisJuanitaProvider internal constructor(
     private suspend fun fetchPublicCatalogPage(page: Int): PelisJuanitaSearchResultPage? {
         val safePage = page.coerceAtLeast(1)
         publicCatalogCache[safePage]?.let { cached ->
-            if (System.currentTimeMillis() - cached.storedAtMs < 60_000L) return cached.page
+            if (System.currentTimeMillis() - cached.storedAtMs < PUBLIC_CATALOG_TTL_MS) return cached.page
         }
         return publicCatalogMutex.withLock {
             publicCatalogCache[safePage]?.let { cached ->
-                if (System.currentTimeMillis() - cached.storedAtMs < 60_000L) return@withLock cached.page
+                if (System.currentTimeMillis() - cached.storedAtMs < PUBLIC_CATALOG_TTL_MS) {
+                    return@withLock cached.page
+                }
             }
             val raw = fetchPublicJson(PelisJuanitaMarkup.buildSearchApiUrl("%", safePage)) ?: return@withLock null
             val parsed = PelisJuanitaMarkup.parseSearchJson(raw) ?: return@withLock null
@@ -586,7 +596,25 @@ class PelisJuanitaProvider internal constructor(
         requestedPage: Int,
         firstPage: PelisJuanitaSearchResultPage,
     ): List<PelisJuanitaSearchRecord> {
-        val direct = firstPage.items.filter { it.kind == PelisJuanitaItemKind.Series }
+        publicSeriesCache[requestedPage]?.let { (storedAt, cached) ->
+            if (System.currentTimeMillis() - storedAt < PUBLIC_CATALOG_TTL_MS) return cached
+        }
+        val resolved = resolvePublicSeriesItems(
+            requestedPage = requestedPage,
+            direct = firstPage.items.filter { it.kind == PelisJuanitaItemKind.Series },
+            total = firstPage.totalPages,
+        )
+        if (resolved.isNotEmpty()) {
+            publicSeriesCache[requestedPage] = System.currentTimeMillis() to resolved
+        }
+        return resolved
+    }
+
+    private suspend fun resolvePublicSeriesItems(
+        requestedPage: Int,
+        direct: List<PelisJuanitaSearchRecord>,
+        total: Int,
+    ): List<PelisJuanitaSearchRecord> {
         if (direct.isNotEmpty()) return direct
 
         val total = firstPage.totalPages
