@@ -7,6 +7,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
+import java.io.ByteArrayInputStream
+import java.util.zip.GZIPInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -75,6 +77,15 @@ internal object PelisJuanitaHlsProxy {
         "https://pelisjuanita.com/vidsrc/corsproxy.php?url=" +
             java.net.URLEncoder.encode(target, "UTF-8")
 
+    /**
+     * Envuelve una URL de subtítulo (OpenSubtitles sirve `.gz`) para que el reproductor
+     * reciba texto plano: el proxy descomprime y, si hace falta, re-codifica a UTF-8.
+     */
+    fun wrapSubtitle(upstream: String): String? {
+        val p = ensureStarted() ?: return null
+        return "http://127.0.0.1:$p/s?u=${enc(upstream)}"
+    }
+
     private fun ensureStarted(): Int? {
         if (started.get() && port > 0) return port
         synchronized(this) {
@@ -106,6 +117,10 @@ internal object PelisJuanitaHlsProxy {
             if (line.isEmpty()) break
         }
         val query = path.substringAfter('?', "")
+        if (path.startsWith("/s")) {
+            serveSubtitle(out, query)
+            return@use
+        }
         val upstream = dec(param(query, "u"))
         if (upstream.isBlank()) {
             writeError(out, 400, "sin url")
@@ -145,6 +160,58 @@ internal object PelisJuanitaHlsProxy {
             val payload = stripPhoto(target, bytes)
             writeBody(out, contentTypeFor(target), payload)
         }
+    }
+
+    /** Descarga un subtítulo, lo descomprime si viene en gzip y lo entrega como UTF-8. */
+    private fun serveSubtitle(out: OutputStream, query: String) {
+        val upstream = dec(param(query, "u"))
+        if (upstream.isBlank()) {
+            writeError(out, 400, "sin url")
+            return
+        }
+        val req = Request.Builder()
+            .url(upstream)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "*/*")
+            .header("X-User-Agent", "trailers.to-UA")
+            .header("Referer", "https://www.opensubtitles.org/")
+            .get()
+            .build()
+        val raw = runCatching {
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) null else res.body?.bytes()
+            }
+        }.getOrNull()
+        if (raw == null) {
+            PelisJuanitaVidsrcDiag.log("subs proxy: fallo ${upstream.take(90)}")
+            writeError(out, 502, "fallo subtitle")
+            return
+        }
+        val unzipped = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
+            runCatching {
+                GZIPInputStream(ByteArrayInputStream(raw)).use { it.readBytes() }
+            }.getOrDefault(raw)
+        } else {
+            raw
+        }
+        val text = decodeSubtitleText(unzipped)
+        PelisJuanitaVidsrcDiag.log(
+            "subs proxy: bytes=${raw.size} descomprimido=${unzipped.size} srt=${text.contains("-->")}",
+        )
+        writeBody(out, "text/plain; charset=utf-8", text.toByteArray(Charsets.UTF_8))
+    }
+
+    /** UTF-8 si es válido; si no, windows-1252 (habitual en subtítulos antiguos). */
+    private fun decodeSubtitleText(bytes: ByteArray): String {
+        val utf8 = runCatching {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull()
+        if (utf8 != null) return utf8
+        return runCatching { String(bytes, charset("windows-1252")) }.getOrDefault(String(bytes, Charsets.ISO_8859_1))
     }
 
     /** Descarga [url] y devuelve el cuerpo, o `null` si no fue 2xx. */

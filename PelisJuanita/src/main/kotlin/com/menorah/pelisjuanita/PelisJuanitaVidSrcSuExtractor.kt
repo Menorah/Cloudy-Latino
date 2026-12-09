@@ -1263,9 +1263,17 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             subtitleCallback: (SubtitleFile) -> Unit,
         ) {
             val client = newScopedClient()
+            val emitted = mutableSetOf<String>()
             for (cand in PelisJuanitaVidSrcSuParser.parseSubtitlesFromEmbedUrl(url)) {
                 val chosen = pickReachableSubtitleUrl(client, cand) ?: continue
+                PelisJuanitaVidsrcDiag.log("subs[embed] emitido ${cand.label} ${chosen.take(140)}")
+                emitted.add(chosen)
                 subtitleCallback(newSubtitleFile(cand.label, chosen))
+            }
+            if (emitted.isEmpty()) {
+                PelisJuanitaVidSrcSuParser.imdbIdOf(url)?.let {
+                    emitOpenSubtitles(client, it, subtitleCallback, emitted)
+                }
             }
         }
 
@@ -1314,6 +1322,18 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 )
             } else {
                 PelisJuanitaVidsrcDiag.log("subs[config] vacío")
+            }
+
+            // Ni el embed ni el CONFIG traen subtítulos: se buscan en OpenSubtitles, que es
+            // la fuente del propio panel del player (necesita el id de IMDb).
+            if (emittedSubs.isEmpty()) {
+                val imdb = PelisJuanitaVidSrcSuParser.imdbIdOf(url)
+                    ?: PelisJuanitaVidSrcSuParser.imdbIdOf(handshake.playerUrl)
+                    ?: PelisJuanitaVidSrcSuParser.imdbIdOf(handshake.config.api)
+                PelisJuanitaVidsrcDiag.log("subs: sin candidatas propias, imdb=$imdb")
+                if (imdb != null) {
+                    emitOpenSubtitles(client, imdb, subtitleCallback, emittedSubs)
+                }
             }
 
             val config = handshake.config
@@ -2085,6 +2105,67 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             )
             PelisJuanitaVidsrcDiag.log("emitido directo q=$quality ${pliUrl.take(120)}")
         }
+
+        /**
+         * Subtítulos de OpenSubtitles: es la fuente que usa el propio panel del player
+         * (`rest.opensubtitles.org/search/imdbid-…`) y la única que existe cuando la ficha
+         * no trae `sub_url` ni el CONFIG `subUrl` (p. ej. *Deathwoods*).
+         *
+         * Los resultados vienen en `.gz`; se entregan a través del proxy local, que los
+         * descomprime y los sirve como texto UTF-8.
+         */
+        private suspend fun emitOpenSubtitles(
+            client: OkHttpClient,
+            imdbId: String,
+            subtitleCallback: (SubtitleFile) -> Unit,
+            alreadyEmitted: MutableSet<String>,
+            limit: Int = 3,
+        ): Int {
+            if (imdbId.isBlank()) return 0
+            var emitted = 0
+            val seen = HashSet<String>()
+            for ((lang, label) in listOf("spa" to "Español", "mex" to "Español (Latino)", "eng" to "Inglés")) {
+                if (emitted >= limit) break
+                val url = "https://rest.opensubtitles.org/search/imdbid-$imdbId/sublanguageid-$lang"
+                val body = withTimeoutOrNull(9_000L) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val req = Request.Builder()
+                                .url(url)
+                                .header("X-User-Agent", "trailers.to-UA")
+                                .header("Accept", "application/json")
+                                .get()
+                                .build()
+                            client.newCall(req).execute().use { res ->
+                                if (res.isSuccessful) res.body?.string().orEmpty() else ""
+                            }
+                        }.getOrDefault("")
+                    }
+                }.orEmpty()
+                PelisJuanitaVidsrcDiag.log("subs[os] $lang http bytes=${body.length}")
+                if (body.isBlank()) continue
+                // Cada resultado es un objeto plano: se extraen los campos que interesan.
+                for (obj in Regex("\\{[^{}]*\\}").findAll(body).map { it.value }) {
+                    if (emitted >= limit) break
+                    val format = field(obj, "SubFormat")
+                    if (format.isNotBlank() && !format.equals("srt", true)) continue
+                    val link = field(obj, "SubDownloadLink")
+                    if (link.isBlank() || !seen.add(link)) continue
+                    val name = field(obj, "SubFileName").ifBlank { label }
+                    val proxied = PelisJuanitaHlsProxy.wrapSubtitle(link) ?: link
+                    if (alreadyEmitted.add(proxied)) {
+                        PelisJuanitaVidsrcDiag.log("subs[os] emitido $label $name")
+                        subtitleCallback(newSubtitleFile("$label · $name", proxied))
+                        emitted++
+                    }
+                }
+            }
+            return emitted
+        }
+
+        /** Valor de un campo `"Key":"valor"` dentro de un objeto JSON plano. */
+        private fun field(json: String, key: String): String =
+            Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)?.trim().orEmpty()
 
         private suspend fun pickReachableSubtitleUrl(
             client: OkHttpClient,
