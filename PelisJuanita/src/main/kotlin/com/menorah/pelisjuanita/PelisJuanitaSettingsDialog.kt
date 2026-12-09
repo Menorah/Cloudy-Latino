@@ -224,19 +224,20 @@ internal object PelisJuanitaSettingsDialog {
                 setPadding(padH, dp(4), padH, dp(4))
             }
 
-            fun modeRadio(mode: PelisJuanitaAppApiMode, description: String): RadioButton =
+            fun modeRadio(mode: PelisJuanitaAppApiMode): RadioButton =
                 RadioButton(activity).apply {
+                    // Sin id propio los tres botones valen `View.NO_ID` (-1): RadioGroup no
+                    // puede distinguirlos y deja varios marcados a la vez.
+                    id = View.generateViewId()
                     text = mode.label
                     setTextColor(Color.WHITE)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    isChecked = selectedMode == mode
-                    tag = description
                     setPadding(0, dp(4), dp(8), dp(4))
                 }
 
-            val autoRadio = modeRadio(PelisJuanitaAppApiMode.AUTO, "auto")
-            val manualRadio = modeRadio(PelisJuanitaAppApiMode.MANUAL, "manual")
-            val offRadio = modeRadio(PelisJuanitaAppApiMode.OFF, "off")
+            val autoRadio = modeRadio(PelisJuanitaAppApiMode.AUTO)
+            val manualRadio = modeRadio(PelisJuanitaAppApiMode.MANUAL)
+            val offRadio = modeRadio(PelisJuanitaAppApiMode.OFF)
             val manualHint = bodyText(
                 "Token manual: pega un pj_token recién capturado de la app (formato <sha256>.<minuto>). " +
                     "Caduca en ~3-4 minutos; es útil solo para depurar.",
@@ -250,6 +251,15 @@ internal object PelisJuanitaSettingsDialog {
             modeGroup.addView(autoRadio)
             modeGroup.addView(manualRadio)
             modeGroup.addView(offRadio)
+            // La marca se pone DESPUÉS de añadirlos al grupo: si se marca antes, el grupo
+            // pierde la cuenta y quedan dos opciones activas al mismo tiempo.
+            modeGroup.check(
+                when (selectedMode) {
+                    PelisJuanitaAppApiMode.AUTO -> autoRadio.id
+                    PelisJuanitaAppApiMode.MANUAL -> manualRadio.id
+                    PelisJuanitaAppApiMode.OFF -> offRadio.id
+                },
+            )
             content.addView(modeGroup)
             content.addView(manualHint)
             content.addView(offHint)
@@ -303,25 +313,6 @@ internal object PelisJuanitaSettingsDialog {
                 setPadding(padH, dp(4), padH, dp(4))
             }
             content.addView(adultCheck)
-
-            // ---------------------------------------------------------------- 3c. Vidsrc
-            content.addView(sectionLabel("VIDSRC / TURNSTILE"))
-            content.addView(
-                bodyText(
-                    "Las películas cuyo único servidor es Vidsrc pasan por un reto de Cloudflare. " +
-                        "Si con la ventana oculta no aparecen enlaces, activa esto: la extensión " +
-                        "mostrará el reproductor mientras lo resuelve y podrás tocar la casilla.",
-                ),
-            )
-            val vidsrcCheck = CheckBox(activity).apply {
-                text = "Mostrar la ventana del reto de Vidsrc"
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                isChecked = PelisJuanitaPreferences.vidsrcShowPlayer(activity)
-                val padH = dp(16)
-                setPadding(padH, dp(4), padH, dp(4))
-            }
-            content.addView(vidsrcCheck)
 
             // ---------------------------------------------------------------- 4. AES servidores
 
@@ -449,7 +440,6 @@ internal object PelisJuanitaSettingsDialog {
                 val config = collectConfig()
                 appApi.saveConfig(config)
                 PelisJuanitaPreferences.setShowAdult(activity, adultCheck.isChecked)
-                PelisJuanitaPreferences.setVidsrcShowPlayer(activity, vidsrcCheck.isChecked)
                 if (!silent) {
                     Toast.makeText(activity, "Ajustes guardados", Toast.LENGTH_SHORT).show()
                 }

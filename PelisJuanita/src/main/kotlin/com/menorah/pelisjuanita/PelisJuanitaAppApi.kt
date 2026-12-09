@@ -82,10 +82,6 @@ internal class PelisJuanitaAppApiStore(context: Context) {
             .apply()
     }
 
-    fun resetToDefaults() {
-        prefs.edit().clear().apply()
-    }
-
     private companion object {
         const val PREFS_NAME = "pelisjuanita_appapi_v1"
         const val KEY_MODE = "mode"
@@ -219,11 +215,6 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     fun saveConfig(config: PelisJuanitaAppApiConfig) {
         store.save(config)
-        clearCaches()
-    }
-
-    fun resetConfigToDefaults() {
-        store.resetToDefaults()
         clearCaches()
     }
 
@@ -364,15 +355,13 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     // ------------------------------------------------------------------ catálogo
 
+    /** Catálogo de películas ordenado (`recientes`, `estrenos`, …). */
     suspend fun fetchMoviesCatalog(orden: String, page: Int): PelisJuanitaAppCatalogPage =
         fetchCatalog("movies.php", mapOf("orden" to orden), page, series = false)
 
-    suspend fun fetchSeriesCatalog(page: Int): PelisJuanitaAppCatalogPage =
-        fetchCatalog("series.php", emptyMap(), page, series = true)
-
     /**
      * Catálogo de películas con filtros arbitrarios del backend: `genero=`, `audio=`, `orden=`.
-     * Valores verificados en vivo contra el origen (ver `PelisJuanita/probe/api-report.json`).
+     * Valores verificados en vivo contra el origen.
      */
     suspend fun fetchMoviesCatalogBy(params: Map<String, String>, page: Int): PelisJuanitaAppCatalogPage =
         fetchCatalog("movies.php", params, page, series = false)

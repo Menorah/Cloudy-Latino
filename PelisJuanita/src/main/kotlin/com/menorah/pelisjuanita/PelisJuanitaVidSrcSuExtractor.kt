@@ -1242,9 +1242,6 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             }
         }
 
-        private fun dpPx(context: Context, dp: Int): Int =
-            (dp * (context.resources?.displayMetrics?.density ?: 1f)).toInt()
-
         private fun newScopedClient(): OkHttpClient =
             app.baseClient.newBuilder()
                 .cookieJar(ScopedCookieJar())
@@ -1911,52 +1908,6 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             return PelisJuanitaVidSrcSuParser.parseTokenResponse(res.body)
         }
 
-        /**
-         * Carga [url] en un WebView invisible y devuelve el texto renderizado.
-         * Sirve para endpoints que sólo aceptan al navegador (mismo motor e IP que el player).
-         */
-        private suspend fun fetchTextViaWebView(url: String): String? {
-            val ctx = PelisJuanitaAppContextHolder.getContext() ?: return null
-            return withTimeoutOrNull(15_000L) {
-                suspendCancellableCoroutine<String?> { cont ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        runCatching {
-                            val wv = WebView(ctx)
-                            wv.settings.javaScriptEnabled = true
-                            wv.settings.domStorageEnabled = true
-                            wv.webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView?, loaded: String?) {
-                                    view?.evaluateJavascript(
-                                        "(function(){try{return document.body?document.body.innerText:''}catch(e){return ''}})()",
-                                    ) { raw ->
-                                        if (cont.isActive) {
-                                            cont.resume(PelisJuanitaVidSrcSuParser.jsStringToText(raw.orEmpty()))
-                                        }
-                                        runCatching { wv.destroy() }
-                                    }
-                                }
-
-                                override fun onReceivedHttpError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    errorResponse: WebResourceResponse?,
-                                ) {
-                                    PelisJuanitaVidsrcDiag.log(
-                                        "gen webview http=${errorResponse?.statusCode}",
-                                    )
-                                    if (cont.isActive) cont.resume(null)
-                                    runCatching { wv.destroy() }
-                                }
-                            }
-                            wv.loadUrl(url)
-                        }.onFailure {
-                            if (cont.isActive) cont.resume(null)
-                        }
-                    }
-                }
-            }
-        }
-
         private suspend fun emitPlayablePliUrl(
             client: OkHttpClient,
             pliUrl: String,
@@ -2205,47 +2156,26 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     uaString = wv.settings.userAgentString.orEmpty()
 
                     if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
-                        // Con la opción activada se muestra la ventana para que el usuario pueda
-                        // tocar la casilla de Turnstile; si no, 1×1 px invisible.
-                        val showPlayer = runCatching {
-                            PelisJuanitaPreferences.vidsrcShowPlayer(activity)
-                        }.getOrDefault(false)
+                        // El WebView va siempre invisible (1×1 px): ya no hay opción para
+                        // mostrarlo, el turnstile se resuelve sin intervención.
                         val dlg = Dialog(activity)
                         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
                         dlg.setCancelable(false)
                         dlg.setCanceledOnTouchOutside(false)
                         dlg.window?.apply {
-                            setBackgroundDrawable(ColorDrawable(Color.BLACK))
+                            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                            if (!showPlayer) {
-                                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                                addFlags(
-                                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                                )
-                            }
-                            if (showPlayer) {
-                                setLayout(dpPx(context, 320), dpPx(context, 240))
-                                setGravity(Gravity.CENTER)
-                            } else {
-                                setLayout(1, 1)
-                                setGravity(Gravity.TOP or Gravity.START)
-                            }
+                            addFlags(
+                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                            )
+                            setLayout(1, 1)
+                            setGravity(Gravity.TOP or Gravity.START)
                         }
-                        dlg.setContentView(
-                            wv,
-                            if (showPlayer) {
-                                ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                            } else {
-                                ViewGroup.LayoutParams(1, 1)
-                            },
-                        )
+                        dlg.setContentView(wv, ViewGroup.LayoutParams(1, 1))
                         dialog = dlg
                         dlg.show()
-                        PelisJuanitaVidsrcDiag.log("webview ventana visible=$showPlayer")
+                        PelisJuanitaVidsrcDiag.log("webview invisible listo")
                     }
 
                     wv.webChromeClient = object : WebChromeClient() {

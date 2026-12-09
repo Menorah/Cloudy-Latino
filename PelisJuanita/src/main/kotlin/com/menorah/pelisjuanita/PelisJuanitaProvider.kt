@@ -234,9 +234,6 @@ class PelisJuanitaProvider internal constructor(
             }
         }
 
-    private fun appCatalogItemToSearchResponse(item: PelisJuanitaAppCatalogItem): SearchResponse =
-        toSearchResponse(item)
-
     private data class FetchedSitePage(
         val code: Int,
         val finalUrl: String,
