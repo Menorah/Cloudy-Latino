@@ -1733,15 +1733,19 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     val decrypted = runCatching {
                         PelisJuanitaWasmChaCha.decryptStreamUrls(apiData.encryptedStreamUrls, wasmBytes)
                     }.getOrElse { emptyList() }
-                    PelisJuanitaVidsrcDiag.log("wasm descifrado n=${decrypted.size}")
+                    PelisJuanitaVidsrcDiag.log(
+                        "wasm descifrado n=${decrypted.size} " +
+                            decrypted.take(2).joinToString(" | ") { it.take(120) },
+                    )
                     rawStreams.addAll(decrypted)
                 }
             }
 
-            if (rawStreams.isEmpty() && apiData.castUrls.isNotEmpty()) {
+            if (apiData.castUrls.isNotEmpty()) {
                 // cast_urls comparten el hash `/plc/<P>` de `/pl/<P>`: pasando por /generate.php
-                // y reescribiendo a `/pli/<P>` funcionan igual.
-                PelisJuanitaVidsrcDiag.log("api: se usan las cast_urls n=${apiData.castUrls.size}")
+                // y reescribiendo a `/pli/<P>` funcionan igual, así que se prueban también
+                // cuando los hosts descifrados no responden.
+                PelisJuanitaVidsrcDiag.log("api: cast_urls como respaldo n=${apiData.castUrls.size}")
                 rawStreams.addAll(apiData.castUrls)
             }
 
@@ -1829,12 +1833,66 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 referer = "$playerOrigin/",
                 origin = playerOrigin,
                 accept = "*/*",
-            ) ?: return ""
+            )
+            if (res == null) {
+                // Algunos hosts del pool (p.ej. meditationandmending.space) no atienden a
+                // OkHttp: se pide el token desde el propio WebView, como hace el player.
+                PelisJuanitaVidsrcDiag.log("gen: sin respuesta; se reintenta en el WebView")
+                val viaWv = fetchTextViaWebView(genUrl)
+                PelisJuanitaVidsrcDiag.log("gen webview: bytes=${viaWv?.length ?: 0}")
+                return viaWv?.let { PelisJuanitaVidSrcSuParser.parseTokenResponse(it) }.orEmpty()
+            }
             PelisJuanitaVidsrcDiag.log(
                 "gen: http=${res.code} bytes=${res.body.length} cuerpo=${res.body.take(80)}",
             )
             if (res.code !in 200..299) return ""
             return PelisJuanitaVidSrcSuParser.parseTokenResponse(res.body)
+        }
+
+        /**
+         * Carga [url] en un WebView invisible y devuelve el texto renderizado.
+         * Sirve para endpoints que sólo aceptan al navegador (mismo motor e IP que el player).
+         */
+        private suspend fun fetchTextViaWebView(url: String): String? {
+            val ctx = PelisJuanitaAppContextHolder.getContext() ?: return null
+            return withTimeoutOrNull(15_000L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        runCatching {
+                            val wv = WebView(ctx)
+                            wv.settings.javaScriptEnabled = true
+                            wv.settings.domStorageEnabled = true
+                            wv.webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, loaded: String?) {
+                                    view?.evaluateJavascript(
+                                        "(function(){try{return document.body?document.body.innerText:''}catch(e){return ''}})()",
+                                    ) { raw ->
+                                        if (cont.isActive) {
+                                            cont.resume(PelisJuanitaVidSrcSuParser.jsStringToText(raw.orEmpty()))
+                                        }
+                                        runCatching { wv.destroy() }
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: WebResourceResponse?,
+                                ) {
+                                    PelisJuanitaVidsrcDiag.log(
+                                        "gen webview http=${errorResponse?.statusCode}",
+                                    )
+                                    if (cont.isActive) cont.resume(null)
+                                    runCatching { wv.destroy() }
+                                }
+                            }
+                            wv.loadUrl(url)
+                        }.onFailure {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                }
+            }
         }
 
         private suspend fun emitPlayablePliUrl(
