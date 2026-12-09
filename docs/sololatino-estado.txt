@@ -1,0 +1,1 @@
+Estado: módulo SoloLatino fusionado vía PR #83 y #84. Pendiente: actualizar workflows (requiere permiso de workflows en la integración).
