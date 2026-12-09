@@ -101,17 +101,16 @@ object PlaybackProbe {
                     }
                     val sectionTimings = Collections.synchronizedList(mutableListOf<Pair<Long, String>>())
                     val started = android.os.SystemClock.elapsedRealtime()
-                    // Concurrencia acotada a 4, como el reproductor real: 27 secciones a la vez
-                    // disparan el 429 del backend y falsean la medición.
-                    val homeGate = kotlinx.coroutines.sync.Semaphore(4)
+                    // De 4 en 4, como el reproductor real: lanzar las 27 secciones a la vez
+                    // dispara el 429 del backend y falsea la medición.
                     val homeCounts = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
                     withContext(Dispatchers.IO) {
-                        coroutineScope {
-                            provider.mainPage.map { section ->
-                                async {
-                                    val sectionStart = android.os.SystemClock.elapsedRealtime()
-                                    val page = homeGate.withPermit {
-                                        provider.getMainPage(
+                        for (batch in provider.mainPage.chunked(4)) {
+                            coroutineScope {
+                                batch.map { section ->
+                                    async {
+                                        val sectionStart = android.os.SystemClock.elapsedRealtime()
+                                        val page = provider.getMainPage(
                                             1,
                                             MainPageRequest(
                                                 section.name,
@@ -119,14 +118,16 @@ object PlaybackProbe {
                                                 section.horizontalImages,
                                             ),
                                         )
+                                        sectionTimings.add(
+                                            (android.os.SystemClock.elapsedRealtime() - sectionStart) to
+                                                section.name,
+                                        )
+                                        homeCounts.add(
+                                            section.name to (page?.items?.sumOf { it.list.size } ?: 0),
+                                        )
                                     }
-                                    sectionTimings.add(
-                                        (android.os.SystemClock.elapsedRealtime() - sectionStart) to
-                                            section.name,
-                                    )
-                                    homeCounts.add(section.name to (page?.items?.sumOf { it.list.size } ?: 0))
-                                }
-                            }.awaitAll()
+                                }.awaitAll()
+                            }
                         }
                     }
                     val elapsed = android.os.SystemClock.elapsedRealtime() - started
