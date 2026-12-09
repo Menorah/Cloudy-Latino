@@ -616,8 +616,6 @@ class PelisJuanitaProvider internal constructor(
         total: Int,
     ): List<PelisJuanitaSearchRecord> {
         if (direct.isNotEmpty()) return direct
-
-        val total = firstPage.totalPages
         if (total <= 1) return emptyList()
 
         // buscar.php lists movies first (~75-85% of pages) and series toward the end; start from the tail.
