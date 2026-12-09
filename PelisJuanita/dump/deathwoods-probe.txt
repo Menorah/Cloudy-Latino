@@ -13,4 +13,13 @@ tmdb: []
     mentsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a
     mentsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a
 embed: None
+OS mex: http=200 bytes=2
+  n= 0
+OS spa: http=200 bytes=1693
+  n= 1
+    {'SubFileName': 'Deathwoods.2026.720p.WEBRip.x264.AAC-[YTS.GG - YTS.BZ].srt', 'LanguageName': 'Spanish', 'SubFormat': 'srt', 'SubEncoding': 'UTF-8', 'SubDownloadsCnt': '211', 'SubDownloadLink': 'https://dl.opensubtitles.org/en/download/src-api/vrf-19e20c5e/filead/1962589391.gz'}
+OS eng: http=200 bytes=3376
+  n= 2
+    {'SubFileName': 'Deathwoods.2026.1080p.AMZN.WEB-DL.DD.2.0.H.264-BobDobbs.en.srt', 'LanguageName': 'English', 'SubFormat': 'srt', 'SubEncoding': 'UTF-8', 'SubDownloadsCnt': '1320', 'SubDownloadLink': 'https://dl.opensubtitles.org/en/download/src-api/vrf-19e10c5d/filead/1962589390.gz'}
+    {'SubFileName': 'Deathwoods.2026.1080p.AMZN.WEB-DL.DD.2.0.H.264-BobDobbs.en.sdh.srt', 'LanguageName': 'English', 'SubFormat': 'srt', 'SubEncoding': 'UTF-8', 'SubDownloadsCnt': '300', 'SubDownloadLink': 'https://dl.opensubtitles.org/en/download/src-api/vrf-19e80c65/filead/1962589389.gz'}
 == fin
