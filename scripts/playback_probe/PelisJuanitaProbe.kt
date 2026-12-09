@@ -63,6 +63,28 @@ object PlaybackProbe {
                     }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
+                    // Series populares que fallan en el dispositivo: ¿la API de la app devuelve
+                    // temporadas y episodios? (si no, el provider cae al HTML y éste pide captcha)
+                    for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
+                        val detail: com.fasterxml.jackson.databind.JsonNode? =
+                            runCatching { appApi.fetchSeriesDetail(slug) }.getOrNull()
+                        val season1: List<com.fasterxml.jackson.databind.JsonNode> =
+                            runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
+                        val loadResult = runCatching {
+                            provider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
+                        }
+                        val seasons = detail?.get("temporadas")?.asText()
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "series $slug detail=${detail != null} temporadas=$seasons " +
+                                "s1=${season1.size} load=${loadResult.isSuccess} " +
+                                "err=${loadResult.exceptionOrNull()?.message?.take(90)}",
+                        )
+                        check(loadResult.isSuccess) {
+                            "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
+                                " detail=${detail != null} temporadas=$seasons s1=${season1.size}"
+                        }
+                    }
                     val started = android.os.SystemClock.elapsedRealtime()
                     val homePages = withContext(Dispatchers.IO) {
                         coroutineScope {
@@ -645,26 +667,6 @@ object PlaybackProbe {
             "CSPlaybackProbe",
             "PASS subtítulos OpenSubtitles (${osSubs.size}) ${osSubs.first().lang} bytes=${osText.length}",
         )
-
-        // Series populares que fallaban en el dispositivo (Los Simpson / La ley y el orden):
-        // ¿la API de la app devuelve temporadas y episodios?
-        for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
-            val detail = runCatching { appApi.fetchSeriesDetail(slug) }.getOrNull()
-            val season1 = runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
-            val loadResult = runCatching {
-                verifiedProvider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
-            }
-            val seasons = detail?.get("temporadas")?.asText()
-            Log.i(
-                "CSPlaybackProbe",
-                "series $slug detail=${detail != null} temporadas=$seasons s1=${season1.size} " +
-                    "load=${loadResult.isSuccess} err=${loadResult.exceptionOrNull()?.message?.take(80)}",
-            )
-            check(loadResult.isSuccess) {
-                "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
-                    " detail=${detail != null} temporadas=$seasons s1=${season1.size}"
-            }
-        }
 
         clearWebViewCookies()
         apiStore.save(previousConfig)
