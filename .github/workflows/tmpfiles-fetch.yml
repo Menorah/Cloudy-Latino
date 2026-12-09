@@ -69,12 +69,19 @@ jobs:
           mkdir -p PelisJuanita/dump
           cp /tmp/info.txt PelisJuanita/dump/tmpfiles-info.txt
           cp /tmp/page.html PelisJuanita/dump/tmpfiles-page.html 2>/dev/null || true
+          if [ "$(head -c2 /tmp/file.bin)" = "PK" ]; then
+            rm -rf PelisJuanita/dump/deathwoods
+            mkdir -p PelisJuanita/dump/deathwoods
+            python3 -m zipfile -e /tmp/file.bin PelisJuanita/dump/deathwoods
+            du -sh PelisJuanita/dump/deathwoods
+            find PelisJuanita/dump/deathwoods -maxdepth 2 | head -40
+          fi
       - name: Publicar resultado
         if: always()
         run: |
           git config user.name "arena-bot"
           git config user.email "arena-bot@users.noreply.github.com"
-          git add -f PelisJuanita/dump/tmpfiles-info.txt PelisJuanita/dump/tmpfiles-page.html 2>/dev/null || true
+          git add -f PelisJuanita/dump/tmpfiles-info.txt PelisJuanita/dump/tmpfiles-page.html PelisJuanita/dump/deathwoods 2>/dev/null || true
           git commit -q -m "tmpfiles: inspección del enlace" || echo "sin cambios"
           git pull --rebase -q origin "${GITHUB_REF_NAME}" || true
           git push -q origin "HEAD:${GITHUB_REF_NAME}"
