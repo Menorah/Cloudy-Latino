@@ -1,0 +1,41 @@
+name: Importar volcado PelisJuanita (temporal)
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: Nombre de la carpeta destino
+        required: true
+        default: hilo
+      url:
+        description: URL del .zip (tmpfiles)
+        required: true
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar y extraer
+        run: |
+          set -e
+          mkdir -p "PelisJuanita/dump/${{ inputs.slug }}"
+          curl -fL --retry 3 --max-time 300 -o /tmp/dump.zip "${{ inputs.url }}"
+          ls -l /tmp/dump.zip
+          unzip -o -q /tmp/dump.zip -d "PelisJuanita/dump/${{ inputs.slug }}" || {
+            python3 -m zipfile -e /tmp/dump.zip "PelisJuanita/dump/${{ inputs.slug }}"; }
+          find "PelisJuanita/dump/${{ inputs.slug }}" -maxdepth 3 -type d | head -50
+          du -sh "PelisJuanita/dump/${{ inputs.slug }}"
+      - name: Publicar en la rama
+        run: |
+          set -e
+          git config user.name "arena-bot"
+          git config user.email "arena-bot@users.noreply.github.com"
+          git add -f "PelisJuanita/dump/${{ inputs.slug }}"
+          git commit -q -m "dump: ${{ inputs.slug }}" || echo "sin cambios"
+          git pull --rebase -q origin "${GITHUB_REF_NAME}" || true
+          git push -q origin "HEAD:${GITHUB_REF_NAME}"
