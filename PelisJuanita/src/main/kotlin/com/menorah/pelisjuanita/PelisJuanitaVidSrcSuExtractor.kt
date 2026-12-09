@@ -1670,7 +1670,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
         /** Procesa la respuesta de `stream_urls` (ya descargada) hasta emitir enlaces. */
         private suspend fun emitFromApiData(
             client: OkHttpClient,
-            apiData: PelisJuanitaVidsrcStreamApiData,
+            apiData: PelisJuanitaVidsrcApiData,
             playerOrigin: String,
             sourceName: String,
             apiToken: String,
