@@ -310,10 +310,11 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     private suspend fun fetchJsonText(url: String): String {
         var attempt = 0
         var res = requestOnce(url)
-        // El backend limita por ráfaga (≈5/s): con series de 38 temporadas hay que ser paciente.
-        while (res.code == 429 && attempt < 5) {
+        // El backend limita por ráfaga (≈5/s). Se reintenta, pero con esperas cortas: antes se
+        // acumulaban hasta 18 s por petición y la carga de una serie se pasaba del timeout.
+        while (res.code == 429 && attempt < 3) {
             attempt++
-            delay(1_200L * attempt)
+            delay(400L * attempt)
             res = requestOnce(url)
         }
         val body = res.text
@@ -634,6 +635,6 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
         private const val VERSION_URL = "$APP_BASE/version.php"
         private const val SEED_TTL_MS = 4 * 60_000L
         private const val MIN_GAP_MS = 120L
-        private const val CATALOG_TTL_MS = 60_000L
+        private const val CATALOG_TTL_MS = 240_000L
     }
 }

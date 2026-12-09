@@ -77,14 +77,16 @@ object PlaybackProbe {
                         }
                         val season1: List<com.fasterxml.jackson.databind.JsonNode> =
                             runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
+                        val seriesStart = android.os.SystemClock.elapsedRealtime()
                         val loadResult = runCatching {
                             provider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
                         }
+                        val seriesMs = android.os.SystemClock.elapsedRealtime() - seriesStart
                         val seasons = detail?.get("temporadas")?.asText()
                         Log.i(
                             "CSPlaybackProbe",
                             "series $slug detail=${detail != null} temporadas=$seasons " +
-                                "s1=${season1.size} load=${loadResult.isSuccess} " +
+                                "s1=${season1.size} load=${loadResult.isSuccess} ms=$seriesMs " +
                                 "err=${loadResult.exceptionOrNull()?.message?.take(90)}",
                         )
                         check(loadResult.isSuccess) {

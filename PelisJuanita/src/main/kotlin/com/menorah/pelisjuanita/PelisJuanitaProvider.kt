@@ -6,10 +6,13 @@ import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.utils.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -78,7 +81,13 @@ class PelisJuanitaProvider internal constructor(
     private val movieIdCache = ConcurrentHashMap<String, Long>()
     private val seriesIdCache = ConcurrentHashMap<String, Long>()
     private val siteGate = Semaphore(4)
-    private val seasonGate = Semaphore(4)
+    private val seasonGate = Semaphore(8)
+
+    /** Tope para pedir los episodios de todas las temporadas de una serie. */
+    private val SERIES_EPISODES_BUDGET_MS = 22_000L
+
+    /** Cuánto vale la precarga de la portada antes de repetirse. */
+    private val CATALOG_WARM_UP_TTL_MS = 240_000L
     private val linkGate = Semaphore(4)
 
     @Volatile
@@ -225,6 +234,41 @@ class PelisJuanitaProvider internal constructor(
     }
 
     /** Mapea las secciones del home a los filtros de la API de la app (endpoints /tv/app). */
+    @Volatile
+    private var homeWarmUpAtMs: Long = 0L
+
+    /**
+     * Precalienta en segundo plano las 27 secciones de la portada.
+     *
+     * CloudStream pide cada sección en su propia llamada y, sin esto, la portada tardaba la suma
+     * de todas (~1 s por sección en el móvil). Con la precarga las demás se sirven desde la caché
+     * del catálogo. El ritmo lo sigue marcando `PelisJuanitaAppApi` (≈5 peticiones/s).
+     */
+    private fun warmUpHomeSections(api: PelisJuanitaAppApi) {
+        val now = System.currentTimeMillis()
+        if (now - homeWarmUpAtMs < CATALOG_WARM_UP_TTL_MS) return
+        homeWarmUpAtMs = now
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val plans = mainPage
+                .mapNotNull { homeSectionPlan(it.first) }
+                .distinctBy { it.series to it.apiParams }
+            plans.chunked(2).forEach { chunk ->
+                chunk.map { plan ->
+                    async {
+                        runCatching {
+                            if (plan.series) {
+                                api.fetchSeriesCatalogBy(plan.apiParams, 1)
+                            } else {
+                                api.fetchMoviesCatalogBy(plan.apiParams, 1)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            PelisJuanitaVidsrcDiag.log("portada precargada n=${plans.size}")
+        }
+    }
+
     private suspend fun fetchAppCatalogSection(plan: HomeSectionPlan, page: Int): PelisJuanitaAppCatalogPage? =
         withAppApi { api ->
             if (plan.series) {
@@ -464,6 +508,7 @@ class PelisJuanitaProvider internal constructor(
         val plan = homeSectionPlan(request.data)
 
         // 1) API de la app con pj_token (sin verificación humana)
+        if (plan != null && page <= 1) appApiOrNull()?.let { warmUpHomeSections(it) }
         val appPage = plan?.let { fetchAppCatalogSection(it, page) }
         if (appPage != null && appPage.items.isNotEmpty()) {
             return newHomePageResponse(
@@ -733,8 +778,11 @@ class PelisJuanitaProvider internal constructor(
         if (title.isBlank()) return null
         val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 40) ?: 1
         val episodes = Collections.synchronizedList(mutableListOf<Episode>())
-        coroutineScope {
-            (1..seasonsCount).map { season ->
+        // Presupuesto acotado: CloudStream corta `load` a los 45 s, así que las temporadas se
+        // piden con un tope propio y se entrega lo que llegue (mejor serie parcial que Timeout).
+        withTimeoutOrNull(SERIES_EPISODES_BUDGET_MS) {
+            coroutineScope {
+                (1..seasonsCount).map { season ->
                 async(Dispatchers.IO) {
                     seasonGate.withPermit {
                         // Una temporada que falle (404, 429, 503) no debe tumbar la serie entera:
@@ -768,10 +816,12 @@ class PelisJuanitaProvider internal constructor(
                                 },
                             )
                         }
+                        }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
+        PelisJuanitaVidsrcDiag.log("serie $slug episodios=${episodes.size} de $seasonsCount temporadas")
         if (episodes.isEmpty()) return null
         val parentUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug"
         val genres = detail.textOr("genero").split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
