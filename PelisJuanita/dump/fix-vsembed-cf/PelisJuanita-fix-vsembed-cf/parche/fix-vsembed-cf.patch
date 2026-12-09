@@ -1,0 +1,228 @@
+diff --git a/PelisJuanita/build.gradle.kts b/PelisJuanita/build.gradle.kts
+index 1b21cae..2612c5e 100644
+--- a/PelisJuanita/build.gradle.kts
++++ b/PelisJuanita/build.gradle.kts
+@@ -1,4 +1,4 @@
+-version = 23
++version = 24
+ dependencies {
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+     testImplementation("junit:junit:4.13.2")
+diff --git a/PelisJuanita/src/main/kotlin/com/menorah/pelisjuanita/PelisJuanitaVidSrcSuExtractor.kt b/PelisJuanita/src/main/kotlin/com/menorah/pelisjuanita/PelisJuanitaVidSrcSuExtractor.kt
+index 690bc36..233366d 100644
+--- a/PelisJuanita/src/main/kotlin/com/menorah/pelisjuanita/PelisJuanitaVidSrcSuExtractor.kt
++++ b/PelisJuanita/src/main/kotlin/com/menorah/pelisjuanita/PelisJuanitaVidSrcSuExtractor.kt
+@@ -797,6 +797,35 @@ internal object PelisJuanitaVidSrcSuParser {
+         return inner.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+     }
+ 
++    /**
++     * Proxy CORS del propio sitio (`https://pelisjuanita.com/vidsrc/corsproxy.php`):
++     * sirve las páginas de vsembed.su desde el servidor de pelisjuanita.com, con el
++     * WAF de Cloudflare ya resuelto. Es lo que usa la propia web para los subtítulos
++     * de vidsrc (`sub_url`) y también sirve `/embed/…`, `/vs_src.php` y
++     * `/embed/player/…`. Requiere User-Agent de navegador (rechaza el de okhttp).
++     */
++    const val VIDSRC_CORS_PROXY_URL = "https://pelisjuanita.com/vidsrc/corsproxy.php"
++
++    /** Envuelve [targetUrl] para pedir su contenido vía el proxy CORS del propio sitio. */
++    fun corsProxyUrl(targetUrl: String): String {
++        val encoded = URLEncoder.encode(targetUrl, "UTF-8")
++            .replace("+", "%20")
++            .replace("%7E", "~")
++        return "$VIDSRC_CORS_PROXY_URL?url=$encoded"
++    }
++
++    /**
++     * `metaApi` publicada en la landing del player (`window.CFG.metaApi`, apunta a
++     * `data.vidsrc.sh/api.php`). Es lo único que la landing revela sin JS; sirve para
++     * construir la config sintética cuando el player llega como cáscara pre-challenge.
++     */
++    fun parseLandingMetaApi(html: String): String? {
++        val jsonStr = extractAssignedJsonObject(html, CFG_ASSIGN_REGEX) ?: return null
++        val root = runCatching { tolerantMapper.readTree(jsonStr) }.getOrNull() ?: return null
++        val meta = root.get("metaApi")?.asText("")?.trim().orEmpty()
++        return meta.ifBlank { null }
++    }
++
+     fun resolveSubtitleLabel(subLabel: String?, subLang: String?): String {
+         val cleanLabel = subLabel?.trim().orEmpty()
+         if (cleanLabel.isNotEmpty()) return cleanLabel
+@@ -1341,24 +1370,78 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
+             )
+         }
+ 
++        /**
++         * Segundo intento de fetch para URLs de la familia vsembed/vidsrc: a través del
++         * proxy CORS del propio sitio (`/vidsrc/corsproxy.php`), que sirve la página desde
++         * el servidor de pelisjuanita.com y no sufre el 403 de Cloudflare que recibe
++         * OkHttp en directo. `finalUrl` se deja como la URL ORIGINAL para que los pasos
++         * siguientes resuelvan rutas relativas contra el host real.
++         */
++        private suspend fun httpGetTextViaCorsProxy(
++            client: OkHttpClient,
++            originalUrl: String,
++            accept: String = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
++        ): HttpTextResult? = withContext(Dispatchers.IO) {
++            try {
++                val req = Request.Builder()
++                    .url(PelisJuanitaVidSrcSuParser.corsProxyUrl(originalUrl))
++                    // El proxy rechaza User-Agent de herramienta (el de okhttp): se envía uno
++                    // de navegador, igual que el resto de peticiones del handshake.
++                    .header("User-Agent", DESKTOP_USER_AGENT)
++                    .header("Accept", accept)
++                    .header("Accept-Language", "es-MX,es;q=0.9,en;q=0.8")
++                    .header("Referer", "https://pelisjuanita.com/")
++                    .get()
++                    .build()
++                client.newCall(req).execute().use { res ->
++                    HttpTextResult(
++                        code = res.code,
++                        finalUrl = originalUrl,
++                        body = res.body?.string().orEmpty(),
++                    )
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (_: Exception) {
++                null
++            }
++        }
++
+         private suspend fun performHandshake(
+             client: OkHttpClient,
+             embedUrl: String,
+             referer: String,
+         ): HandshakeResolution? {
+-            val embedRes = httpGetText(
++            // 1) Intento directo del embed. vsembed.su (y hosts del mismo pool) devuelven
++            //    403 de Cloudflare a clientes que no son un navegador real (OkHttp/NiceHttp),
++            //    así que si falla o no se puede parsear el paso 1 se reintenta vía el proxy
++            //    CORS del propio sitio, que sirve la misma página con el WAF ya resuelto.
++            var embedRes = httpGetText(
+                 client = client,
+                 url = embedUrl,
+                 referer = referer,
+                 accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+             )
++            var step1 = embedRes
++                ?.takeIf { it.code in 200..299 && it.body.isNotBlank() }
++                ?.let { PelisJuanitaVidSrcSuParser.parseStep1(it.body, it.finalUrl) }
++            if (step1 == null) {
++                PelisJuanitaVidsrcDiag.log(
++                    "embed directo sin paso1 (http=${embedRes?.code} bytes=${embedRes?.body?.length ?: 0}); reintento vía proxy CORS",
++                )
++                val proxiedEmbed = httpGetTextViaCorsProxy(client, embedUrl)
++                val proxiedStep1 = proxiedEmbed
++                    ?.takeIf { it.code in 200..299 && it.body.isNotBlank() }
++                    ?.let { PelisJuanitaVidSrcSuParser.parseStep1(it.body, embedUrl) }
++                if (proxiedStep1 != null) {
++                    embedRes = proxiedEmbed
++                    step1 = proxiedStep1
++                }
++            }
+             PelisJuanitaVidsrcDiag.log(
+                 "embed http=${embedRes?.code} bytes=${embedRes?.body?.length ?: 0} final=${embedRes?.finalUrl}",
+             )
+             if (embedRes == null) return null
+-            if (embedRes.code !in 200..299 || embedRes.body.isBlank()) return null
+-
+-            val step1 = PelisJuanitaVidSrcSuParser.parseStep1(embedRes.body, embedRes.finalUrl)
+             if (step1 == null) {
+                 PelisJuanitaVidsrcDiag.log("step1 null (bytes=${embedRes.body.length})")
+                 return null
+@@ -1366,14 +1449,30 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
+             PelisJuanitaVidsrcDiag.log("step1 api=${step1.apiPath} iframe=${step1.iframeUrl}")
+             var landingUrl = step1.iframeUrl
+             if (step1.apiPath != null) {
+-                val vsSrcRes = httpGetText(
++                var vsSrcRes = httpGetText(
+                     client = client,
+                     url = step1.apiPath,
+                     referer = embedRes.finalUrl,
+                     accept = "application/json, text/plain, */*",
+                 )
+-                val parsedSrc = vsSrcRes?.takeIf { it.code in 200..299 }
++                var parsedSrc = vsSrcRes?.takeIf { it.code in 200..299 }
+                     ?.let { PelisJuanitaVidSrcSuParser.parseSrcFromVsSrcJson(it.body, embedRes.finalUrl) }
++                if (parsedSrc.isNullOrBlank()) {
++                    // vs_src vive en el mismo host bloqueado por Cloudflare: mismo reintento
++                    // a través del proxy CORS del propio sitio.
++                    val proxiedVsSrc = httpGetTextViaCorsProxy(
++                        client,
++                        step1.apiPath,
++                        accept = "application/json, text/plain, */*",
++                    )
++                    val proxiedSrc = proxiedVsSrc
++                        ?.takeIf { it.code in 200..299 }
++                        ?.let { PelisJuanitaVidSrcSuParser.parseSrcFromVsSrcJson(it.body, embedRes.finalUrl) }
++                    if (!proxiedSrc.isNullOrBlank()) {
++                        vsSrcRes = proxiedVsSrc
++                        parsedSrc = proxiedSrc
++                    }
++                }
+                 PelisJuanitaVidsrcDiag.log("vs_src http=${vsSrcRes?.code} src=$parsedSrc")
+                 if (!parsedSrc.isNullOrBlank()) {
+                     landingUrl = parsedSrc
+@@ -1411,20 +1510,53 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
+                 url = playerUrl,
+                 referer = landingRes.finalUrl,
+                 accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+-            ) ?: return null
+-            if (playerRes.code !in 200..299 || playerRes.body.isBlank()) return null
+-
+-            val config = PelisJuanitaVidSrcSuParser.parsePlayerConfig(playerRes.body, playerRes.finalUrl)
++            )
++            val config = playerRes
++                ?.takeIf { it.code in 200..299 && it.body.isNotBlank() }
++                ?.let { PelisJuanitaVidSrcSuParser.parsePlayerConfig(it.body, it.finalUrl) }
+             PelisJuanitaVidsrcDiag.log(
+-                "player http=${playerRes.code} url=${playerRes.finalUrl} bytes=${playerRes.body.length} " +
++                "player http=${playerRes?.code} url=${playerRes?.finalUrl} bytes=${playerRes?.body?.length ?: 0} " +
+                     "cfg=${config != null} api=${config?.api?.take(90)} token=${config?.apiToken?.isNotBlank()} " +
+                     "turnstile=${config?.turnstile} cst=${config?.cstCaptcha}",
+             )
+-            if (config == null) return null
++            if (playerRes != null && config != null) {
++                return HandshakeResolution(
++                    landingUrl = landingRes.finalUrl,
++                    playerUrl = playerRes.finalUrl,
++                    config = config,
++                )
++            }
++
++            // El player ahora se sirve como «cáscara» pre-challenge de Cloudflare (sin
++            // window.CONFIG): el contenido real sólo aparece cuando el reto JS se resuelve
++            // en un motor de navegador real, igual que en la web o la app oficial. No se
++            // aborta el handshake: se devuelve una resolución con config sintética a partir
++            // de la landing (metaApi de data.vidsrc.sh) para que extract() abra el WebView
++            // con este player; ahí el challenge pasa solo, el player pide la API con su
++            // api_token y shouldInterceptRequest la captura («api:…»).
++            PelisJuanitaVidsrcDiag.log("player sin CONFIG (cáscara Cloudflare); se sigue con WebView")
++            val landingMetaApi = PelisJuanitaVidSrcSuParser.parseLandingMetaApi(landingRes.body).orEmpty()
++            val syntheticApi = landingMetaApi
++                .takeIf { it.isNotBlank() }
++                ?.let { meta -> if (meta.contains('?')) "$meta&stream_urls" else "$meta?stream_urls" }
++                .orEmpty()
+             return HandshakeResolution(
+                 landingUrl = landingRes.finalUrl,
+-                playerUrl = playerRes.finalUrl,
+-                config = config,
++                playerUrl = playerUrl,
++                config = PelisJuanitaVidsrcConfig(
++                    mediaType = if (embedUrl.contains("/tv/", ignoreCase = true) ||
++                        embedUrl.contains("type=tv", ignoreCase = true)
++                    ) {
++                        "tv"
++                    } else {
++                        "movie"
++                    },
++                    apiToken = "",
++                    api = syntheticApi,
++                    metaApi = landingMetaApi,
++                    playerOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(playerUrl) }
++                        .getOrDefault(""),
++                ),
+             )
+         }
+ 

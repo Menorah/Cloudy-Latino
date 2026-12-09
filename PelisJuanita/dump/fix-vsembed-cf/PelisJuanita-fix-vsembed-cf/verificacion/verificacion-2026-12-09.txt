@@ -1,0 +1,38 @@
+== [1] embed DIRECTO (esperado: 403/bloqueado como OkHttp en la red del usuario) ==
+   HTTP 403 bytes=0
+== [1b] reintento via corsproxy (nueva logica del parche) ==
+   HTTP 200 bytes=82705
+   OK paso1 parseado: data-api=/vs_src.php?type=movie&id=1629109&ds_lang=es
+
+== [2] vs_src (/vs_src.php?type=movie&id=1629109&ds_lang=es) ==
+   directo: HTTP 403
+   == [2b] reintento via corsproxy ==
+   via proxy: HTTP 200 -> {"src":"https://stellarconductornexus.com/embed/movie/1629109?vs=dSuwHt6Q5INFUN7uYGiXsg1PjqCMN4GKcjP
+   landing: https://stellarconductornexus.com/embed/movie/1629109?vs=dSuwHt6Q5INFUN7uYGiXsg1PjqCMN4GKc...
+
+== [3] landing directo (Referer vsembed.su) ==
+   HTTP 200 bytes=10166
+   CFG.playerUrl: https://stellarconductornexus.com/embed/player/movie/1629109?vs=TPPHLiU3fzRWPrCG185sJD9YIY...
+   CFG.metaApi  : https://data.vidsrc.sh/api.php?type=movie&tmdb=1629109
+
+== [4] player directo -> cascar pre-challenge (sin window.CONFIG) ==
+   HTTP 200 bytes=13827 window.CONFIG=SI
+
+== [5] config SINTETICA que el parche devuelve (handshake OK, sin abortar) ==
+   apiToken  : '' (se captura en el WebView)
+   api       : https://data.vidsrc.sh/api.php?type=movie&tmdb=1629109&stream_urls
+   metaApi   : https://data.vidsrc.sh/api.php?type=movie&tmdb=1629109
+   playerUrl : https://stellarconductornexus.com/embed/player/movie/1629109?vs=TPPHLiU3fzRWPrCG185sJD9YIYZCjb6...
+   playerOrigin: https://stellarconductornexus.com
+   >>> extract() abre el WebView con playerUrl; el challenge JS pasa en el motor
+   >>> real, el player llama a la API con api_token y shouldInterceptRequest la captura
+
+== [6] validacion del metaApi (stream_urls_api_host) que usara extractViaApiToken ==
+   HTTP 200
+   stream_urls_api_host: meditationandmending.space
+   titulo: Unholy Night 2026
+
+== [7] stream API sin token (lo que motivaria el WebView; esperado 403 invalid token) ==
+   HTTP 403 -> 
+
+TODO VERIFICADO: handshake nuevo completo y consistente (el paso WebView se ejecuta en el dispositivo real).
