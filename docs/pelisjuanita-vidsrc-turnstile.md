@@ -160,6 +160,40 @@ Vías exploradas y descartadas:
 * mirrors de primesrc (Filemoon/Voe/Dood/Mixdrop) para esta película → claves caducadas o
   embeds sin fuentes (`enlaces=0`).
 
-Conclusión: para películas cuyo único servidor es este embed, la reproducción dentro de
-CloudStream depende de que el CDN acepte clientes que no son el navegador. La extensión entrega
-el enlace cuando lo consigue; si el CDN lo rechaza, el fallo es del lado del CDN.
+
+### Resuelto (v28) — el CDN no era el problema
+
+Esa conclusión anterior era errónea y quedó desmentida por la medición. Con el camino del API
+(`stream_urls` pedido desde el WebView, v27) el log del móvil muestra:
+
+```
+api: http=200 bytes=868 · plain=0 enc=360 wasm=0/…/wasm.php   → URLs cifradas + wasm
+gen:  http=200 bytes=211                                      → token JWT del host
+api: token=211 url=https://<host>/plp/<hash>?token=eyJ…
+m3u8 http=200 bytes=946 ext=true                              → la playlist SÍ se sirve
+```
+
+La playlist nunca estuvo bloqueada: lo que fallaba era su contenido. Las playlists `/plp/`
+llevan los segmentos como `.jpg` con una **foto pegada delante del MPEG-TS** y **sin token en
+las URLs hijas**; el player web estampa `?token=` en cada petición y recorta la foto antes de
+entregar los bytes al decodificador:
+
+```js
+/* /plp/…: segments /staticp/…/*.jpg are image/jpeg = photo + MPEG-TS.
+ * photo bytes = parseInt(hex,16) - parseInt(ck.slice(0,7),16);
+ * the fragment loader cuts them off before hls.js sees the data. */
+```
+
+ExoPlayer no hace ninguna de las dos cosas, de ahí el `ERROR_CODE_IO_BAD_HTTP_STATUS (2004)`:
+cada segmento se pedía sin token (403) y, aun con él, no era un TS válido.
+
+La solución es `PelisJuanitaHlsProxy` (v28): un servidor en `127.0.0.1` que descarga con OkHttp,
+reescribe cada URI de la playlist (líneas sueltas y `URI="…"` de `#EXT-X-KEY`/`#EXT-X-MAP`/
+`#EXT-X-MEDIA`) para que pase por él, estampa `?token=` en cada petición hija y recorta los bytes
+de la foto en los segmentos `/staticp/<a32>/<b32>/<22>-<hex>.jpg`.
+
+**Verificado en el dispositivo del usuario: la película reproduce.** Aplica igual a
+`unholy-night` y a cualquier otra cuyo único servidor sea este embed de vsembed.
+
+Lección para el futuro: antes de declarar «lo bloquea el CDN», comprobar qué hay **dentro** de la
+playlist (formato de segmento y token por petición) y qué hace el `player.js` del sitio.
