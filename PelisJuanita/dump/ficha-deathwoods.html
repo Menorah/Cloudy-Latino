@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PelisJuanita - Verificación de Acceso</title>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', Arial, sans-serif;
+            background-color: #0b0d10;
+            color: #ffffff;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            padding: 10px;
+        }
+
+        .bg-collage {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                radial-gradient(circle at center, rgba(11, 13, 16, 0.6) 0%, rgba(11, 13, 16, 0.88) 100%),
+                url('https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=1920&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+            z-index: -1;
+            filter: blur(2px);
+            transform: scale(1.03);
+        }
+
+        .screen-container {
+            position: relative;
+            width: 100%;
+            max-width: 1300px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+        }
+
+        /* Columna izquierda (escritorio) */
+        .left-column {
+            width: 450px;
+            z-index: 2;
+            padding: 40px;
+        }
+
+        .brand-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 8px;
+        }
+
+        .brand-header svg {
+            width: 38px;
+            height: 38px;
+            fill: #e50914;
+        }
+
+        .brand-header h1 {
+            font-size: 2.1rem;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            color: #ffffff;
+        }
+
+        .brand-header h1 span {
+            color: #e50914;
+        }
+
+        .brand-subtitle {
+            font-size: 0.95rem;
+            color: #ccc;
+            margin-bottom: 30px;
+            line-height: 1.4;
+        }
+
+        .features-list {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            margin-bottom: 30px;
+        }
+
+        .feature-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .feature-icon {
+            width: 34px;
+            height: 34px;
+            background: rgba(229, 9, 20, 0.15);
+            border: 1px solid rgba(229, 9, 20, 0.3);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: #e50914;
+        }
+
+        .feature-icon svg {
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+        }
+
+        .feature-text h3 {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #fff;
+            margin-bottom: 2px;
+        }
+
+        .feature-text p {
+            font-size: 0.78rem;
+            color: #aaa;
+        }
+
+        .experience-badge {
+            font-family: 'Caveat', cursive;
+            font-size: 2rem;
+            color: #ff4d4d;
+            transform: rotate(-3deg);
+            text-shadow: 0 2px 10px rgba(229, 9, 20, 0.4);
+        }
+
+        /* Tarjeta central */
+        .center-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            z-index: 10;
+        }
+
+        .modal-card {
+            background: linear-gradient(145deg, rgba(20, 23, 29, 0.94), rgba(14, 16, 20, 0.97));
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 35px 30px;
+            border-radius: 20px;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(229, 9, 20, 0.2);
+            text-align: center;
+            width: 100%;
+            backdrop-filter: blur(12px);
+        }
+
+        .logo-container {
+            margin: 0 auto 16px auto;
+        }
+
+        .logo-container img {
+            width: 80px;
+            height: 80px;
+            object-fit: contain;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .modal-card h2 {
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            color: #fff;
+        }
+
+        .modal-card h2 span {
+            color: #e50914;
+        }
+
+        .modal-card .instructions {
+            font-size: 0.85rem;
+            color: #aaa;
+            margin-bottom: 22px;
+        }
+
+        .error-msg {
+            background-color: rgba(255, 77, 77, 0.15);
+            border: 1px solid rgba(255, 77, 77, 0.4);
+            color: #ff4d4d;
+            font-size: 0.82rem;
+            padding: 8px 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            text-align: center;
+        }
+
+        /* Honeypot invisible para humanos, cebo para bots */
+        .hp-field {
+            position: absolute;
+            opacity: 0;
+            left: -9999px;
+            height: 0;
+            width: 0;
+            z-index: -1;
+        }
+
+        /* Captcha y controles */
+        .captcha-group {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .captcha-img-box {
+            display: flex;
+            align-items: center;
+            background: #12151c;
+            border: 1px solid #333a48;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .captcha-img-box img {
+            display: block;
+            cursor: pointer;
+            width: 140px;
+            height: 48px;
+        }
+
+        .btn-refresh {
+            background: transparent;
+            border: none;
+            color: #aaa;
+            padding: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s, transform 0.2s;
+        }
+
+        .btn-refresh:hover {
+            color: #fff;
+            transform: rotate(45deg);
+        }
+
+        .btn-refresh svg {
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+        }
+
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            margin-bottom: 18px;
+        }
+
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            color: #888;
+            display: flex;
+            align-items: center;
+        }
+
+        .input-icon svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+
+        .input-wrapper input {
+            width: 100%;
+            padding: 12px 16px 12px 42px;
+            border-radius: 25px;
+            border: 1px solid #444;
+            background-color: rgba(22, 25, 32, 0.85);
+            color: #fff;
+            font-size: 1rem;
+            letter-spacing: 3px;
+            text-align: center;
+            outline: none;
+            transition: all 0.25s ease;
+        }
+
+        .input-wrapper input::placeholder {
+            letter-spacing: normal;
+            font-size: 0.88rem;
+            color: #777;
+        }
+
+        .input-wrapper input:focus {
+            border-color: #e50914;
+            background-color: rgba(29, 33, 43, 0.95);
+            box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.2);
+        }
+
+        /* Checkbox de términos y condiciones */
+        .terms-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 22px;
+            font-size: 0.82rem;
+            color: #ccc;
+            width: 100%;
+        }
+
+        .terms-label {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        .terms-label input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            accent-color: #e50914;
+            cursor: pointer;
+            flex-shrink: 0;
+            margin: 0;
+        }
+
+        .terms-label span {
+            white-space: nowrap;
+        }
+
+        .terms-label a {
+            color: #ff4d4d;
+            text-decoration: underline;
+            transition: color 0.2s;
+        }
+
+        .terms-label a:hover {
+            color: #ffffff;
+        }
+
+        .btn-accept {
+            background: linear-gradient(135deg, #e50914, #b20710);
+            color: white;
+            border: none;
+            padding: 13px 20px;
+            border-radius: 25px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 15px rgba(229, 9, 20, 0.4);
+        }
+
+        .btn-accept:hover {
+            filter: brightness(1.1);
+            transform: translateY(-1px);
+        }
+
+        .btn-accept:active {
+            transform: translateY(1px);
+        }
+
+        .btn-accept svg {
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+        }
+
+        .security-footer {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            margin-top: 18px;
+            font-size: 0.74rem;
+            color: #888;
+        }
+
+        .security-footer svg {
+            width: 13px;
+            height: 13px;
+            fill: currentColor;
+        }
+
+        @media (max-width: 950px) {
+            body {
+                padding: 10px;
+            }
+            .left-column {
+                display: none;
+            }
+            .center-wrapper {
+                max-width: 440px;
+                margin: 0 auto;
+            }
+            .modal-card {
+                padding: 30px 20px;
+            }
+            .terms-label {
+                font-size: 0.78rem;
+                white-space: nowrap;
+            }
+        }
+
+        @media (max-width: 420px) {
+            .modal-card {
+                padding: 24px 14px;
+            }
+            .terms-label {
+                font-size: 0.72rem;
+                gap: 6px;
+                white-space: nowrap;
+            }
+            .terms-label input[type="checkbox"] {
+                width: 15px;
+                height: 15px;
+            }
+            .modal-card h2 {
+                font-size: 1.25rem;
+            }
+            .btn-accept {
+                padding: 12px 16px;
+                font-size: 0.9rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="bg-collage"></div>
+
+    <div class="screen-container">
+        <!-- Columna izquierda (solo en pantallas grandes) -->
+        <div class="left-column">
+            <div class="brand-header">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                <h1>Pelis<span>Juanita</span></h1>
+            </div>
+            <p class="brand-subtitle">Tus películas y series favoritas,<br>en un solo lugar</p>
+
+            <div class="features-list">
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>
+                    </div>
+                    <div class="feature-text">
+                        <h3>Películas</h3>
+                        <p>Estrenos, clásicos y mucho más</p>
+                    </div>
+                </div>
+
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+                    </div>
+                    <div class="feature-text">
+                        <h3>Series</h3>
+                        <p>Tus historias favoritas, completas</p>
+                    </div>
+                </div>
+
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></svg>
+                    </div>
+                    <div class="feature-text">
+                        <h3>TV en Vivo</h3>
+                        <p>Canales de todo el mundo</p>
+                    </div>
+                </div>
+
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></svg>
+                    </div>
+                    <div class="feature-text">
+                        <h3>Smart TV</h3>
+                        <p>Disfruta en todos tus dispositivos</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="experience-badge">
+                ¡La mejor experiencia de entretenimiento!
+            </div>
+        </div>
+
+        <!-- Tarjeta de verificación y acceso -->
+        <div class="center-wrapper">
+            <div class="modal-card">
+                <div class="logo-container">
+                    <img src="https://pelisjuanita.com/movies/img/sin-episodio.png" alt="Logo PelisJuanita">
+                </div>
+                
+                <h2>Bienvenido a <span>PelisJuanita</span></h2>
+                <p class="instructions">Verificación humana para ingresar</p>
+                
+                
+                <form action="" method="POST">
+                    <!-- URL de retorno tras verificar el captcha -->
+                    <input type="hidden" name="redirect" value="/movies/pelicula/deathwoods">
+
+                    <!-- Honeypot para detectar bots y scrapers automáticos -->
+                    <div class="hp-field">
+                        <label for="empresa_hp">No llenar este campo</label>
+                        <input type="text" id="empresa_hp" name="empresa_hp" tabindex="-1" autocomplete="off">
+                    </div>
+
+                    <!-- Captcha GD y botón de refresco -->
+                    <div class="captcha-group">
+                        <div class="captcha-img-box">
+                            <img src="?captcha=1" id="captchaImg" alt="Código Captcha" title="Clic para recargar código" onclick="recargarCaptcha()">
+                        </div>
+                        <button type="button" class="btn-refresh" onclick="recargarCaptcha()" title="Generar nuevo código" aria-label="Recargar captcha">
+                            <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- Input para los 4 dígitos -->
+                    <div class="input-wrapper">
+                        <span class="input-icon">
+                            <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+                        </span>
+                        <input type="text" id="captcha" name="captcha" placeholder="Ingresa los 4 dígitos" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autofocus autocomplete="off">
+                    </div>
+
+                    <!-- Enlace a términos y condiciones -->
+                    <div class="terms-row">
+                        <label class="terms-label">
+                            <input type="checkbox" name="terminos" value="1" required checked>
+                            <span>He leído y acepto los <a href="terminosycodiciones.html" target="_blank" rel="noopener">términos y condiciones</a></span>
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn-accept">
+                        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                        Verificar y Continuar
+                    </button>
+                </form>
+
+                <div class="security-footer">
+                    <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+                    <span>Verificación de seguridad anti-bots</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function recargarCaptcha() {
+            var img = document.getElementById('captchaImg');
+            var input = document.getElementById('captcha');
+            if (img) {
+                img.src = '?captcha=1&_t=' + new Date().getTime();
+            }
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+        }
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6759c039f864c86',t:'MTc5NjgzNjA4MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6759c039f864c86',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6759c0009a02213',t:'MTc5NjgzNjA4MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6759c0009a02213',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

@@ -1,5 +1,16 @@
 reintento por corsproxy http= 200 bytes= 20360
 == ficha http= 200 bytes= 20360
 tmdb: []
+-- tmdb: 0
+-- vidsrc: 0
+-- vsembed: 0
+-- sub_url: 0
+-- subtitle: 2
+    .brand-subtitle {
+    <p class="brand-subtitle">Tus películas y series favoritas,<br>en un solo lugar</p>
+-- data-id: 0
+-- iframe: 2
+    mentsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a
+    mentsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a
 embed: None
 == fin
