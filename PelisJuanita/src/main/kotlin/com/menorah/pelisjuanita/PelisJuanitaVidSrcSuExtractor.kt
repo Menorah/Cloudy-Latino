@@ -43,6 +43,7 @@ import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -1602,8 +1603,12 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             callback: (ExtractorLink) -> Unit,
         ): Boolean {
             val apiReferer = "$playerOrigin/"
+            // El `stream_urls_api_host` del metaApi (p.ej. meditationandmending.space) puede
+            // quedarse colgado: el propio player.js lo tiene desactivado ("pool host
+            // disabled, always the direct data.vidsrc.sh API"), así que se usa el host del
+            // player tal cual y sólo se consulta el meta si no hay `api`.
             var streamHost = ""
-            if (config.metaApi.isNotBlank()) {
+            if (config.api.isBlank() && config.metaApi.isNotBlank()) {
                 val metaRes = withTimeoutOrNull(4_500L) {
                     httpGetText(
                         client = client,
@@ -1626,13 +1631,15 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             PelisJuanitaVidsrcDiag.log(
                 "api: pedir ${streamApiUrl.take(240)} token=${config.apiToken.isNotBlank()}",
             )
-            val streamRes = httpGetText(
-                client = client,
-                url = streamApiUrl,
-                referer = apiReferer,
-                origin = playerOrigin,
-                accept = "application/json, text/plain, */*",
-            )
+            val streamRes = withTimeoutOrNull(9_000L) {
+                httpGetText(
+                    client = client,
+                    url = streamApiUrl,
+                    referer = apiReferer,
+                    origin = playerOrigin,
+                    accept = "application/json, text/plain, */*",
+                )
+            }
             if (streamRes == null) {
                 PelisJuanitaVidsrcDiag.log("api: sin respuesta")
                 return false
@@ -1686,29 +1693,57 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     apiData.wasmBase64.isNotBlank() ->
                         runCatching { PelisJuanitaCrypto.decodeBase64Flexible(apiData.wasmBase64) }.getOrNull()
                     apiData.wasmUrl.isNotBlank() -> {
-                        val wRes = httpGetBytes(
-                            client = client,
-                            url = apiData.wasmUrl,
-                            referer = apiReferer,
-                            origin = playerOrigin,
+                        // Un segundo intento: data.vidsrc.sh limita ráfagas y este wasm se pide
+                        // justo después de dos llamadas al API.
+                        var wRes = withTimeoutOrNull(9_000L) {
+                            httpGetBytes(
+                                client = client,
+                                url = apiData.wasmUrl,
+                                referer = apiReferer,
+                                origin = playerOrigin,
+                            )
+                        }
+                        if (wRes == null || wRes.code !in 200..299 || wRes.bytes.isEmpty()) {
+                            delay(900L)
+                            val retry = withTimeoutOrNull(9_000L) {
+                                httpGetBytes(
+                                    client = client,
+                                    url = apiData.wasmUrl,
+                                    referer = apiReferer,
+                                    origin = playerOrigin,
+                                )
+                            }
+                            if (retry != null && retry.code in 200..299 && retry.bytes.isNotEmpty()) {
+                                wRes = retry
+                            }
+                        }
+                        PelisJuanitaVidsrcDiag.log(
+                            "wasm http=${wRes?.code} bytes=${wRes?.bytes?.size ?: 0} url=${apiData.wasmUrl.take(80)}",
                         )
                         wRes?.takeIf { it.code in 200..299 && it.bytes.isNotEmpty() }?.bytes
                     }
                     else -> null
                 }
                 if (wasmBytes != null) {
-                    rawStreams.addAll(
-                        PelisJuanitaWasmChaCha.decryptStreamUrls(apiData.encryptedStreamUrls, wasmBytes),
-                    )
+                    val decrypted = runCatching {
+                        PelisJuanitaWasmChaCha.decryptStreamUrls(apiData.encryptedStreamUrls, wasmBytes)
+                    }.getOrElse { emptyList() }
+                    PelisJuanitaVidsrcDiag.log("wasm descifrado n=${decrypted.size}")
+                    rawStreams.addAll(decrypted)
                 }
             }
 
             if (rawStreams.isEmpty() && apiData.castUrls.isNotEmpty()) {
-                // cast_urls share the exact `/plc/<P>` hash as `/pl/<P>`; rewriting to `/pli/<P>` works with /generate.php tokens.
+                // cast_urls comparten el hash `/plc/<P>` de `/pl/<P>`: pasando por /generate.php
+                // y reescribiendo a `/pli/<P>` funcionan igual.
+                PelisJuanitaVidsrcDiag.log("api: se usan las cast_urls n=${apiData.castUrls.size}")
                 rawStreams.addAll(apiData.castUrls)
             }
 
-            if (rawStreams.isEmpty()) return false
+            if (rawStreams.isEmpty()) {
+                PelisJuanitaVidsrcDiag.log("api: sin URLs que emitir (enc=${apiData.encryptedStreamUrls.length})")
+                return false
+            }
 
             val streamHeaders = mapOf(
                 "Origin" to playerOrigin,
