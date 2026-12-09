@@ -81,6 +81,14 @@ class PelisJuanitaProvider internal constructor(
     private val htmlCache = ConcurrentHashMap<String, CachedText>()
     private val publicCatalogCache = ConcurrentHashMap<Int, CachedSearchPage>()
 
+    /**
+     * Episodios ya descargados por serie y temporada. El backend limita la ráfaga y una serie
+     * de 38 temporadas no cabe en una sola carga: con esta caché las siguientes aperturas
+     * completan las temporadas que faltaban sin volver a pedir las que ya estaban.
+     */
+    private val seasonEpisodesCache =
+        ConcurrentHashMap<String, ConcurrentHashMap<Int, List<com.fasterxml.jackson.databind.JsonNode>>>()
+
     /** Series ya localizadas por página: sin esto cada fila filtrada repetía 4 sondeos. */
     private val publicSeriesCache = ConcurrentHashMap<Int, Pair<Long, List<PelisJuanitaSearchRecord>>>()
     private val publicCatalogMutex = Mutex()
@@ -811,6 +819,8 @@ class PelisJuanitaProvider internal constructor(
         val episodes = Collections.synchronizedList(mutableListOf<Episode>())
         val missingSeasons = Collections.synchronizedList(mutableListOf<Int>())
 
+        val cachedSeasons = seasonEpisodesCache.getOrPut(slug) { ConcurrentHashMap() }
+
         fun appendNodes(season: Int, nodes: List<JsonNode>) {
             for (node in nodes) {
                 val epNum = node.textOr("enum").toIntOrNull() ?: continue
@@ -844,6 +854,10 @@ class PelisJuanitaProvider internal constructor(
                         // Una temporada que falle (404, 429, 503) no debe tumbar la serie entera:
                         // antes, una sola excepción hacía que se perdiera todo y el provider cayera
                         // al HTML, que responde 403 y mostraba el mensaje de «requiere verificación».
+                        cachedSeasons[season]?.let { cached ->
+                            appendNodes(season, cached)
+                            return@withPermit
+                        }
                         val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
                             .getOrElse { t ->
                                 PelisJuanitaVidsrcDiag.log(
@@ -851,7 +865,12 @@ class PelisJuanitaProvider internal constructor(
                                 )
                                 emptyList()
                             }
-                        if (nodes.isEmpty()) missingSeasons.add(season) else appendNodes(season, nodes)
+                        if (nodes.isEmpty()) {
+                            missingSeasons.add(season)
+                        } else {
+                            cachedSeasons[season] = nodes
+                            appendNodes(season, nodes)
+                        }
                         }
                     }
                 }.awaitAll()
@@ -866,10 +885,11 @@ class PelisJuanitaProvider internal constructor(
                     val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
                         .getOrNull().orEmpty()
                     if (nodes.isNotEmpty()) {
+                        cachedSeasons[season] = nodes
                         appendNodes(season, nodes)
                         recovered.add(season)
                     }
-                    delay(250)
+                    delay(1_000)
                 }
             }
             PelisJuanitaVidsrcDiag.log(

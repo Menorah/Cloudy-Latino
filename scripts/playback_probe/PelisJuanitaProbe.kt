@@ -92,6 +92,23 @@ object PlaybackProbe {
                                 "s1=${season1.size} load=${loadResult.isSuccess} ms=$seriesMs " +
                                 "err=${loadResult.exceptionOrNull()?.message?.take(90)}",
                         )
+                        // Segunda apertura: con la caché de temporadas debe ser inmediata y
+                        // traer al menos las mismas temporadas que la primera.
+                        val firstEpisodes = (loadResult.getOrNull()?.episodes?.size ?: 0)
+                        val reopenStart = android.os.SystemClock.elapsedRealtime()
+                        val reopen = runCatching {
+                            provider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
+                        }
+                        val reopenMs = android.os.SystemClock.elapsedRealtime() - reopenStart
+                        val reopenEpisodes = reopen.getOrNull()?.episodes?.size ?: 0
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "series $slug reapertura ms=$reopenMs episodios=$firstEpisodes" +
+                                "→$reopenEpisodes",
+                        )
+                        check(reopenEpisodes >= firstEpisodes) {
+                            "series $slug reapertura episodios=$reopenEpisodes < $firstEpisodes"
+                        }
                         check(loadResult.isSuccess) {
                             "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
                                 " detail=${detail != null} temporadas=$seasons s1=${season1.size} " +
