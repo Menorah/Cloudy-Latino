@@ -104,7 +104,8 @@ object PlaybackProbe {
                     // Concurrencia acotada a 4, como el reproductor real: 27 secciones a la vez
                     // disparan el 429 del backend y falsean la medición.
                     val homeGate = kotlinx.coroutines.sync.Semaphore(4)
-                    val homePages = withContext(Dispatchers.IO) {
+                    val homeCounts = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+                    withContext(Dispatchers.IO) {
                         coroutineScope {
                             provider.mainPage.map { section ->
                                 async {
@@ -118,19 +119,22 @@ object PlaybackProbe {
                                                 section.horizontalImages,
                                             ),
                                         )
-                                    } ?: error("null mainPage for ${section.name}")
+                                    }
                                     sectionTimings.add(
                                         (android.os.SystemClock.elapsedRealtime() - sectionStart) to
                                             section.name,
                                     )
-                                    section.name to page.items.flatMap { it.list }
+                                    homeCounts.add(section.name to (page?.items?.sumOf { it.list.size } ?: 0))
                                 }
                             }.awaitAll()
                         }
                     }
                     val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                    val emptySections = homePages.filter { it.second.isEmpty() }.map { it.first }
-                    Log.i("CSPlaybackProbe", "home sections=${homePages.size} empty=$emptySections elapsedMs=$elapsed")
+                    val emptySections = homeCounts.filter { it.second == 0 }.map { it.first }
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "home sections=${homeCounts.size} empty=$emptySections elapsedMs=$elapsed",
+                    )
                     Log.i(
                         "CSPlaybackProbe",
                         "home lentas=" + sectionTimings.sortedByDescending { it.first }.take(6)
