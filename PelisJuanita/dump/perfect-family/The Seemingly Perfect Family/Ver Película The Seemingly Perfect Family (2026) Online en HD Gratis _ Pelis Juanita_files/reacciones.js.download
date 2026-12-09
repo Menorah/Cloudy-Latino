@@ -1,0 +1,246 @@
+const LOTTIE_PATH = "/movies/img/lottiefiles";
+
+function initReacciones(divId) {
+  try {
+    const slug = window.location.pathname.substring(1);
+    const endpoint = "/api/reaccion.php";
+
+    /* =========================
+       CSS INLINE
+    ========================= */
+    if (!document.getElementById("reacciones-style")) {
+      const css = `
+.reacciones-carousel{
+  display:flex;
+  gap:8px;
+  justify-content:center;
+  overflow-x:auto;
+  padding:15px;
+}
+.reacciones-carousel::-webkit-scrollbar{display:none}
+
+.reaccion{
+  position:relative;
+  width:44px;
+  /*height:92px;*/
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  cursor:pointer;
+  border-radius:12px;
+  transition:background .2s ease;
+
+}
+
+/* SVG BASE */
+.icono{
+  width:40px;
+  height:40px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  transition:opacity .15s ease, transform .15s ease;
+}
+.icono img{
+  width:100%;
+  height:100%;
+  display:block;
+}
+
+/* LOTTIE SOLO ANIMACIÓN */
+.lottie{
+  position:absolute;
+  top:0;
+  opacity:0;
+  pointer-events:none;
+  transform:scale(2);
+  transition:opacity .2s ease, transform .2s ease;
+}
+
+.reaccion:hover .icono{opacity:0;transform:scale(.85)}
+.reaccion:hover .lottie{opacity:1;transform:scale(3)}
+
+.reaccion.active .icono{opacity:0}
+.reaccion.active .lottie{opacity:1}
+
+/* ACTIVO (NO LOTTIE FIJO) */
+.reaccion.active{
+  background:rgba(255,255,255,.12);
+  padding: 5px;
+}
+.reaccion.active .icono{
+  opacity:1;
+  transform:scale(1.05);
+}
+.reaccion.active .lottie{
+  opacity:0;
+}
+
+/* CONTADOR */
+.contador{
+  color:#ccc;
+  font-size:13px;
+  margin-top:6px;
+}
+
+/* MOBILE: SIN HOVER */
+@media(max-width:600px){
+  .reaccion:hover .icono{
+    opacity:1;
+    transform:none;
+  }
+}
+
+#reactions-lottie-group{
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 200px;
+  height: 200px;
+  pointer-events: none;
+  z-index: 99999;
+}
+
+.lottie-group {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 120px;
+  height: 120px;
+  pointer-events: none;
+  opacity: 1;
+  transform: scale(2);
+  transition: opacity 1s ease, transform 1s ease;
+  z-index: 9999;
+}
+
+.lottie-group.fade-out {
+  opacity: 0;
+  transform: scale(1.4);
+}
+`;
+      const s = document.createElement("style");
+      s.id = "reacciones-style";
+      s.textContent = css;
+      document.head.appendChild(s);
+    }
+
+    /* =========================
+       DATA
+    ========================= */
+    const data = [
+      { tipo:"like",    file:"like" },
+      { tipo:"dislike", file:"dislike" },
+      { tipo:"love",    file:"corazon" },
+      { tipo:"haha",    file:"risa" },
+      { tipo:"bored",   file:"aburrido" },
+      { tipo:"sad",     file:"triste" },
+      { tipo:"poop",    file:"caca" }
+    ];
+
+    const container = document.createElement("div");
+    container.className = "reacciones-carousel";
+
+    /* =========================
+       CREAR REACCIONES
+    ========================= */
+    data.forEach(r => {
+      const div = document.createElement("div");
+      div.className = "reaccion";
+      div.dataset.tipo = r.tipo;
+
+      div.innerHTML = `
+<span class="icono">
+  <img src="${LOTTIE_PATH}/${r.file}.svg" alt="${r.tipo}">
+</span>
+
+<lottie-player
+  class="lottie"
+  src="${LOTTIE_PATH}/${r.file}.json"
+  background="transparent"
+  speed="1"
+  style="width:40px;height:40px">
+</lottie-player>
+
+<span class="contador" id="count-${r.tipo}">0</span>
+`;
+
+      const lottie = div.querySelector("lottie-player");
+
+      function play(){
+        lottie.stop();
+        lottie.play();
+      }
+
+      div.addEventListener("mouseenter", play);
+      div.addEventListener("click", () => {
+        play();
+        votar(r.tipo, div);
+      });
+
+      container.appendChild(div);
+    });
+
+    document.getElementById(divId)?.appendChild(container);
+
+    /* =========================
+       CARGAR CONTADORES + ACTIVO
+    ========================= */
+    fetch(`${endpoint}?action=obtener&slug=${encodeURIComponent(slug)}`)
+      .then(r => r.json())
+      .then(res => {
+        Object.keys(res).forEach(t => {
+          const c = document.getElementById("count-" + t);
+          if (c) c.textContent = res[t];
+        });
+
+        const stored = localStorage.getItem("reaccion-" + slug);
+        if (stored) {
+          container
+            .querySelector(`[data-tipo="${stored}"]`)
+            ?.classList.add("active");
+        }
+      });
+
+    /* =========================
+       VOTAR
+    ========================= */
+    function votar(tipo, el) {
+      const prev = localStorage.getItem("reaccion-" + slug);
+
+      if (prev === tipo) {
+        enviar(tipo, "restar");
+        el.classList.remove("active");
+        localStorage.removeItem("reaccion-" + slug);
+      } else {
+        if (prev) {
+          enviar(prev, "restar");
+          container
+            .querySelector(`[data-tipo="${prev}"]`)
+            ?.classList.remove("active");
+        }
+        enviar(tipo, "sumar");
+        el.classList.add("active");
+        localStorage.setItem("reaccion-" + slug, tipo);
+      }
+    }
+
+    function enviar(tipo, op) {
+      fetch(endpoint + "?action=guardar", {
+        method:"POST",
+        headers:{ "Content-Type":"application/x-www-form-urlencoded" },
+        body:`slug=${slug}&tipo=${tipo}&op=${op}`
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) {
+          const c = document.getElementById("count-" + tipo);
+          if (c) c.textContent = res.newCount;
+        }
+      });
+    }
+
+  } catch (e) {
+    console.error(e);
+  }
+}

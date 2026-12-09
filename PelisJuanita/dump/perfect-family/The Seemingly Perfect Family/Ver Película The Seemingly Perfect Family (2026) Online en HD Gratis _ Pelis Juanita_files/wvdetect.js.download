@@ -1,0 +1,101 @@
+/*
+ * wvdetect.js — detect Android WebView / Android app / in-app browsers and
+ * report one sampled beacon per page view (TEMPORARY, 2026-11-24).
+ *
+ * env values:
+ *   android_webview  Android System WebView (UA "; wv)" / "Version/4.0 Chrome", WebView brand)
+ *   android_app      WebView with an app bridge (window.Android, ReactNativeWebView,
+ *                    flutter_inappwebview, cordova, Capacitor) — strong "inside an app"
+ *   inapp_browser    social/messenger in-app browsers (FB, Instagram, TikTok, Telegram, …)
+ *   ios_webview      iOS WKWebView (no Safari token, webkit.messageHandlers)
+ *   browser          everything else (sampled at 2%)
+ *
+ * Endpoint: CONFIG.wvBeacon || '<embed base>/wv_beacon.php'. Fire-and-forget,
+ * never blocks or alters playback. Result also exposed as window.VS_WV.
+ */
+(function () {
+    'use strict';
+    try {
+        var ua = navigator.userAgent || '';
+        var w = window;
+        var sig = [];
+        var add = function (s) { if (sig.indexOf(s) < 0) sig.push(s); };
+
+        var isAndroid = /Android/i.test(ua);
+        var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+        /* ---- Android WebView markers ---- */
+        if (isAndroid && /; ?wv\)/i.test(ua)) add('ua_wv');
+        if (isAndroid && /Version\/\d+\.\d+.*Chrome\/\d+/i.test(ua)) add('ua_version4');
+        try {
+            var brands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
+            for (var i = 0; i < brands.length; i++) {
+                if (/WebView/i.test(brands[i].brand)) { add('brand_wv'); break; }
+            }
+        } catch (e) {}
+
+        /* ---- app bridges (injected JS interfaces) ---- */
+        try { if (w.Android || w.AndroidBridge || w.AndroidInterface || w.JSInterface) add('bridge_android'); } catch (e) {}
+        try { if (w.ReactNativeWebView) add('bridge_rn'); } catch (e) {}
+        try { if (w.flutter_inappwebview || w.Flutter || w.FlutterChannel) add('bridge_flutter'); } catch (e) {}
+        try { if (w.cordova || w.phonegap || w.PhoneGap) add('bridge_cordova'); } catch (e) {}
+        try { if (w.Capacitor) add('bridge_capacitor'); } catch (e) {}
+        try { if (w.webkit && w.webkit.messageHandlers) add('webkit_handlers'); } catch (e) {}
+
+        /* ---- known in-app browsers ---- */
+        var inapp = [
+            ['fb', /FBAN|FBAV|FB_IAB|FBIOS|\[FB/i, 'facebook'],
+            ['instagram', /Instagram/i, 'instagram'],
+            ['line', /\bLine\//i, 'line'],
+            ['wechat', /MicroMessenger/i, 'wechat'],
+            ['gsa', /\bGSA\//i, 'google_app'],
+            ['telegram', /Telegram/i, 'telegram'],
+            ['tiktok', /musical_ly|BytedanceWebview|TikTok/i, 'tiktok'],
+            ['snapchat', /Snapchat/i, 'snapchat']
+        ];
+        var app = '';
+        for (var j = 0; j < inapp.length; j++) {
+            if (inapp[j][1].test(ua)) { add(inapp[j][0]); if (!app) app = inapp[j][2]; }
+        }
+
+        /* ---- context ---- */
+        var topLevel = false;
+        try { topLevel = (w.top === w.self); } catch (e) {}
+        if (topLevel) add('top_level');
+        if (!document.referrer) add('no_referrer');
+        try { if (w.matchMedia && w.matchMedia('(display-mode: standalone)').matches) add('standalone'); } catch (e) {}
+
+        /* ---- classify ---- */
+        var has = function (s) { return sig.indexOf(s) >= 0; };
+        var bridge = has('bridge_android') || has('bridge_rn') || has('bridge_flutter') || has('bridge_cordova') || has('bridge_capacitor');
+        var androidWv = isAndroid && (has('ua_wv') || has('brand_wv') || (has('ua_version4') && !/SamsungBrowser|Firefox|OPR|EdgA/i.test(ua)));
+        var env = 'browser';
+        if (isAndroid && bridge) env = 'android_app';
+        else if (app) env = 'inapp_browser';
+        else if (androidWv) env = 'android_webview';
+        else if (isIOS && !/Safari\//i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua)) env = 'ios_webview';
+
+        w.VS_WV = { env: env, app: app, signals: sig.slice() };
+
+        /* ---- sampled beacon (rates must match lib/wvtrack.php WV_RATES) ---- */
+        var rate = env === 'browser' ? 0.02 : 0.5;
+        if (Math.random() >= rate) return;
+
+        var cfg = w.CONFIG || {};
+        var url = cfg.wvBeacon;
+        if (!url) {
+            var s = document.currentScript && document.currentScript.src;
+            url = s ? s.replace(/\/iframe_player\/assets\/wvdetect\.js.*$/, '/wv_beacon.php') : 'wv_beacon.php';
+        }
+        var body = JSON.stringify({ env: env, app: app, signals: sig });
+        var send = function () {
+            try {
+                if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))) return;
+            } catch (e) {}
+            try { fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, credentials: 'omit', keepalive: true }).catch(function () {}); } catch (e) {}
+        };
+        /* after load, so it never competes with the player bootstrap */
+        if (document.readyState === 'complete') setTimeout(send, 1500);
+        else w.addEventListener('load', function () { setTimeout(send, 1500); });
+    } catch (e) {}
+})();
