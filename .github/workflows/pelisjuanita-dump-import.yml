@@ -22,27 +22,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Descargar y extraer
         run: |
-          set -u
           slug="${{ inputs.slug }}"
           url="${{ inputs.url }}"
-          mkdir -p "PelisJuanita/dump/$slug"
-          ok=0
+          dir="PelisJuanita/dump/$slug"
+          mkdir -p "$dir"
+          : > "$dir/_download.txt"
           for u in "$url" \
-                   "$(printf '%s' "$url" | sed 's#tmpfiles.org/#tmpfiles.org/dl/#')" \
-                   "$(printf '%s' "$url" | sed 's#tmpfiles.org/dl/#tmpfiles.org/#')"; do
-            echo "== probando $u"
-            code=$(curl -sSL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
-                        -e "https://tmpfiles.org/" -o /tmp/dump.zip -w '%{http_code}' --max-time 300 "$u" || echo 000)
-            echo "http=$code bytes=$(stat -c%s /tmp/dump.zip 2>/dev/null || echo 0)"
-            if [ "$code" = "200" ] && unzip -tq /tmp/dump.zip >/dev/null 2>&1; then ok=1; break; fi
+                   "$(printf '%s' "$url" | sed 's#tmpfiles.org/#tmpfiles.org/dl/#')"; do
+            echo "=== $u" >> "$dir/_download.txt"
+            curl -sS -D - -o /tmp/dump.zip -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+                 -e "https://tmpfiles.org/" --max-time 240 "$u" >> "$dir/_download.txt" 2>&1
+            echo "bytes=$(stat -c%s /tmp/dump.zip 2>/dev/null || echo 0)" >> "$dir/_download.txt"
+            if unzip -tq /tmp/dump.zip >/dev/null 2>&1; then
+              unzip -o -q /tmp/dump.zip -d "$dir"
+              echo "OK extraido" >> "$dir/_download.txt"
+              break
+            fi
           done
-          if [ "$ok" != "1" ]; then echo "no se pudo descargar el zip"; exit 1; fi
-          unzip -o -q /tmp/dump.zip -d "PelisJuanita/dump/$slug"
-          find "PelisJuanita/dump/$slug" -maxdepth 3 -type d | head -40
-          du -sh "PelisJuanita/dump/$slug"
+          du -sh "$dir" >> "$dir/_download.txt"
+          find "$dir" -maxdepth 3 | head -60 >> "$dir/_download.txt"
+          exit 0
       - name: Publicar en la rama
+        if: always()
         run: |
-          set -e
           slug="${{ inputs.slug }}"
           git config user.name "arena-bot"
           git config user.email "arena-bot@users.noreply.github.com"
