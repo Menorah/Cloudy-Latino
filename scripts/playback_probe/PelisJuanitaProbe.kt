@@ -109,16 +109,21 @@ object PlaybackProbe {
                             provider.mainPage.map { section ->
                                 async {
                                     val sectionStart = android.os.SystemClock.elapsedRealtime()
-                                    homeGate.withPermit {
-                                    val page = provider.getMainPage(
-                                        1,
-                                        MainPageRequest(section.name, section.data, section.horizontalImages),
-                                    ) ?: error("null mainPage for ${section.name}")
+                                    val page = homeGate.withPermit {
+                                        provider.getMainPage(
+                                            1,
+                                            MainPageRequest(
+                                                section.name,
+                                                section.data,
+                                                section.horizontalImages,
+                                            ),
+                                        )
+                                    } ?: error("null mainPage for ${section.name}")
                                     sectionTimings.add(
-                                        (android.os.SystemClock.elapsedRealtime() - sectionStart) to section.name,
+                                        (android.os.SystemClock.elapsedRealtime() - sectionStart) to
+                                            section.name,
                                     )
                                     section.name to page.items.flatMap { it.list }
-                                    }
                                 }
                             }.awaitAll()
                         }
