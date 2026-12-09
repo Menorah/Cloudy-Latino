@@ -614,6 +614,29 @@ object PlaybackProbe {
             Log.i("CSPlaybackProbe", "VidsrcSu subtitle verified; stream gated by Turnstile on CI IP (sub=${vidsrcSubs.first().url})")
         }
 
+        // Sin `sub_url` ni `subUrl` en el CONFIG (Deathwoods): los subtítulos deben venir de
+        // OpenSubtitles servidos como texto por el proxy local.
+        val osSubs = Collections.synchronizedList(mutableListOf<com.lagradost.cloudstream3.SubtitleFile>())
+        withContext(Dispatchers.IO) {
+            verifiedProvider.loadLinks(
+                "https://vsembed.su/embed/movie?imdb=tt30247172&ds_lang=es",
+                false,
+                { osSubs.add(it) },
+                {},
+            )
+        }
+        check(osSubs.isNotEmpty()) { "expected OpenSubtitles fallback subtitle, got $osSubs" }
+        val osUrl = osSubs.first().url
+        check(osUrl.contains("/s?u=")) { "expected local subtitle proxy, got $osUrl" }
+        val osText = withContext(Dispatchers.IO) {
+            runCatching { java.net.URL(osUrl).readText() }.getOrDefault("")
+        }
+        check(osText.contains("-->")) { "expected SRT text from the local proxy, got ${osText.take(120)}" }
+        Log.i(
+            "CSPlaybackProbe",
+            "PASS subtítulos OpenSubtitles (${osSubs.size}) ${osSubs.first().lang} bytes=${osText.length}",
+        )
+
         clearWebViewCookies()
         apiStore.save(previousConfig)
     }
