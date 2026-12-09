@@ -1038,6 +1038,42 @@ internal object PelisJuanitaVidSrcSuParser {
         return trimmed
     }
 
+    /** `/pla/<P>`, `/plai/<P>/master.m3u8`, … */
+    private val ADAPTIVE_PLAYLIST_REGEX = Regex(
+        """^(https?://[^/]+)/(pla|plai|plac)/([A-Za-z0-9_-]{20,160})(?:/[A-Za-z0-9_.-]*)?$""",
+    )
+
+    /** `/pl/<P>`, `/pli/<P>`, `/plc/<P>`, `/plp/<P>` */
+    private val STATIC_PLAYLIST_REGEX = Regex(
+        """^(https?://[^/]+)/(pl|pli|plc|plp|plai|pla)/([A-Za-z0-9_-]{20,160}).*$""",
+    )
+
+    /**
+     * Formas de pedir la misma playlist. Las variantes `/plai/` (iOS adaptativo) y `/plac/`
+     * (cast) llevan el token **incrustado en cada URL** por el propio servidor, así que
+     * funcionan aunque `/generate.php` no responda; las demás necesitan `?token=`.
+     */
+    fun playlistCandidates(rawStreamUrl: String, token: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val trimmed = rawStreamUrl.trim()
+        ADAPTIVE_PLAYLIST_REGEX.find(trimmed)?.let { m ->
+            val host = m.groupValues[1]
+            val p = m.groupValues[3]
+            out.add("$host/plai/$p/master.m3u8")
+            out.add("$host/plac/$p/master.m3u8")
+            out.add("$host/pla/$p/master.m3u8")
+        }
+        STATIC_PLAYLIST_REGEX.find(trimmed)?.let { m ->
+            val host = m.groupValues[1]
+            val p = m.groupValues[3]
+            out.add("$host/pli/$p")
+            out.add("$host/plc/$p")
+        }
+        if (token.isNotBlank()) out.add(toMedia3PlaylistUrl(trimmed, token))
+        if (out.isEmpty()) out.add(trimmed)
+        return out.toList()
+    }
+
     fun toMedia3PlaylistUrl(rawStreamUrl: String, token: String = ""): String {
         val trimmed = rawStreamUrl.trim()
         val rewritten = if (PL_SEGMENT_REGEX.containsMatchIn(trimmed)) {
@@ -1761,13 +1797,10 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             )
             val tokenCache = HashMap<String, String>()
             var emittedAny = false
-            // Primero los servidores con playlist estática (/pl/ -> /pli/), que lleva el
-            // token incrustado en cada URL y por tanto la puede seguir ExoPlayer.
-            val ordered = rawStreams.distinct().sortedBy { if (it.contains("/pl")) 0 else 1 }
             var fallbackUrl = ""
-            var fallbackHeaders: Map<String, String> = emptyMap()
             var fallbackLabel = sourceName
-            for ((index, rawUrl) in ordered.take(6).withIndex()) {
+            var attempts = 0
+            outer@ for ((index, rawUrl) in rawStreams.distinct().take(6).withIndex()) {
                 val streamOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(rawUrl) }.getOrNull() ?: continue
                 val token = tokenCache.getOrPut(streamOrigin) {
                     fetchStreamToken(
@@ -1779,36 +1812,37 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 }
                 if (token.isBlank()) {
                     PelisJuanitaVidsrcDiag.log("api: sin token para ${streamOrigin.take(50)}")
-                    continue
                 }
-                val pliUrl = PelisJuanitaVidSrcSuParser.toMedia3PlaylistUrl(rawUrl, token)
-                PelisJuanitaVidsrcDiag.log("api: token=${token.length} url=${pliUrl.take(200)}")
                 val label = if (index == 0) sourceName else "$sourceName (Mirror ${index + 1})"
-                if (fallbackUrl.isBlank()) {
-                    fallbackUrl = pliUrl
-                    fallbackHeaders = streamHeaders
-                    fallbackLabel = label
-                }
-                val ok = emitPlayablePliUrl(
-                    client = client,
-                    pliUrl = pliUrl,
-                    playerOrigin = playerOrigin,
-                    streamHeaders = streamHeaders,
-                    sourceName = label,
-                    callback = callback,
-                    allowDirectFallback = false,
-                )
-                PelisJuanitaVidsrcDiag.log("api: servidor ${index + 1} ok=$ok")
-                if (ok) {
-                    emittedAny = true
-                    break
+                // Cada stream se prueba en varias formas: con token (ruta normal) y en sus
+                // variantes "servidor incrusta el token en cada URL" (`/plai/`, `/plac/`,
+                // `/pli/`, `/plc/`), que no necesitan `/generate.php`.
+                for (cand in PelisJuanitaVidSrcSuParser.playlistCandidates(rawUrl, token)) {
+                    if (attempts >= 8) break@outer
+                    attempts++
+                    if (fallbackUrl.isBlank()) fallbackUrl = cand
+                    PelisJuanitaVidsrcDiag.log("api: probar ${cand.take(200)}")
+                    val ok = emitPlayablePliUrl(
+                        client = client,
+                        pliUrl = cand,
+                        playerOrigin = playerOrigin,
+                        streamHeaders = streamHeaders,
+                        sourceName = label,
+                        callback = callback,
+                        allowDirectFallback = false,
+                    )
+                    PelisJuanitaVidsrcDiag.log("api: candidato ok=$ok")
+                    if (ok) {
+                        emittedAny = true
+                        break@outer
+                    }
                 }
             }
             if (!emittedAny && fallbackUrl.isNotBlank()) {
                 // Ningún servidor respondió 200 a la sonda: se entrega el primero igualmente
                 // (el reproductor puede tener mejor suerte que nosotros).
-                PelisJuanitaVidsrcDiag.log("api: sin servidor 200, se entrega el primero")
-                emitDirectPli(fallbackUrl, apiReferer, fallbackHeaders, fallbackLabel, callback)
+                PelisJuanitaVidsrcDiag.log("api: sin candidato 200, se entrega el primero")
+                emitDirectPli(fallbackUrl, apiReferer, streamHeaders, fallbackLabel, callback)
                 emittedAny = true
             }
             return emittedAny
@@ -2395,7 +2429,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Sin esta traza un fallo de red se veía como «sin token» y no se sabía por qué.
+                PelisJuanitaVidsrcDiag.log(
+                    "http fallo ${url.substringBefore('?').take(80)}: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}",
+                )
                 null
             }
         }
