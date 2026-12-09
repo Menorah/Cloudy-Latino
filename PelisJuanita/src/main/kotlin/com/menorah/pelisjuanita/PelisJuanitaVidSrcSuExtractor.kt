@@ -1802,23 +1802,18 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             var attempts = 0
             outer@ for ((index, rawUrl) in rawStreams.distinct().take(6).withIndex()) {
                 val streamOrigin = runCatching { PelisJuanitaVidSrcSuParser.originOf(rawUrl) }.getOrNull() ?: continue
-                val token = tokenCache.getOrPut(streamOrigin) {
-                    fetchStreamToken(
-                        client = client,
-                        streamOrigin = streamOrigin,
-                        apiToken = apiToken,
-                        playerOrigin = playerOrigin,
-                    )
-                }
-                if (token.isBlank()) {
-                    PelisJuanitaVidsrcDiag.log("api: sin token para ${streamOrigin.take(50)}")
+                var tokenRequested = false
+                var token = ""
+                fun currentToken(): String {
+                    if (!tokenRequested) return ""
+                    return token
                 }
                 val label = if (index == 0) sourceName else "$sourceName (Mirror ${index + 1})"
                 // Cada stream se prueba en varias formas: con token (ruta normal) y en sus
                 // variantes "servidor incrusta el token en cada URL" (`/plai/`, `/plac/`,
                 // `/pli/`, `/plc/`), que no necesitan `/generate.php`.
-                for (cand in PelisJuanitaVidSrcSuParser.playlistCandidates(rawUrl, token)) {
-                    if (attempts >= 8) break@outer
+                for (cand in PelisJuanitaVidSrcSuParser.playlistCandidates(rawUrl, "")) {
+                    if (attempts >= 5) break@outer
                     attempts++
                     if (fallbackUrl.isBlank()) fallbackUrl = cand
                     PelisJuanitaVidsrcDiag.log("api: probar ${cand.take(200)}")
@@ -1835,6 +1830,42 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     if (ok) {
                         emittedAny = true
                         break@outer
+                    }
+                }
+                // Ninguna variante sin token sirvió: ahora sí se pide `/generate.php`.
+                if (!tokenRequested) {
+                    tokenRequested = true
+                    token = withTimeoutOrNull(9_000L) {
+                        tokenCache.getOrPut(streamOrigin) {
+                            fetchStreamToken(
+                                client = client,
+                                streamOrigin = streamOrigin,
+                                apiToken = apiToken,
+                                playerOrigin = playerOrigin,
+                            )
+                        }
+                    }.orEmpty()
+                    if (token.isBlank()) {
+                        PelisJuanitaVidsrcDiag.log("api: sin token para ${streamOrigin.take(50)}")
+                    } else {
+                        val cand = PelisJuanitaVidSrcSuParser.toMedia3PlaylistUrl(rawUrl, currentToken())
+                        if (attempts < 5) {
+                            attempts++
+                            PelisJuanitaVidsrcDiag.log("api: probar (con token) ${cand.take(200)}")
+                            if (emitPlayablePliUrl(
+                                    client = client,
+                                    pliUrl = cand,
+                                    playerOrigin = playerOrigin,
+                                    streamHeaders = streamHeaders,
+                                    sourceName = label,
+                                    callback = callback,
+                                    allowDirectFallback = false,
+                                )
+                            ) {
+                                emittedAny = true
+                                break@outer
+                            }
+                        }
                     }
                 }
             }
@@ -1869,12 +1900,9 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 accept = "*/*",
             )
             if (res == null) {
-                // Algunos hosts del pool (p.ej. meditationandmending.space) no atienden a
-                // OkHttp: se pide el token desde el propio WebView, como hace el player.
-                PelisJuanitaVidsrcDiag.log("gen: sin respuesta; se reintenta en el WebView")
-                val viaWv = fetchTextViaWebView(genUrl)
-                PelisJuanitaVidsrcDiag.log("gen webview: bytes=${viaWv?.length ?: 0}")
-                return viaWv?.let { PelisJuanitaVidSrcSuParser.parseTokenResponse(it) }.orEmpty()
+                // El host no contesta (SocketTimeout): no vale la pena gastar más presupuesto,
+                // las variantes sin token (`/plai/`, `/plac/`) se prueban antes que esto.
+                return ""
             }
             PelisJuanitaVidsrcDiag.log(
                 "gen: http=${res.code} bytes=${res.body.length} cuerpo=${res.body.take(80)}",
@@ -1942,7 +1970,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             allowDirectFallback: Boolean = true,
         ): Boolean {
             val refererHeader = playerReferer.takeIf { it.isNotBlank() } ?: "$playerOrigin/"
-            val m3u8Res = withTimeoutOrNull(5_000L) {
+            val m3u8Res = withTimeoutOrNull(4_000L) {
                 httpGetText(
                     client = client,
                     url = pliUrl,
@@ -1961,9 +1989,33 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     "m3u8 rechazo: ${m3u8Res.body.replace(Regex("\\s+"), " ").take(220)}",
                 )
             }
-            if (m3u8Res == null || m3u8Res.code !in 200..299 ||
-                !m3u8Res.body.contains("#EXTM3U", ignoreCase = true)
-            ) {
+            var playlistText: String? = m3u8Res
+                ?.takeIf { it.code in 200..299 && it.body.contains("#EXTM3U", ignoreCase = true) }
+                ?.body
+            var viaCorsProxy = false
+            if (playlistText == null) {
+                // El host resuelve pero no responde desde esta IP: se sondea desde el servidor
+                // del sitio (`corsproxy.php`), que sí lo alcanza.
+                val viaProxy = withTimeoutOrNull(9_000L) {
+                    httpGetText(
+                        client = client,
+                        url = PelisJuanitaVidSrcSuParser.corsProxyUrl(pliUrl),
+                        referer = "https://pelisjuanita.com/",
+                        accept = "*/*",
+                    )
+                }
+                val okProxy = viaProxy != null && viaProxy.code in 200..299 &&
+                    viaProxy.body.contains("#EXTM3U", ignoreCase = true)
+                PelisJuanitaVidsrcDiag.log(
+                    "m3u8 via corsproxy http=${viaProxy?.code} bytes=${viaProxy?.body?.length ?: 0} " +
+                        "ext=$okProxy",
+                )
+                if (okProxy) {
+                    playlistText = viaProxy?.body
+                    viaCorsProxy = true
+                }
+            }
+            if (playlistText == null) {
                 if (!allowDirectFallback) {
                     PelisJuanitaVidsrcDiag.log("m3u8 descartado (la sonda no dio playlist)")
                     return false
@@ -1975,7 +2027,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                 return true
             }
 
-            val body = m3u8Res.body
+            val body = playlistText
             val referer = refererHeader
             val topHeight = PelisJuanitaVidSrcSuParser.extractHighestHeight(body)
             val quality = topHeight?.let { getQualityFromName(it.toString()) } ?: Qualities.P1080.value
@@ -1991,7 +2043,11 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
             }.getOrNull().orEmpty()
             if (proxyToken.isNotBlank()) PelisJuanitaHlsProxy.setToken(proxyToken)
-            val localUrl = PelisJuanitaHlsProxy.wrap(pliUrl, referer, playerOrigin)
+            val localUrl = if (viaCorsProxy) {
+                PelisJuanitaHlsProxy.wrapRemote(pliUrl, referer, playerOrigin)
+            } else {
+                PelisJuanitaHlsProxy.wrap(pliUrl, referer, playerOrigin)
+            }
             if (localUrl != null) {
                 PelisJuanitaVidsrcDiag.log("proxy local http://127.0.0.1 activo")
                 callback(
