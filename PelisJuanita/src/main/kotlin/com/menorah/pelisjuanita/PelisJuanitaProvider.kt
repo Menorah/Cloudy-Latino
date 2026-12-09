@@ -737,7 +737,17 @@ class PelisJuanitaProvider internal constructor(
             (1..seasonsCount).map { season ->
                 async(Dispatchers.IO) {
                     seasonGate.withPermit {
-                        for (node in api.fetchSeasonEpisodes(slug, season)) {
+                        // Una temporada que falle (404, 429, 503) no debe tumbar la serie entera:
+                        // antes, una sola excepción hacía que se perdiera todo y el provider cayera
+                        // al HTML, que responde 403 y mostraba el mensaje de «requiere verificación».
+                        val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
+                            .getOrElse { t ->
+                                PelisJuanitaVidsrcDiag.log(
+                                    "serie $slug T$season sin episodios: ${t.message?.take(70)}",
+                                )
+                                emptyList()
+                            }
+                        for (node in nodes) {
                             val epNum = node.textOr("enum").toIntOrNull() ?: continue
                             val sNum = node.textOr("snum").toIntOrNull() ?: season
                             val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }

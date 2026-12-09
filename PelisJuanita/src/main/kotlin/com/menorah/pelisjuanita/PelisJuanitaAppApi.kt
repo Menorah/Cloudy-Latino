@@ -310,9 +310,10 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     private suspend fun fetchJsonText(url: String): String {
         var attempt = 0
         var res = requestOnce(url)
-        while (res.code == 429 && attempt < 3) {
+        // El backend limita por ráfaga (≈5/s): con series de 38 temporadas hay que ser paciente.
+        while (res.code == 429 && attempt < 5) {
             attempt++
-            delay(700L * attempt)
+            delay(1_200L * attempt)
             res = requestOnce(url)
         }
         val body = res.text
@@ -445,6 +446,12 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     }
 
     /** Episodios de una temporada (series.php?slug=..&t=N). */
+    /** Volcado del árbol crudo de `series.php?slug=…` para diagnosticar fichas sin detalle. */
+    suspend fun debugSeriesJson(slug: String): String = runCatching {
+        val root = fetchJsonTree("series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+        "campos=${root.fieldNames().asSequence().toList()} cuerpo=${root.toString().take(300)}"
+    }.getOrElse { "error: ${it.message}" }
+
     suspend fun fetchSeasonEpisodes(slug: String, season: Int): List<JsonNode> {
         val root = fetchJsonTree(
             "series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}&t=${season.coerceAtLeast(1)}",

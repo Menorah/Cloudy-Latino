@@ -63,6 +63,37 @@ object PlaybackProbe {
                     }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
+                    // Series populares que fallan en el dispositivo: ¿la API de la app devuelve
+                    // temporadas y episodios? (si no, el provider cae al HTML y éste pide captcha)
+                    for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
+                        val detailRes = runCatching { appApi.fetchSeriesDetail(slug) }
+                        val detail: com.fasterxml.jackson.databind.JsonNode? = detailRes.getOrNull()
+                        if (detail == null) {
+                            Log.i(
+                                "CSPlaybackProbe",
+                                "series $slug detalle vacío err=${detailRes.exceptionOrNull()?.message} " +
+                                    "raw=${runCatching { appApi.debugSeriesJson(slug) }.getOrNull()}",
+                            )
+                        }
+                        val season1: List<com.fasterxml.jackson.databind.JsonNode> =
+                            runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
+                        val loadResult = runCatching {
+                            provider.load("${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug")
+                        }
+                        val seasons = detail?.get("temporadas")?.asText()
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "series $slug detail=${detail != null} temporadas=$seasons " +
+                                "s1=${season1.size} load=${loadResult.isSuccess} " +
+                                "err=${loadResult.exceptionOrNull()?.message?.take(90)}",
+                        )
+                        check(loadResult.isSuccess) {
+                            "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
+                                " detail=${detail != null} temporadas=$seasons s1=${season1.size} " +
+                                "err=${detailRes.exceptionOrNull()?.message} " +
+                                "raw=${runCatching { appApi.debugSeriesJson(slug) }.getOrNull()}"
+                        }
+                    }
                     val started = android.os.SystemClock.elapsedRealtime()
                     val homePages = withContext(Dispatchers.IO) {
                         coroutineScope {
