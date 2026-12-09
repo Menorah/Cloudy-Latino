@@ -2155,24 +2155,25 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                     PelisJuanitaVidsrcDiag.log("subs[os] $lang sin respuesta")
                     continue
                 }
-                val objects = Regex("\\{[^{}]*\\}").findAll(body).map { it.value }.toList()
-                PelisJuanitaVidsrcDiag.log(
-                    "subs[os] $lang bytes=${body.length} objetos=${objects.size} " +
-                        "cabeza=${body.replace(Regex("\\s+"), " ").take(140)}",
-                )
-                // Cada resultado es un objeto plano: se extraen los campos que interesan.
-                for (obj in objects) {
+                // Jackson en vez de expresiones regulares: la respuesta es un array de objetos
+                // y así no depende del orden ni del formato exacto de los campos.
+                val results = runCatching {
+                    PelisJuanitaMarkup.jsonMapper.readTree(body)
+                }.getOrNull()
+                val count = results?.size() ?: 0
+                PelisJuanitaVidsrcDiag.log("subs[os] $lang bytes=${body.length} resultados=$count")
+                if (results == null) continue
+                for (node in results) {
                     if (emitted >= limit) break
-                    val format = field(obj, "SubFormat")
-                    if (format.isNotBlank() && !format.equals("srt", true)) continue
-                    val link = field(obj, "SubDownloadLink")
-                    if (link.isBlank() || !seen.add(link)) continue
-                    val name = field(obj, "SubFileName").ifBlank { label }
-                    val proxied = PelisJuanitaHlsProxy.wrapSubtitle(link)
+                    val format = node.get("SubFormat")?.asText().orEmpty()
+                    val link = node.get("SubDownloadLink")?.asText().orEmpty()
                     PelisJuanitaVidsrcDiag.log(
-                        "subs[os] candidato $label fmt=${format.ifBlank { "?" }} " +
-                            "proxy=${proxied != null}",
+                        "subs[os] $lang fmt='${format.ifBlank { "?" }}' link=${link.take(70)}",
                     )
+                    if (format.isNotBlank() && !format.equals("srt", true)) continue
+                    if (link.isBlank() || !seen.add(link)) continue
+                    val name = node.get("SubFileName")?.asText().orEmpty().ifBlank { label }
+                    val proxied = PelisJuanitaHlsProxy.wrapSubtitle(link)
                     if (proxied != null && alreadyEmitted.add(proxied)) {
                         PelisJuanitaVidsrcDiag.log("subs[os] emitido $label $name")
                         subtitleCallback(newSubtitleFile("$label · $name", proxied))
@@ -2183,9 +2184,6 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
             return emitted
         }
 
-        /** Valor de un campo `"Key":"valor"` dentro de un objeto JSON plano. */
-        private fun field(json: String, key: String): String =
-            Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)?.trim().orEmpty()
 
         private suspend fun pickReachableSubtitleUrl(
             client: OkHttpClient,
