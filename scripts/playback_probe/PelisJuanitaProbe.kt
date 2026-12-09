@@ -96,15 +96,20 @@ object PlaybackProbe {
                                 "raw=${runCatching { appApi.debugSeriesJson(slug) }.getOrNull()}"
                         }
                     }
+                    val sectionTimings = Collections.synchronizedList(mutableListOf<Pair<Long, String>>())
                     val started = android.os.SystemClock.elapsedRealtime()
                     val homePages = withContext(Dispatchers.IO) {
                         coroutineScope {
                             provider.mainPage.map { section ->
                                 async {
+                                    val sectionStart = android.os.SystemClock.elapsedRealtime()
                                     val page = provider.getMainPage(
                                         1,
                                         MainPageRequest(section.name, section.data, section.horizontalImages),
                                     ) ?: error("null mainPage for ${section.name}")
+                                    sectionTimings.add(
+                                        (android.os.SystemClock.elapsedRealtime() - sectionStart) to section.name,
+                                    )
                                     section.name to page.items.flatMap { it.list }
                                 }
                             }.awaitAll()
@@ -113,6 +118,11 @@ object PlaybackProbe {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - started
                     val emptySections = homePages.filter { it.second.isEmpty() }.map { it.first }
                     Log.i("CSPlaybackProbe", "home sections=${homePages.size} empty=$emptySections elapsedMs=$elapsed")
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "home lentas=" + sectionTimings.sortedByDescending { it.first }.take(6)
+                            .joinToString(", ") { "${it.second}=${it.first}ms" },
+                    )
                     check(emptySections.isEmpty()) { "empty home sections: $emptySections" }
                     check(elapsed < 60_000) { "home too slow: $elapsed ms" }
 
