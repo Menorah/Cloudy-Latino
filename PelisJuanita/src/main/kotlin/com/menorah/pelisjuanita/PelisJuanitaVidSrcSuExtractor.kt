@@ -1114,7 +1114,7 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
     companion object {
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val WEBVIEW_TIMEOUT_MS = 30_000L
+        private const val WEBVIEW_TIMEOUT_MS = 50_000L
 
         private val webViewSlots = Semaphore(1)
 
@@ -1987,20 +1987,36 @@ open class PelisJuanitaVidSrcSuExtractor : ExtractorApi() {
                         }
                     }
                     handler.postDelayed({ probeJs("5s") }, 5_000L)
-                    // Muchos reproductores sólo ejecutan el reto de Turnstile tras un gesto
-                    // (clic en «play»). Se simula el clic para no depender del autoplay.
-                    handler.postDelayed({
-                        if (finished.get()) return@postDelayed
+                    // Muchos reproductores sólo ejecutan el reto de Turnstile (o el arranque del
+                    // HLS) tras un gesto. Se simulan clics y scroll para no depender del autoplay.
+                    fun nudge(tag: String) {
+                        if (finished.get()) return
                         val clickJs = "(function(){try{var n=0;var sel=['#play','.play','[data-play]'," +
-                            "'button','.sp-root'];for(var i=0;i<sel.length;i++){var e=document.querySelector(sel[i]);" +
-                            "if(e){try{e.click();n++;}catch(_){}}}" +
+                            "'button','.sp-root','video','#plx','.jw-icon-playback'];for(var i=0;i<sel.length;i++){" +
+                            "var e=document.querySelector(sel[i]);if(e){try{if(i===5&&e.play){e.play();}else{" +
+                            "['mousedown','mouseup','click'].forEach(function(t){try{e.dispatchEvent(new MouseEvent(t," +
+                            "{bubbles:true}));}catch(_){}});}n++;}catch(_){}}}" +
+                            "try{window.scrollBy(0,1);}catch(_){}" +
                             "return 'clicked='+n+' ts='+(window.turnstile?(Object.keys(window.turnstile).join(',')||'obj'):'no');" +
                             "}catch(e){return 'ERR:'+e}})()"
                         wv.evaluateJavascript(clickJs) { raw ->
-                            PelisJuanitaVidsrcDiag.log("click -> ${raw.orEmpty().take(200)}")
+                            PelisJuanitaVidsrcDiag.log("click $tag -> ${raw.orEmpty().take(200)}")
                         }
-                    }, 7_000L)
-                    handler.postDelayed({ probeJs("15s") }, 15_000L)
+                    }
+                    handler.postDelayed({ nudge("7s") }, 7_000L)
+                    handler.postDelayed({ nudge("13s") }, 13_000L)
+                    handler.postDelayed({ nudge("21s") }, 21_000L)
+                    fun progress(tag: String) {
+                        if (finished.get()) return
+                        PelisJuanitaVidsrcDiag.log(
+                            "webview t=$tag total=${reqTotal.get()} cf=${reqCf.get()} " +
+                                "samples=${reqSamples.joinToString(" , ")}",
+                        )
+                    }
+                    handler.postDelayed({ probeJs("15s"); progress("15s") }, 15_000L)
+                    handler.postDelayed({ progress("25s") }, 25_000L)
+                    handler.postDelayed({ progress("35s") }, 35_000L)
+                    handler.postDelayed({ progress("45s") }, 45_000L)
                     handler.postDelayed({
                         probeJs("25s")
                         PelisJuanitaVidsrcDiag.log(
