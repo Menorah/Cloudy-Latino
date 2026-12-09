@@ -29,7 +29,8 @@ if [ "$bstatus" -ne 0 ] && grep -q '429' probe-build.log; then
 fi
 cat probe-build.log
 if [ "$bstatus" -ne 0 ]; then
-  errs=$(grep -E '^e: |^> |Execution failed|Could not |Caused by:|What went wrong:' probe-build.log | head -20 | tr '\n' '|' | sed 's/%/%25/g')
+  # Los `> Task :` llenaban el cupo y tapaban el error real: se filtran.
+  errs=$(grep -E '^e: |^> [^T]|Execution failed|Could not |Caused by:|What went wrong:' probe-build.log | head -12 | tr '\n' '|' | sed 's/%/%25/g')
   echo "::error::Gradle make failed: $errs"
   exit "$bstatus"
 fi
