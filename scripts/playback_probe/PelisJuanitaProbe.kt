@@ -66,8 +66,15 @@ object PlaybackProbe {
                     // Series populares que fallan en el dispositivo: ¿la API de la app devuelve
                     // temporadas y episodios? (si no, el provider cae al HTML y éste pide captcha)
                     for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
-                        val detail: com.fasterxml.jackson.databind.JsonNode? =
-                            runCatching { appApi.fetchSeriesDetail(slug) }.getOrNull()
+                        val detailRes = runCatching { appApi.fetchSeriesDetail(slug) }
+                        val detail: com.fasterxml.jackson.databind.JsonNode? = detailRes.getOrNull()
+                        if (detail == null) {
+                            Log.i(
+                                "CSPlaybackProbe",
+                                "series $slug detalle vacío err=${detailRes.exceptionOrNull()?.message} " +
+                                    "raw=${runCatching { appApi.debugSeriesJson(slug) }.getOrNull()}",
+                            )
+                        }
                         val season1: List<com.fasterxml.jackson.databind.JsonNode> =
                             runCatching { appApi.fetchSeasonEpisodes(slug, 1) }.getOrNull().orEmpty()
                         val loadResult = runCatching {
@@ -82,7 +89,9 @@ object PlaybackProbe {
                         )
                         check(loadResult.isSuccess) {
                             "series $slug load=" + (loadResult.exceptionOrNull()?.message ?: "?") +
-                                " detail=${detail != null} temporadas=$seasons s1=${season1.size}"
+                                " detail=${detail != null} temporadas=$seasons s1=${season1.size} " +
+                                "err=${detailRes.exceptionOrNull()?.message} " +
+                                "raw=${runCatching { appApi.debugSeriesJson(slug) }.getOrNull()}"
                         }
                     }
                     val started = android.os.SystemClock.elapsedRealtime()
