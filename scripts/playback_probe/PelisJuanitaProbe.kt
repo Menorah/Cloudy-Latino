@@ -92,19 +92,6 @@ object PlaybackProbe {
                                 "s1=${season1.size} load=${loadResult.isSuccess} ms=$seriesMs " +
                                 "err=${loadResult.exceptionOrNull()?.message?.take(90)}",
                         )
-                        // ¿Existe un endpoint que devuelva todas las temporadas de golpe? Con 38
-                        // temporadas y cuota por minuto, sería la única forma de traerlas todas.
-                        Log.i(
-                            "CSPlaybackProbe",
-                            "api probe t0=" + runCatching {
-                                val root = PelisJuanitaMarkup.jsonMapper.readTree(
-                                    appApi.fetchJsonTextForProbe(
-                                        appApi.signedUrl("series.php?slug=$slug&t=0"),
-                                    ),
-                                )
-                                root.fieldNames().asSequence().toList().toString()
-                            }.getOrElse { "err=${it.message}" },
-                        )
                         // Segunda apertura: con la caché de temporadas debe ser inmediata y
                         // traer al menos las mismas temporadas que la primera.
                         val firstEpisodes =
