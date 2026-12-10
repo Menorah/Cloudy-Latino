@@ -1,0 +1,46 @@
+name: Traer el app.js de sololatino
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['sl-js-trigger']
+permissions:
+  contents: write
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Descargar zip y extraer el bundle
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e
+          url=$(head -1 sl-js-trigger | tr -d '\r ')
+          echo "::notice::zip=$url"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          curl -sS -L --max-time 120 -A "$UA" -e "$url" "$url" -o /tmp/p.html
+          dl=$(grep -o 'https://tmpfiles.org/dl/[^"'"'"' ]*' /tmp/p.html | head -1)
+          echo "::notice::dl=${dl:-ninguno}"
+          curl -sS -L --max-time 240 -A "$UA" "$dl" -o /tmp/sl.zip
+          echo "::notice::zip bytes=$(stat -c%s /tmp/sl.zip) magic=$(head -c 2 /tmp/sl.zip)"
+          rm -rf sljs && mkdir -p sljs
+          unzip -q -o /tmp/sl.zip -d /tmp/unz
+          i=0
+          find /tmp/unz -name 'app-*.js.download' | while read -r f; do
+            i=$((i+1)); cp "$f" "sljs/app-$i.js"; echo "::notice::bundle $i <- $(basename "$f") $(stat -c%s "$f") bytes"
+          done
+          find /tmp/unz -name 'main.js.download' -exec cp {} sljs/main.js \; 2>/dev/null
+          ls -la sljs
+      - name: Subir al branch
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f sljs
+          git commit -m "sl: bundle del sitio [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
