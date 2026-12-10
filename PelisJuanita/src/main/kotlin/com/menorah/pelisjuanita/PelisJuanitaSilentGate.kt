@@ -28,7 +28,8 @@ import kotlin.coroutines.resume
  *   únicamente lo que dura el intento: se destruye siempre al terminar.
  * - **Single-flight**: como mucho una verificación a la vez; quien llega mientras hay otra en
  *   curso recibe el mismo resultado en vez de abrir un segundo WebView.
- * - **Cooldown**: tras un intento no se repite en [COOLDOWN_MS], ni con éxito ni con fallo.
+ * - **Cooldown**: entre intentos se espera [COOLDOWN_MS] (8 s) para que recargar o reabrir un
+ *   título reintente enseguida; cada fallo seguido duplica la espera hasta [COOLDOWN_MAX_MS].
  * - **Timeout**: pasado [GATE_TIMEOUT_MS] se abandona y el llamador decide (mensaje o diálogo).
  *
  * No usa `Dispatchers.Main`: el WebView se crea y se maneja con un [Handler] del hilo principal y
@@ -40,7 +41,13 @@ internal object PelisJuanitaSilentGate {
     private const val VERIFY_URL = "${PelisJuanitaMarkup.MAIN_URL}/inicio.php?redirect=%2Fmovies%2F"
     private const val GATE_TIMEOUT_MS = 25_000L
     private const val POLL_MS = 500L
-    private const val COOLDOWN_MS = 45_000L
+    /**
+     * Espera mínima entre intentos. Corta a propósito: al recargar o reabrir un título el usuario
+     * espera que se reintente ya. Si los intentos fallan seguidos se duplica la espera (8, 16, 32…)
+     * hasta [COOLDOWN_MAX_MS], para no martillear la puerta cuando algo va mal de verdad.
+     */
+    private const val COOLDOWN_MS = 8_000L
+    private const val COOLDOWN_MAX_MS = 60_000L
     private const val MAX_CAPTCHA_SUBMITS = 3
 
     private val mutex = Mutex()
@@ -50,6 +57,10 @@ internal object PelisJuanitaSilentGate {
 
     @Volatile
     private var lastOutcome = false
+
+    /** Fallos consecutivos: espacian los reintentos sin castigar el caso normal. */
+    @Volatile
+    private var consecutiveFailures = 0
 
     /** Intentos de verificación silenciosa desde que arrancó el proceso (para diagnóstico). */
     @Volatile
@@ -62,15 +73,17 @@ internal object PelisJuanitaSilentGate {
      */
     suspend fun verify(context: Context, sessionStore: PelisJuanitaSessionStore): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastAttemptAtMs < COOLDOWN_MS) {
-            PelisJuanitaVidsrcDiag.log("puerta: en espera (cooldown de ${COOLDOWN_MS / 1000}s)")
+        val wait = cooldownMs()
+        if (now - lastAttemptAtMs < wait) {
+            val missing = ((wait - (now - lastAttemptAtMs)) / 1000L) + 1L
+            PelisJuanitaVidsrcDiag.log("puerta: en espera (faltan ${missing}s)")
             return lastOutcome
         }
         return withTimeoutOrNull(GATE_TIMEOUT_MS + 8_000L) {
             mutex.withLock {
                 // Otro hilo pudo verificar mientras esperábamos el candado.
                 val inner = System.currentTimeMillis()
-                if (inner - lastAttemptAtMs < COOLDOWN_MS) return@withLock lastOutcome
+                if (inner - lastAttemptAtMs < cooldownMs()) return@withLock lastOutcome
                 lastAttemptAtMs = inner
                 attempts++
                 val ok = try {
@@ -82,6 +95,7 @@ internal object PelisJuanitaSilentGate {
                     false
                 }
                 lastOutcome = ok
+                consecutiveFailures = if (ok) 0 else (consecutiveFailures + 1).coerceAtMost(4)
                 PelisJuanitaVidsrcDiag.log(
                     "puerta: verificación silenciosa ${if (ok) "OK" else "sin éxito"} (intento #$attempts)",
                 )
@@ -90,13 +104,18 @@ internal object PelisJuanitaSilentGate {
         } ?: false
     }
 
+    /** Espera actual entre intentos: 8 s y se duplica con cada fallo seguido, tope 60 s. */
+    private fun cooldownMs(): Long =
+        (COOLDOWN_MS shl consecutiveFailures.coerceIn(0, 4)).coerceAtMost(COOLDOWN_MAX_MS)
+
     /** `true` si el cooldown permite un nuevo intento ahora mismo. */
-    fun canAttempt(): Boolean = System.currentTimeMillis() - lastAttemptAtMs >= COOLDOWN_MS
+    fun canAttempt(): Boolean = System.currentTimeMillis() - lastAttemptAtMs >= cooldownMs()
 
     /** Descarta el cooldown (por ejemplo al limpiar la sesión desde Ajustes). */
     fun reset() {
         lastAttemptAtMs = 0L
         lastOutcome = false
+        consecutiveFailures = 0
     }
 
     @SuppressLint("SetJavaScriptEnabled")
