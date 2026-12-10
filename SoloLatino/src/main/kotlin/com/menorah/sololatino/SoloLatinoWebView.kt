@@ -38,8 +38,27 @@ internal data class SoloWebProbe(
     val iframes: List<String>,
     val streams: List<String>,
     val excerpt: String,
+    val raw: String = "",
+    val docs: List<String> = emptyList(),
+    val urls: List<String> = emptyList(),
 ) {
     val empty: Boolean get() = length == 0
+}
+
+/** Vuelca un HTML largo en trozos, porque cada línea de logcat se corta sobre los 4 KB. */
+internal object SoloLatinoDump {
+    fun log(html: String, etiqueta: String, chunk: Int = 900, max: Int = 6) {
+        if (html.isBlank()) return
+        val clean = html.replace(Regex("\\s+"), " ")
+        var offset = 0
+        var n = 1
+        while (offset < clean.length && n <= max) {
+            val end = minOf(offset + chunk, clean.length)
+            SoloLatinoLog.log("$etiqueta trozo$n/$max: ${clean.substring(offset, end)}")
+            offset = end
+            n++
+        }
+    }
 }
 
 internal object SoloLatinoWebView {
@@ -54,21 +73,41 @@ internal object SoloLatinoWebView {
      */
     private const val JS = """
         (function(){
-          var out = {url: location.href, title: document.title || '', len: 0, t: '', ifr: [], m3u8: [], html: ''};
+          var out = {url: location.href, title: document.title || '', len: 0, t: '', ifr: [], m3u8: [],
+                     html: '', docs: [], urls: []};
+          function interesantes(h){
+            var re = /https?:\/\/[^"'\s\\<>()]+/g;
+            var m = h.match(re) || [];
+            var ok = [];
+            for (var i = 0; i < m.length && ok.length < 12; i++) {
+              var u = m[i];
+              if (/\.(m3u8|mp4|webm|avi|mkv)(\?|$)/i.test(u) ||
+                  /(voe|stream|embed|player|vidhide|filemoon|dood|mixdrop)/i.test(u)) ok.push(u);
+            }
+            return ok;
+          }
           function collect(d, depth){
             try{
-              var h = (d && d.documentElement) ? d.documentElement.outerHTML : '';
+              if (!d || !d.documentElement) return;
+              var h = d.documentElement.outerHTML || '';
               out.len += h.length;
-              if (!out.html && h) out.html = h.slice(0, 12000);
+              var docTitle = '';
+              try { docTitle = d.title || ''; } catch(e){}
+              var docUrl = '';
+              try { docUrl = d.location.href; } catch(e){}
+              out.docs.push({url: docUrl, title: docTitle, len: h.length});
+              // El HTML que se devuelve es el del documento MÁS grande (el reproductor real).
+              if (h.length > out.html.length) out.html = h.slice(0, 15000);
               var m = h.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
               out.m3u8 = out.m3u8.concat(m);
+              out.urls = out.urls.concat(interesantes(h));
               var fs = d.querySelectorAll('iframe');
               for (var i = 0; i < fs.length; i++) {
                 if (fs[i].src) out.ifr.push(fs[i].src);
                 if (depth < 2) {
                   var sd = null;
                   try { sd = fs[i].contentDocument; } catch (e) { sd = null; }
-                  if (sd) collect(sd, depth + 1);
+                  if (sd && sd.documentElement) collect(sd, depth + 1);
                 }
               }
               var w = d.defaultView;
@@ -80,6 +119,7 @@ internal object SoloLatinoWebView {
           collect(document, 0);
           out.m3u8 = out.m3u8.slice(0, 5);
           out.ifr = out.ifr.slice(0, 5);
+          out.urls = out.urls.slice(0, 12);
           return JSON.stringify(out);
         })()
     """
@@ -152,6 +192,12 @@ internal object SoloLatinoWebView {
                             "len=${probe.length} token=${probe.token?.take(8)} " +
                             "iframes=${probe.iframes.size} streams=${probe.streams.size}",
                     )
+                    if (probe.docs.isNotEmpty()) {
+                        SoloLatinoLog.log("webview[$tries] docs=${probe.docs.joinToString(" | ")}")
+                    }
+                    if (probe.urls.isNotEmpty()) {
+                        SoloLatinoLog.log("webview[$tries] urls=${probe.urls.joinToString(" | ").take(600)}")
+                    }
                     when {
                         !probe.empty -> done.complete(raw)
                         tries < MAX_TRIES -> handler.postDelayed({ leer(v) }, RETRY_MS)
@@ -228,6 +274,15 @@ internal object SoloLatinoWebView {
             iframes = list("ifr"),
             streams = list("m3u8"),
             excerpt = obj.optString("html").replace(Regex("\\s+"), " ").take(400),
+            raw = obj.optString("html"),
+            docs = runCatching {
+                val arr = obj.optJSONArray("docs") ?: return@runCatching emptyList<String>()
+                (0 until arr.length()).mapNotNull { i ->
+                    val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                    "${d.optString("title").take(40)}@${d.optString("url").take(60)}(${d.optInt("len")})"
+                }
+            }.getOrDefault(emptyList()),
+            urls = list("urls"),
         )
     }
 

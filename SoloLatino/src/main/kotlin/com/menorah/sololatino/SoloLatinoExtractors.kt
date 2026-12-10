@@ -630,7 +630,12 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                         callback = callback,
                     )
                 }
-                if (ajenos.isEmpty()) SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+                if (ajenos.isEmpty()) {
+                    SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+                    // Sin iframe ni stream en el DOM: se vuelca el HTML del reproductor para
+                    // adaptar el lector a lo que sirva ahora.
+                    SoloLatinoDump.log(probe.raw, "embed69")
+                }
             }
             return
         }
