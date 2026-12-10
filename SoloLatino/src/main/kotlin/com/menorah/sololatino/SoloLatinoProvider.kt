@@ -131,8 +131,10 @@ class SoloLatinoProvider : MainAPI() {
         referer: String = "$mainUrl/",
         timeout: Long = 15L,
         fresh: Boolean = false,
+        sendCookies: Boolean = true,
+        useInterceptor: Boolean = true,
     ) = SoloLatinoPoliteness.around {
-        val jar = SiteSession.cookies()
+        val jar = if (sendCookies) SiteSession.cookies() else emptyMap()
         val headers = if (fresh) {
             SoloLatinoMarkup.defaultHeaders + mapOf(
                 "Cache-Control" to "no-cache",
@@ -144,23 +146,33 @@ class SoloLatinoProvider : MainAPI() {
         // Las cookies viajan también en los GET: el sitio tiene una regla de Cloudflare del tipo
         // «bypass cache on cookie» y, sin `sololatinonet-session`, la ficha sale de la caché con
         // tokens de otra sesión (la API responde después 404).
-        app.get(
-            url,
-            referer = referer,
-            headers = headers,
-            cookies = jar,
-            interceptor = SiteSession.cloudflareKiller,
-            timeout = timeout,
-        )
-    }.also {
-        SiteSession.noteDateHeader(it.headers["Date"])
-        SiteSession.absorb(it.cookies)
-        SoloLatinoLog.log(
-            "GET ${url.take(120)} -> ${it.code} bytes=${it.text.length} " +
-                "enviadas=${SiteSession.cookies().size} " +
-                "set-cookies=${it.cookies.keys.joinToString(",")} " +
-                "cf=${it.headers["cf-cache-status"] ?: "-"} age=${it.headers["age"] ?: "-"}",
-        )
+        try {
+            app.get(
+                url,
+                referer = referer,
+                headers = headers,
+                cookies = jar,
+                interceptor = if (useInterceptor) SiteSession.cloudflareKiller else null,
+                timeout = timeout,
+            ).also {
+                SiteSession.noteDateHeader(it.headers["Date"])
+                SiteSession.absorb(it.cookies)
+                SoloLatinoLog.log(
+                    "GET ${url.take(120)} -> ${it.code} bytes=${it.text.length} " +
+                        "enviadas=${jar.size} set-cookies=${it.cookies.keys.joinToString(",")} " +
+                        "cf=${it.headers["cf-cache-status"] ?: "-"} age=${it.headers["age"] ?: "-"} " +
+                        SoloLatinoMarkup.bodyHint(it.text),
+                )
+            }
+        } catch (t: Throwable) {
+            // Sin esta traza un timeout o un reto de Cloudflare se pierde: la petición nunca llega
+            // a registrar respuesta y el usuario sólo ve «Enlaces no encontrados».
+            SoloLatinoLog.log(
+                "GET ${url.take(120)} -> ERROR ${t.javaClass.simpleName}: ${t.message?.take(140)} " +
+                    "enviadas=${jar.size}",
+            )
+            throw t
+        }
     }
 
     private data class CachedPage(
@@ -455,6 +467,9 @@ class SoloLatinoProvider : MainAPI() {
             SiteSession.serverOffsetMs,
         )
         val headers = buildMap {
+            // Base: las mismas cabeceras que el `fetch` del sitio (`Sec-Fetch-*` incluidos), que
+            // es lo que un WAF usa para distinguir el XHR del navegador de un cliente cualquiera.
+            putAll(SoloLatinoMarkup.apiHeaders)
             put("User-Agent", SoloLatinoMarkup.UA)
             put("Accept", "application/json")
             put("Content-Type", "application/json")
@@ -532,6 +547,84 @@ class SoloLatinoProvider : MainAPI() {
         return result
     }
 
+    /** El diagnóstico se lanza una sola vez por proceso. */
+    private val apiDiagnosed = AtomicBoolean(false)
+
+    /**
+     * Cuando la API contesta 404 no se sabe si el problema es el token, el escudo, la sesión o la
+     * propia ruta. Estas sondas lo separan de un vistazo en el log:
+     *
+     *  - `GET /api/player-url` → **405** si la ruta existe (sólo admite POST), **404** si no existe.
+     *  - `POST {}` sin token → **422** de validación si la ruta y el CSRF están bien.
+     *  - `POST` con token y sin escudo → si funciona, el escudo sobra; si sigue 404, no es el escudo.
+     *  - `POST /api/player-embed` con el mismo token → el endpoint de los embeds perezosos.
+     */
+    private suspend fun diagnoseApi(pageUrl: String, token: String, csrf: Pair<String, String>?) {
+        if (!apiDiagnosed.compareAndSet(false, true)) return
+        SoloLatinoLog.log("diag: la API da 404; se prueban variantes para localizar la pared")
+
+        suspend fun probe(
+            label: String,
+            method: String,
+            endpoint: String,
+            json: Map<String, String>?,
+            shield: Boolean,
+        ) {
+            val headers = buildMap {
+                putAll(SoloLatinoMarkup.apiHeaders)
+                put("User-Agent", SoloLatinoMarkup.UA)
+                put("Accept", "application/json")
+                put("Origin", mainUrl)
+                put("Referer", pageUrl)
+                if (json != null) put("Content-Type", "application/json")
+                if (shield) {
+                    put(
+                        "X-SL-Render",
+                        SoloLatinoMarkup.renderShieldHeader(
+                            token,
+                            SoloLatinoMarkup.epochMinute(
+                                System.currentTimeMillis(),
+                                SiteSession.serverOffsetMs,
+                            ),
+                        ),
+                    )
+                }
+                csrf?.let { put(it.first, it.second) }
+            }
+            val res = runCatching {
+                SoloLatinoPoliteness.around {
+                    if (method == "GET") {
+                        app.get(
+                            "$mainUrl$endpoint",
+                            headers = headers,
+                            cookies = SiteSession.cookies(),
+                            referer = pageUrl,
+                            timeout = 12L,
+                        )
+                    } else {
+                        app.post(
+                            "$mainUrl$endpoint",
+                            headers = headers,
+                            cookies = SiteSession.cookies(),
+                            json = json ?: emptyMap<String, String>(),
+                            referer = pageUrl,
+                            timeout = 12L,
+                        )
+                    }
+                }
+            }.getOrElse { t ->
+                SoloLatinoLog.log("diag $label -> ERROR ${t.javaClass.simpleName}: ${t.message?.take(110)}")
+                return
+            }
+            SoloLatinoLog.log("diag $label -> ${res.code} ${res.text.take(160).replace("\n", " ")}")
+        }
+
+        probe("GET /api/player-url (405 = existe)", "GET", "/api/player-url", null, false)
+        probe("POST {} sin token", "POST", "/api/player-url", emptyMap(), false)
+        probe("POST token sin escudo", "POST", "/api/player-url", mapOf("t" to token), false)
+        probe("POST /api/player-embed", "POST", "/api/player-embed", mapOf("t" to token), true)
+    }
+
     /**
      * Añade un parámetro único a la URL. Cloudflare ignoraba `Cache-Control: no-cache` y seguía
      * sirviendo la ficha desde su caché (`cf=HIT age=…`); con un query distinto la clave de caché
@@ -555,11 +648,21 @@ class SoloLatinoProvider : MainAPI() {
         val emittedAny = AtomicBoolean(false)
         val fallos = java.util.Collections.synchronizedList(mutableListOf<String>())
 
-        suspend fun attempt(fresh: Boolean): Pair<Boolean, Boolean> {
-            // La ficha se pide con query único (para esquivar la caché de Cloudflare) y con la
-            // sesión ya abierta, de modo que los `data-player-token` se emitan para ella.
-            val target = if (fresh) cacheBust(resolvedUrl) else resolvedUrl
-            val res = runCatching { siteGet(target, fresh = fresh) }.getOrNull()
+        var primer404: Pair<String, String>? = null
+
+        suspend fun attempt(bust: Boolean): Pair<Boolean, Boolean> {
+            // Primero se pide la ficha tal cual (como el navegador). Si su API contesta 404, se
+            // repite con un query único para que Cloudflare no sirva su copia cacheada.
+            val target = if (bust) cacheBust(resolvedUrl) else resolvedUrl
+            val res = runCatching { siteGet(target, fresh = bust) }
+                .recoverCatching { t ->
+                    // Si el interceptor de Cloudflare o un timeout tumban la petición con la sesión
+                    // puesta, se repite sin cookies (la copia pública suele servirse sin reto).
+                    SoloLatinoLog.log("ficha: reintento sin cookies tras ${t.javaClass.simpleName}")
+                    // Sin interceptor: si Cloudflare reta, se ve el reto en el log en vez de colgarse.
+                    siteGet(target, fresh = bust, sendCookies = false, useInterceptor = false)
+                }
+                .getOrNull()
                 ?: throw ErrorLoadingException("SoloLatino no responde; revisa tu conexión")
             if (!res.isSuccessful) {
                 throw ErrorLoadingException("SoloLatino devolvió HTTP ${res.code} al abrir la ficha")
@@ -568,7 +671,7 @@ class SoloLatinoProvider : MainAPI() {
             val doc = res.document
             val servers = SoloLatinoMarkup.parsePlayerServers(doc)
             SoloLatinoLog.log(
-                "ficha ${res.url.take(110)} fresh=$fresh servidores=${servers.size} " +
+                "ficha ${res.url.take(110)} bust=$bust servidores=${servers.size} " +
                     servers.joinToString(" | ") {
                         "${it.label}[${it.lang}]" +
                             if (it.token != null) "+token(${it.token.take(18)}…)" else "+url"
@@ -589,7 +692,10 @@ class SoloLatinoProvider : MainAPI() {
             servers.amap { server ->
                 val playerUrl = server.resolvedUrl ?: run {
                     val api = resolvePlayerServer(server, doc, res.url)
-                    if (api.status == 404) sawNotFound = true
+                    if (api.status == 404) {
+                        sawNotFound = true
+                        if (primer404 == null) server.token?.let { primer404 = it to res.url }
+                    }
                     if (api.url == null) {
                         val motivo = if (api.status > 0) "HTTP ${api.status}" else api.detail.ifBlank { "sin respuesta" }
                         val extra = if (api.detail.isNotBlank() && api.detail != "ok" && motivo != api.detail) {
@@ -619,13 +725,14 @@ class SoloLatinoProvider : MainAPI() {
             return emittedAny.get() to sawNotFound
         }
 
-        val (okFirst, notFound) = attempt(fresh = true)
-        // Un 404 en la API suele ser un token emitido para otra sesión (página cacheada por
-        // Cloudflare): se vuelve a pedir la ficha y se reintenta una sola vez.
+        val (okFirst, notFound) = attempt(bust = false)
+        // Un 404 en la API puede ser un token emitido para otra sesión (página cacheada por
+        // Cloudflare): antes de reintentar se sondean las variantes para saber dónde está la pared.
         if (!okFirst && notFound) {
-            SoloLatinoLog.log("reintento: la API dio 404, se vuelve a pedir la ficha sin caché")
+            primer404?.let { (token, page) -> diagnoseApi(page, token, csrfHeader(null)) }
+            SoloLatinoLog.log("reintento: la API dio 404, se pide la ficha esquivando la caché")
             fallos.clear()
-            attempt(fresh = true)
+            attempt(bust = true)
         }
 
         SoloLatinoLog.log(

@@ -43,6 +43,30 @@ internal object SoloLatinoMarkup {
         "User-Agent" to UA,
         "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+        "Upgrade-Insecure-Requests" to "1",
+        "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\", \"Google Chrome\";v=\"131\"",
+        "sec-ch-ua-mobile" to "?0",
+        "sec-ch-ua-platform" to "\"Windows\"",
+        // Chrome manda siempre `Sec-Fetch-*`; un WAF que las eche en falta responde 403/404.
+        "Sec-Fetch-Site" to "none",
+        "Sec-Fetch-Mode" to "navigate",
+        "Sec-Fetch-User" to "?1",
+        "Sec-Fetch-Dest" to "document",
+    )
+
+    /**
+     * Cabeceras del `fetch` del sitio (`app.js`): `Sec-Fetch-Site: same-origin` + `Mode: cors` +
+     * `Dest: empty` son lo que distingue su XHR de una petición automatizada.
+     */
+    val apiHeaders = mapOf(
+        "Accept-Language" to "es-419,es;q=0.9,en;q=0.8",
+        "Priority" to "u=1, i",
+        "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\", \"Google Chrome\";v=\"131\"",
+        "sec-ch-ua-mobile" to "?0",
+        "sec-ch-ua-platform" to "\"Windows\"",
+        "Sec-Fetch-Site" to "same-origin",
+        "Sec-Fetch-Mode" to "cors",
+        "Sec-Fetch-Dest" to "empty",
     )
 
     enum class SoloCardKind { MOVIE, SERIES, ANIME, DORAMA }
@@ -171,6 +195,26 @@ internal object SoloLatinoMarkup {
             fmt.parse(dateHeader.trim())?.time?.let { serverDate -> serverDate - nowMs }
         }.getOrNull()
     }
+
+    /**
+     * Resume una respuesta HTML para las trazas: longitud, `<title>` y si es un reto de Cloudflare.
+     * Sirve para distinguir «la página llegó» de «llegó un reto o una página de error».
+     */
+    fun bodyHint(html: String): String {
+        val title = TITLE_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()?.take(70)
+        val reto = when {
+            html.contains("Just a moment", ignoreCase = true) -> " reto=cloudflare"
+            html.contains("cf_chl", ignoreCase = true) -> " reto=cf-chl"
+            html.contains("Attention Required", ignoreCase = true) -> " reto=cf-bloqueo"
+            html.contains("challenge-platform", ignoreCase = true) -> " reto=cf-js"
+            html.contains("SoloLatino", ignoreCase = true).not() && html.length < 2000 -> " cuerpo-corto"
+            else -> ""
+        }
+        return "title=\"${title.orEmpty()}\"$reto"
+    }
+
+    private val TITLE_REGEX =
+        Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** Laravel guarda el XSRF-TOKEN URL-encoded; la cabecera X-XSRF-TOKEN lleva el valor decodificado. */
     fun decodeXsrfCookie(raw: String?): String? = raw?.takeIf { it.isNotBlank() }?.let {

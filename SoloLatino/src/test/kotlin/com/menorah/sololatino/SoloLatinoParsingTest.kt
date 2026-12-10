@@ -610,6 +610,21 @@ class SoloLatinoParsingTest {
     }
 
     @Test
+    fun `bodyHint distingue un reto de cloudflare de una ficha`() {
+        val reto = SoloLatinoMarkup.bodyHint(
+            "<html><head><title>Just a moment...</title></head><body></body></html>",
+        )
+        assertTrue(reto.contains("reto=cloudflare"))
+        assertTrue(reto.contains("Just a moment"))
+
+        val ficha = SoloLatinoMarkup.bodyHint(
+            "<html><head><title>Clayface - SoloLatino</title></head><body>" + "x".repeat(3000) + "</body></html>",
+        )
+        assertTrue(ficha.contains("title=\"Clayface - SoloLatino\""))
+        assertFalse(ficha.contains("reto="))
+    }
+
+    @Test
     fun `el host se extrae para el reparto de extractores`() {
         assertEquals("player.pelisserieshoy.com", SoloLatinoMarkup.hostOf("https://player.pelisserieshoy.com/f/tt45368240?et=1"))
         assertEquals("embed69.org", SoloLatinoMarkup.hostOf("https://embed69.org/f/tt45368240"))
