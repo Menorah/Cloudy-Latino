@@ -101,7 +101,7 @@ class PelisJuanitaProvider internal constructor(
     private val SERIES_EPISODES_BUDGET_MS = 22_000L
 
     /** Margen para reintentar de una en una las temporadas que la ráfaga dejó con 429. */
-    private val SERIES_RETRY_BUDGET_MS = 14_000L
+    private val SERIES_RETRY_BUDGET_MS = 8_000L
 
     private val linkGate = Semaphore(4)
 
