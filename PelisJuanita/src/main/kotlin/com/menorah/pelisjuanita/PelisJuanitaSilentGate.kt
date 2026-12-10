@@ -164,13 +164,22 @@ internal object PelisJuanitaSilentGate {
                         val js = PelisJuanitaCaptchaGate.buildFillJs(code)
                         fun attempt(tries: Int) {
                             if (finished.get() || tries > 8) return
-                            v.post {
+                            // Ojo: `View.post` de un WebView que nunca se engancha a una ventana
+                            // (el nuestro es offscreen) no se ejecuta jamás; hay que usar el Handler
+                            // del hilo principal. Era la razón de que el captcha se leyera pero
+                            // nunca se rellenara.
+                            handler.post {
                                 v.evaluateJavascript(js) { raw ->
                                     val state = raw?.trim()?.trim('"').orEmpty()
                                     PelisJuanitaVidsrcDiag.log(
                                         "puerta: relleno $state (intento ${tries + 1})",
                                     )
                                     if (state != "sent" && state != "skip") {
+                                        if (tries >= 8) {
+                                            PelisJuanitaVidsrcDiag.log(
+                                                "puerta: el formulario del captcha no aparece ($state)",
+                                            )
+                                        }
                                         handler.postDelayed({ attempt(tries + 1) }, 400L)
                                     }
                                 }
