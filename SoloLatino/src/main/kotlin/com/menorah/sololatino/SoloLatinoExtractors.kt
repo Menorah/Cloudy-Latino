@@ -1,0 +1,508 @@
+package com.menorah.sololatino
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.newSubtitleFile
+import com.lagradost.cloudstream3.utils.ExtractorApi
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.INFER_TYPE
+import com.lagradost.cloudstream3.utils.M3u8Helper
+import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.loadExtractor
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jsoup.Jsoup
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * Extractores para los reproductores que devuelve la API de sololatino.net.
+ *
+ * El sitio resuelve sus botones de servidor a dos familias de URLs:
+ *  1. `https://player.pelisserieshoy.com/f/<id>?et=...` — reproductor propio (Plyr + hls.js)
+ *     que habla con `POST /s.php` (acciones `1`=escanear, `click`, `2`=resolver) y entrega el
+ *     stream a través del proxy `/p.php?url=<m3u8>&sig=<sig>`.
+ *  2. `https://embed69.org/f/<id>` — envoltorio cuyo iframe apunta a un espejo de VOE
+ *     (p. ej. `caseyseemavoid.com/e/<slug>`), que carga su configuración cifrada (F7) en un
+ *     `script[type="application/json"]`.
+ *
+ * También se incluye un extractor de VOE genérico para los espejos y para cualquier
+ * `data-resolved-url` futuro que apunte directamente a un espejo.
+ */
+internal object SoloLatinoHttpDefaults {
+    const val UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    fun hostBaseUrl(url: String, fallback: String): String = runCatching {
+        val u = URI(url.trim())
+        val scheme = u.scheme?.ifBlank { "https" } ?: "https"
+        val auth = u.authority?.takeIf { it.isNotBlank() } ?: return@runCatching fallback
+        "$scheme://$auth"
+    }.getOrDefault(fallback)
+
+    fun absolutize(baseUrl: String, url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+        if (trimmed.startsWith("//")) return "https:$trimmed"
+        val origin = Regex("""^(https?://[^/]+)""").find(baseUrl.trim())?.groupValues?.getOrNull(1) ?: return trimmed
+        return if (trimmed.startsWith("/")) origin + trimmed else "$origin/$trimmed"
+    }
+}
+
+/**
+ * Descifrado del payload F7 de VOE (verificado contra un espejo real):
+ * rot13 → sustituir tokens de ruido por `_` → eliminar `_` → base64 → desplazar cada
+ * carácter -3 → invertir la cadena → base64 → JSON.
+ */
+internal object SoloLatinoVoeDecoder {
+    private val JSON_ARRAY_SCRIPT_REGEX = Regex(
+        """<script[^>]+type=["']application/json["'][^>]*>\s*\[\s*"([^"]+)"\s*\]\s*</script>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REDIRECT_PATTERNS = listOf(
+        Regex("""window\.location\.href\s*=\s*['"]([^'"]+)['"]""", RegexOption.IGNORE_CASE),
+        Regex("""window\.location\.replace\s*\(\s*['"]([^'"]+)['"]\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url=([^"';\s>]+)["']""", RegexOption.IGNORE_CASE),
+    )
+    private val REPL_TOKENS = listOf("@$", "^^", "~@", "%?", "*~", "!!", "#&")
+    private val ALTCHA_WIDGET_REGEX = Regex(
+        """<altcha-widget[^>]+challengeurl=["']([^"']+)["']""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun findRedirectUrl(html: String): String? {
+        for (rx in REDIRECT_PATTERNS) {
+            val u = rx.find(html)?.groupValues?.getOrNull(1)?.trim()
+            if (!u.isNullOrBlank() && u.startsWith("http", ignoreCase = true)) return u
+        }
+        return null
+    }
+
+    fun findAltchaChallengeUrl(html: String): String? =
+        ALTCHA_WIDGET_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()?.ifBlank { null }
+
+    /** Resuelve el «proof of work» de Altcha que algunos espejos de VOE exigen. */
+    fun solveAltchaPayload(challengeJson: String): String? {
+        val node = runCatching { SoloLatinoMarkup.JSON.readTree(challengeJson) }.getOrNull() ?: return null
+        val algorithm = node.path("algorithm").asText("SHA-256")
+        if (!algorithm.equals("SHA-256", ignoreCase = true)) return null
+        val challenge = node.path("challenge").asText("")
+        val salt = node.path("salt").asText("")
+        val maxNumber = node.path("maxnumber").asLong(100_000L).coerceAtMost(2_000_000L)
+        val signature = node.path("signature").asText("")
+        if (challenge.isBlank() || salt.isBlank() || signature.isBlank()) return null
+
+        val md = MessageDigest.getInstance("SHA-256")
+        var found: Long? = null
+        for (n in 0..maxNumber) {
+            val digest = md.digest("$salt$n".toByteArray(StandardCharsets.UTF_8))
+            if (digest.toHex() == challenge) {
+                found = n
+                break
+            }
+        }
+        val number = found ?: return null
+        val payload = mapOf(
+            "algorithm" to algorithm,
+            "challenge" to challenge,
+            "number" to number,
+            "salt" to salt,
+            "signature" to signature,
+        )
+        val raw = SoloLatinoMarkup.JSON.writeValueAsBytes(payload)
+        return Base64.getEncoder().encodeToString(raw)
+    }
+
+    fun decryptF7Payload(encoded: String): JsonNode? = runCatching {
+        var step1 = rot13(encoded)
+        for (tok in REPL_TOKENS) {
+            step1 = step1.replace(tok, "_")
+        }
+        val step3 = step1.replace("_", "")
+        val b1 = String(decodeBase64Flexible(step3), StandardCharsets.UTF_8)
+        val shifted = buildString(b1.length) {
+            for (ch in b1) append((ch.code - 3).toChar())
+        }
+        val reversed = shifted.reversed()
+        val b2 = String(decodeBase64Flexible(reversed), StandardCharsets.UTF_8)
+        SoloLatinoMarkup.JSON.readTree(b2)
+    }.getOrNull()
+
+    fun extractPayloadFromHtml(html: String): JsonNode? {
+        val raw = JSON_ARRAY_SCRIPT_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return null
+        return decryptF7Payload(raw)
+    }
+
+    private fun rot13(input: String): String = buildString(input.length) {
+        for (c in input) {
+            when (c) {
+                in 'a'..'z' -> append('a' + (c - 'a' + 13) % 26)
+                in 'A'..'Z' -> append('A' + (c - 'A' + 13) % 26)
+                else -> append(c)
+            }
+        }
+    }
+
+    private fun decodeBase64Flexible(input: String): ByteArray {
+        val clean = input.trim().replace("\n", "").replace("\r", "")
+        val padded = clean + "=".repeat((4 - clean.length % 4) % 4)
+        return Base64.getDecoder().decode(padded)
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * HLS «educado»: intenta expandir el master para ofrecer calidades y, si algo falla,
+ * entrega siempre el enlace maestro en vez de perder la fuente.
+ */
+internal object SoloLatinoHls {
+    private val RESOLUTION_HEIGHT_REGEX = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
+
+    suspend fun emitHlsSafely(
+        sourceName: String,
+        displayName: String,
+        masterUrl: String,
+        referer: String,
+        headers: Map<String, String> = emptyMap(),
+        fallbackQuality: Int = Qualities.Unknown.value,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val playlistText = withTimeoutOrNull(4_500L) {
+            runCatching {
+                app.get(masterUrl, referer = referer, headers = headers, timeout = 4L)
+                    .takeIf { it.isSuccessful }
+                    ?.text
+            }.getOrNull()
+        }
+
+        if (!playlistText.isNullOrBlank() && playlistText.contains("#EXTM3U")) {
+            val maxHeight = RESOLUTION_HEIGHT_REGEX.findAll(playlistText)
+                .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+                .maxOrNull()
+            val quality = maxHeight ?: fallbackQuality
+
+            val generated = withTimeoutOrNull(4_500L) {
+                runCatching {
+                    M3u8Helper.generateM3u8(
+                        source = sourceName,
+                        streamUrl = masterUrl,
+                        referer = referer,
+                        quality = quality,
+                        headers = headers,
+                        name = displayName,
+                    )
+                }.getOrElse { emptyList() }
+            }.orEmpty()
+
+            if (generated.isNotEmpty()) {
+                generated.forEach(callback)
+                return
+            }
+        }
+
+        callback(
+            newExtractorLink(sourceName, displayName, masterUrl, ExtractorLinkType.M3U8) {
+                this.referer = referer
+                this.headers = headers
+                this.quality = fallbackQuality
+            },
+        )
+    }
+}
+
+/** Extractor de espejos de VOE (voe.sx y familia «avoid»). */
+open class SoloLatinoVoeExtractor : ExtractorApi() {
+    override var name = "VOE"
+    override var mainUrl = "https://voe.sx"
+    override val requiresReferer = true
+
+    override suspend fun getUrl(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val baseHeaders = mapOf("User-Agent" to SoloLatinoHttpDefaults.UA)
+        var currentUrl = url
+        var html = ""
+        var resolvedBase = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
+
+        repeat(4) {
+            val resp = runCatching {
+                app.get(currentUrl, referer = referer ?: "$resolvedBase/", headers = baseHeaders, timeout = 15L)
+            }.getOrNull() ?: return@repeat
+            if (!resp.isSuccessful) return@repeat
+            currentUrl = resp.url
+            resolvedBase = SoloLatinoHttpDefaults.hostBaseUrl(currentUrl, mainUrl)
+            html = resp.text
+
+            // Algunos espejos piden un proof-of-work de Altcha antes de servir el player.
+            val altchaUrl = SoloLatinoVoeDecoder.findAltchaChallengeUrl(html)
+            if (altchaUrl != null) {
+                val absAltcha = SoloLatinoHttpDefaults.absolutize(resolvedBase, altchaUrl)
+                val chJson = runCatching {
+                    app.get(absAltcha, referer = currentUrl, headers = baseHeaders, timeout = 10L).text
+                }.getOrNull()
+                val solved = chJson?.let { SoloLatinoVoeDecoder.solveAltchaPayload(it) }
+                if (solved != null) {
+                    val verifyResp = runCatching {
+                        app.post(
+                            currentUrl,
+                            data = mapOf("altcha" to solved),
+                            headers = baseHeaders + ("Referer" to currentUrl),
+                            timeout = 12L,
+                        )
+                    }.getOrNull()
+                    if (verifyResp != null && verifyResp.isSuccessful) {
+                        html = verifyResp.text
+                    }
+                }
+            }
+
+            val nextRedirect = SoloLatinoVoeDecoder.findRedirectUrl(html)
+            if (!nextRedirect.isNullOrBlank() && nextRedirect != currentUrl) {
+                currentUrl = SoloLatinoHttpDefaults.absolutize(resolvedBase, nextRedirect)
+            } else {
+                return@repeat
+            }
+        }
+
+        if (html.isBlank()) return
+        val headers = mapOf(
+            "Referer" to "$resolvedBase/",
+            "Origin" to resolvedBase,
+            "User-Agent" to SoloLatinoHttpDefaults.UA,
+        )
+
+        val node = SoloLatinoVoeDecoder.extractPayloadFromHtml(html)
+        if (node != null) {
+            for (cap in node.path("captions")) {
+                val capUrl = cap.path("file").asText("").trim()
+                val label = cap.path("label").asText("Español").trim()
+                if (capUrl.startsWith("http")) {
+                    subtitleCallback(newSubtitleFile(lang = label, url = capUrl))
+                }
+            }
+            val hls = node.path("source").asText("").trim()
+            if (hls.startsWith("http")) {
+                SoloLatinoHls.emitHlsSafely(name, name, hls, "$resolvedBase/", headers, callback = callback)
+            }
+            val mp4 = node.path("direct_access_url").asText("").trim()
+            if (mp4.startsWith("http") && mp4 != hls) {
+                callback(
+                    newExtractorLink(name, "$name MP4", mp4, ExtractorLinkType.VIDEO) {
+                        this.referer = "$resolvedBase/"
+                        this.headers = headers
+                    },
+                )
+            }
+            if (hls.startsWith("http") || mp4.startsWith("http")) return
+        }
+
+        val directHls = Regex("""['"]hls['"]\s*:\s*['"](https?://[^'"]+)['"]""").find(html)?.groupValues?.getOrNull(1)
+        if (!directHls.isNullOrBlank()) {
+            SoloLatinoHls.emitHlsSafely(name, name, directHls, "$resolvedBase/", headers, callback = callback)
+            return
+        }
+        val directMp4 = Regex("""['"]mp4['"]\s*:\s*['"](https?://[^'"]+)['"]""").find(html)?.groupValues?.getOrNull(1)
+        if (!directMp4.isNullOrBlank()) {
+            callback(
+                newExtractorLink(name, name, directMp4, ExtractorLinkType.VIDEO) {
+                    this.referer = "$resolvedBase/"
+                    this.headers = headers
+                },
+            )
+        }
+    }
+}
+
+class SoloLatinoCaseySeeExtractor : SoloLatinoVoeExtractor() {
+    override var mainUrl = "https://caseyseemavoid.com"
+}
+
+/**
+ * Reproductor propio de sololatino en `player.pelisserieshoy.com/f/<id>`.
+ *
+ * Flujo verificado en el JS del player:
+ *  1. La página declara `const _t = '<token>'`.
+ *  2. `POST /s.php` con `a=1&tok=_t` devuelve `{"s": [["Etiqueta", "url"], ...]}`.
+ *  3. `POST /s.php` con `a=click&tok=_t&ts=0` registra el clic (mantiene el token vivo).
+ *  4. `POST /s.php` con `a=2&v=<url>&tok=_t` devuelve `{"u": "<m3u8>", "sig": "..."}`.
+ *  5. El stream se reproduce vía `/p.php?url=<u>&sig=<sig>` con Referer del player.
+ */
+open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
+    override var name = "SoloLatino"
+    override var mainUrl = "https://player.pelisserieshoy.com"
+    override val requiresReferer = true
+
+    companion object {
+        /** Límite de servidores resolvidos por episodio para no martillar /s.php. */
+        private const val MAX_SERVERS = 4
+    }
+
+    override suspend fun getUrl(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val base = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
+        val headers = mapOf(
+            "User-Agent" to SoloLatinoHttpDefaults.UA,
+            "Accept" to "application/json, text/plain, */*",
+            "Referer" to url,
+            "Origin" to base,
+        )
+
+        val pageRes = runCatching {
+            app.get(url, referer = referer ?: "$base/", headers = headers, timeout = 15L)
+        }.getOrNull() ?: return
+        if (!pageRes.isSuccessful) return
+
+        val token = SoloLatinoMarkup.extractPelisToken(pageRes.text) ?: return
+
+        // Escaneo de servidores disponibles.
+        val scanJson = runCatching {
+            app.post(
+                "$base/s.php",
+                data = mapOf("a" to "1", "tok" to token),
+                headers = headers,
+                referer = url,
+                timeout = 12L,
+            )
+        }.getOrNull() ?: return
+        if (!scanJson.isSuccessful) return
+
+        val servers = SoloLatinoMarkup.parsePelisScanServers(scanJson.text)
+        if (servers.isEmpty()) return
+
+        // Registrar clic (el token caduca si el player no informa el clic).
+        runCatching {
+            app.post(
+                "$base/s.php",
+                data = mapOf("a" to "click", "tok" to token, "ts" to "0"),
+                headers = headers,
+                referer = url,
+                timeout = 10L,
+            )
+        }
+
+        for ((label, serverUrl) in servers.take(MAX_SERVERS)) {
+            val resolveRes = runCatching {
+                app.post(
+                    "$base/s.php",
+                    data = mapOf("a" to "2", "v" to serverUrl, "tok" to token),
+                    headers = headers,
+                    referer = url,
+                    timeout = 12L,
+                )
+            }.getOrNull() ?: continue
+            if (!resolveRes.isSuccessful) continue
+
+            val resolved = SoloLatinoMarkup.parsePelisResolveResponse(resolveRes.text) ?: continue
+            val playable = SoloLatinoMarkup.buildPelisProxyUrl(base, resolved.first, resolved.second)
+
+            val displayName = if (label.isBlank()) name else "$name ($label)"
+            val isM3u8 = resolved.first.contains(".m3u8", ignoreCase = true) ||
+                resolved.first.contains("/hls/", ignoreCase = true)
+            if (isM3u8) {
+                SoloLatinoHls.emitHlsSafely(name, displayName, playable, "$base/", callback = callback)
+            } else {
+                callback(
+                    newExtractorLink(name, displayName, playable, INFER_TYPE) {
+                        this.referer = "$base/"
+                        this.headers = mapOf("Referer" to "$base/", "Origin" to base)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * `embed69.org/f/<id>`: envoltorio cuyo iframe apunta al reproductor real
+ * (espejo de VOE). Resolvemos el iframe y delegamos al extractor adecuado.
+ */
+open class SoloLatinoEmbed69Extractor : ExtractorApi() {
+    override var name = "Embed69"
+    override var mainUrl = "https://embed69.org"
+    override val requiresReferer = true
+
+    override suspend fun getUrl(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val base = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
+        val res = runCatching {
+            app.get(
+                url,
+                referer = referer ?: SoloLatinoMarkup.DEFAULT_MAIN_URL,
+                headers = mapOf("User-Agent" to SoloLatinoHttpDefaults.UA),
+                timeout = 15L,
+            )
+        }.getOrNull() ?: return
+        if (!res.isSuccessful) return
+
+        val doc = Jsoup.parse(res.text, res.url)
+        val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim()
+        if (inner.isNullOrBlank()) return
+        val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
+
+        SoloLatinoExtractorDispatcher.extract(
+            url = innerUrl,
+            refererPageUrl = url,
+            serverLabel = name,
+            lang = "mx",
+            subtitleCallback = subtitleCallback,
+            callback = callback,
+        )
+    }
+}
+
+/** Reparte cada URL de reproductor al extractor que le corresponde. */
+internal object SoloLatinoExtractorDispatcher {
+    private val pelisPlayerExtractor = SoloLatinoPelisPlayerExtractor()
+    private val embed69Extractor = SoloLatinoEmbed69Extractor()
+    private val voeExtractor = SoloLatinoVoeExtractor()
+
+    suspend fun extract(
+        url: String,
+        refererPageUrl: String,
+        serverLabel: String,
+        lang: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val cleanUrl = url.trim()
+        val host = SoloLatinoMarkup.hostOf(cleanUrl).removePrefix("www.")
+        if (host.isEmpty()) return
+
+        val extractor: ExtractorApi? = when {
+            host == "player.pelisserieshoy.com" -> pelisPlayerExtractor
+            host == "embed69.org" -> embed69Extractor
+            host.contains("voe") || host.contains("avoid") -> voeExtractor
+            else -> null
+        }
+
+        withTimeoutOrNull(25_000L) {
+            try {
+                when (extractor) {
+                    null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, callback)
+                    else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, callback)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Un servidor caído no debe tumbar el resto de opciones.
+            }
+        }
+    }
+}
