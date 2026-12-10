@@ -391,6 +391,13 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         )
         if (!pageRes.isSuccessful) return
 
+        if (pageRes.url.contains("google.", ignoreCase = true)) {
+            // El host entero manda a google.com (302 también en la raíz): el reproductor está caído
+            // y no hay nada que leer; no se gasta el WebView ni el respaldo genérico.
+            SoloLatinoLog.log("pelis: el host redirige a google.com, servidor descartado")
+            return
+        }
+
         var token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
         if (token == null && pageRes.cookies.isNotEmpty()) {
             // Algunos players sólo pintan el reproductor cuando vuelven las cookies de la primera
@@ -588,7 +595,13 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             )
             SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(300)}")
 
-            val probe = SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
+            // embed69 es un *frame-buster*: como página principal machaca el documento
+            // (`window.self === window.top`), así que se carga dentro de un iframe propio.
+            val probe = SoloLatinoWebView.probe(
+                url,
+                SoloLatinoMarkup.DEFAULT_MAIN_URL,
+                framed = true,
+            ) ?: SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
             if (probe != null) {
                 if (probe.streams.isNotEmpty()) {
                     val headers = mapOf("Referer" to "$base/", "Origin" to base)
@@ -604,7 +617,10 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                     }
                     return
                 }
-                for (frame in probe.iframes) {
+                // El iframe exterior es el propio embed69 (lo pusimos nosotros): se ignora.
+                val ajenos = probe.iframes.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
+                SoloLatinoLog.log("embed69: frames ajenos=${ajenos.size} ${ajenos.take(2)}")
+                for (frame in ajenos) {
                     SoloLatinoExtractorDispatcher.extract(
                         url = SoloLatinoHttpDefaults.absolutize(base, frame),
                         refererPageUrl = url,
@@ -614,7 +630,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                         callback = callback,
                     )
                 }
-                if (probe.iframes.isEmpty()) SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+                if (ajenos.isEmpty()) SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
             }
             return
         }
@@ -674,6 +690,11 @@ internal object SoloLatinoExtractorDispatcher {
     private val embed69Extractor = SoloLatinoEmbed69Extractor()
     private val voeExtractor = SoloLatinoVoeExtractor()
 
+    /** URLs que ya se están procesando: evita bucles cuando un player se contiene a sí mismo. */
+    private val enCurso = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>(),
+    )
+
     suspend fun extract(
         url: String,
         refererPageUrl: String,
@@ -685,6 +706,25 @@ internal object SoloLatinoExtractorDispatcher {
         val cleanUrl = url.trim()
         val host = SoloLatinoMarkup.hostOf(cleanUrl).removePrefix("www.")
         if (host.isEmpty()) return
+        if (!enCurso.add(cleanUrl)) {
+            SoloLatinoLog.log("extractor host=$host ya en curso, se evita el bucle")
+            return
+        }
+        try {
+            repartir(cleanUrl, host, refererPageUrl, lang, subtitleCallback, callback)
+        } finally {
+            enCurso.remove(cleanUrl)
+        }
+    }
+
+    private suspend fun repartir(
+        cleanUrl: String,
+        host: String,
+        refererPageUrl: String,
+        lang: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
 
         val extractor: ExtractorApi? = when {
             host == "player.pelisserieshoy.com" -> pelisPlayerExtractor
@@ -707,12 +747,6 @@ internal object SoloLatinoExtractorDispatcher {
                 when (extractor) {
                     null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, contar)
                     else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, contar)
-                }
-                if (extractor != null && emitidos.get() == 0) {
-                    // Respaldo: el extractor genérico de CloudStream (con su CloudflareBypass) a
-                    // veces saca adelante reproductores que nuestro lector no entiende.
-                    SoloLatinoLog.log("extractor host=$host sin enlaces: se prueba el genérico")
-                    runCatching { loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, contar) }
                 }
                 SoloLatinoLog.log("extractor host=$host terminado enlaces=${emitidos.get()}")
             } catch (e: CancellationException) {
