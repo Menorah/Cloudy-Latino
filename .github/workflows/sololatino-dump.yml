@@ -30,6 +30,12 @@ jobs:
           code=0
           curl -fL --retry 2 --max-time 180 -A "Mozilla/5.0" "$ZIP_URL" -o /tmp/sl.zip || code=$?
           echo "descarga=$code tamano=$(stat -c%s /tmp/sl.zip 2>/dev/null || echo 0)"
+          # tmpfiles.org sirve la página intermedia si no se usa /dl/: se reintenta con esa forma.
+          if [ "$code" = "0" ] && ! head -c 2 /tmp/sl.zip | grep -q PK; then
+            alt=$(printf '%s' "$ZIP_URL" | sed -e 's#tmpfiles.org/#tmpfiles.org/dl/#')
+            echo "no era un zip; reintento con $alt"
+            curl -fL --retry 2 --max-time 240 -A "Mozilla/5.0" "$alt" -o /tmp/sl.zip || code=$?
+          fi
           if [ "$code" != "0" ]; then
             echo "::error::no se pudo descargar el zip (curl=$code)"
           else
