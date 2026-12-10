@@ -478,6 +478,25 @@ internal object SoloLatinoMarkup {
             )
         }
 
+        // Red de seguridad: si el sitio ya dejó un reproductor montado en `#player-frame`
+        // (o en cualquier iframe de reproductor conocido), se ofrece aunque la API falle.
+        val playerHosts = listOf("player.pelisserieshoy.com", "embed69.org", "voe", "caseysee", "avoid")
+        for (frame in doc.select("#player-frame iframe[src], iframe[src]")) {
+            val src = frame.absolutizedAttr("src")
+            if (src.isBlank() || !src.startsWith("http")) continue
+            val host = hostOf(src).lowercase()
+            if (!playerHosts.any { host.contains(it) }) continue
+            if (out.any { it.resolvedUrl == src }) continue
+            out += SoloPlayerServer(
+                lang = "mx",
+                label = "Principal",
+                token = null,
+                resolvedUrl = src,
+                endpoint = PLAYER_EMBED_ENDPOINT,
+            )
+            break
+        }
+
         return out.distinctBy { it.token ?: it.resolvedUrl ?: it.label }
     }
 

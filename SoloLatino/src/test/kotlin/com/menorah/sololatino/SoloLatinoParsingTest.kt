@@ -528,6 +528,32 @@ class SoloLatinoParsingTest {
         assertFalse(SoloLatinoMarkup.isCloudflareChallenge(404, "no encontrado", null))
     }
 
+    @Test
+    fun `el iframe ya montado sirve de respaldo cuando la API falla`() {
+        val html = """
+            <div class="tab-panel" data-tab-panel="reproductores">
+              <div data-lang-group="mx">
+                <button data-server-btn data-player-token="tok-1">Principal</button>
+              </div>
+              <div class="player-wrap"><div id="player-frame">
+                <iframe src="https://player.pelisserieshoy.com/f/tt2210463?et=v1.123.abc"></iframe>
+              </div></div>
+            </div>
+        """.trimIndent()
+        val servers = SoloLatinoMarkup.parsePlayerServers(doc(html))
+        assertEquals(2, servers.size)
+        assertTrue(servers.any { it.token == "tok-1" })
+        assertTrue(servers.any { it.resolvedUrl == "https://player.pelisserieshoy.com/f/tt2210463?et=v1.123.abc" })
+    }
+
+    @Test
+    fun `un iframe de publicidad no se toma por reproductor`() {
+        val html = """
+            <div id="player-frame"><iframe src="https://ads.ejemplo.com/banner.html"></iframe></div>
+        """.trimIndent()
+        assertTrue(SoloLatinoMarkup.parsePlayerServers(doc(html)).isEmpty())
+    }
+
     // -------------------------------------------------------------- CSRF (Sanctum)
 
     @Test
