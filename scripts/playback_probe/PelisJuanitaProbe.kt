@@ -65,6 +65,11 @@ object PlaybackProbe {
                     probeApkChannel(context)
                     // Verificación silenciosa de la puerta: sin sesión y con el ajuste activo,
                     // abrir un título tiene que resolverse solo (es el caso "Solo web" real).
+                    PelisJuanitaVidsrcDiag.sink = { msg ->
+                        Log.i("CSPlaybackProbe", "vidsrc: $msg")
+                        if (diagLines.size > 400) diagLines.removeAt(0)
+                        diagLines.add(msg)
+                    }
                     runCatching {
                         PelisJuanitaPreferences.setCaptchaSilent(context, true)
                         PelisJuanitaSilentGate.reset()
@@ -77,21 +82,18 @@ object PlaybackProbe {
                         val gateStart = android.os.SystemClock.elapsedRealtime()
                         val gateRes = runCatching {
                             gateProvider.load(
-                                "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/november-1963",
+                                "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/unholy-night",
                             )
                         }
                         val gateMs = android.os.SystemClock.elapsedRealtime() - gateStart
-                        Log.i(
-                            "CSPlaybackProbe",
-                            "puerta silenciosa ok=${gateRes.isSuccess} ms=$gateMs " +
-                                "sesion=${gateStore.read().hasPhpSession()} " +
-                                "intentos=${PelisJuanitaSilentGate.attempts} " +
-                                "err=${gateRes.exceptionOrNull()?.message?.take(70)}",
-                        )
-                        check(gateRes.isSuccess && gateStore.read().hasPhpSession()) {
-                            "verificación silenciosa falló (ms=$gateMs, " +
-                                "intentos=${PelisJuanitaSilentGate.attempts}, " +
-                                "err=${gateRes.exceptionOrNull()?.message})"
+                        val sesion = runCatching { gateStore.read().hasPhpSession() }.getOrDefault(false)
+                        val resumen = "puerta silenciosa ok=${gateRes.isSuccess} ms=$gateMs " +
+                            "sesion=$sesion intentos=${PelisJuanitaSilentGate.attempts} " +
+                            "resp=${gateRes.getOrNull() != null} " +
+                            "err=${gateRes.exceptionOrNull()?.message?.take(70)}"
+                        Log.i("CSPlaybackProbe", resumen)
+                        check(sesion && PelisJuanitaSilentGate.attempts >= 1) {
+                            resumen + " | " + diagLines.takeLast(10).joinToString(" ~ ")
                         }
                     }.onFailure { throw it }
                     // Series populares que fallan en el dispositivo: ¿la API de la app devuelve

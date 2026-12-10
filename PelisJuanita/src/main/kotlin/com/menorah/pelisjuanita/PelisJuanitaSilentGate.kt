@@ -90,6 +90,9 @@ internal object PelisJuanitaSilentGate {
         } ?: false
     }
 
+    /** `true` si el cooldown permite un nuevo intento ahora mismo. */
+    fun canAttempt(): Boolean = System.currentTimeMillis() - lastAttemptAtMs >= COOLDOWN_MS
+
     /** Descarta el cooldown (por ejemplo al limpiar la sesión desde Ajustes). */
     fun reset() {
         lastAttemptAtMs = 0L

@@ -817,6 +817,7 @@ class PelisJuanitaProvider internal constructor(
      * resuelve el captcha sin abrir nada y se reintenta la carga una sola vez.
      */
     private suspend fun <T> withSilentVerification(block: suspend () -> T): T {
+        ensureSessionSilently()
         return try {
             block()
         } catch (e: ErrorLoadingException) {
@@ -836,6 +837,21 @@ class PelisJuanitaProvider internal constructor(
             htmlCache.clear()
             block()
         }
+    }
+
+    /**
+     * Sin `PHPSESSID` el sitio no devuelve nada útil: en vez de esperar a que la petición falle con
+     * el mensaje de verificación (y con él la ficha), si el usuario activó la verificación silenciosa
+     * se resuelve la puerta **antes** de tocar la web. Es un disparador real (alguien abrió un
+     * título), no un sondeo en segundo plano.
+     */
+    private suspend fun ensureSessionSilently() {
+        val context = appContext ?: return
+        if (sessionStore.read().hasPhpSession()) return
+        if (!PelisJuanitaPreferences.captchaSilent(context)) return
+        if (!PelisJuanitaSilentGate.canAttempt()) return
+        PelisJuanitaVidsrcDiag.log("puerta: sin sesión; verificación silenciosa previa")
+        PelisJuanitaSilentGate.verify(context, sessionStore)
     }
 
     override suspend fun load(url: String): LoadResponse? =
