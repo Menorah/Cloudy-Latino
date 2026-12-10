@@ -51,7 +51,10 @@ jobs:
             find sololatino-dump/zip -type f | sed 's|sololatino-dump/zip/||' | head -80
             total=$(du -sm sololatino-dump/zip | cut -f1)
             if [ "$total" -gt 60 ]; then
-              find sololatino-dump/zip -type f ! -name '*.html' ! -name '*.htm' ! -name '*.js' ! -name '*.css' ! -name '*.json' ! -name '*.txt' ! -name '*.php' -delete
+              # Sólo fuera lo que no se puede leer: imágenes, fuentes, vídeo y audio.
+              find sololatino-dump/zip -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' \
+                -o -name '*.gif' -o -name '*.svg' -o -name '*.ico' -o -name '*.woff' -o -name '*.woff2' \
+                -o -name '*.ttf' -o -name '*.otf' -o -name '*.mp4' -o -name '*.webm' -o -name '*.mp3' \) -delete
               echo "::notice::recortado a texto: $(du -sh sololatino-dump/zip | cut -f1)"
             fi
           else
