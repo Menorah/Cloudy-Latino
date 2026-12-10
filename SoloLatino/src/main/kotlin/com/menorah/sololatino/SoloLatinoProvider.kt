@@ -130,11 +130,20 @@ class SoloLatinoProvider : MainAPI() {
         url: String,
         referer: String = "$mainUrl/",
         timeout: Long = 15L,
+        fresh: Boolean = false,
     ) = SoloLatinoPoliteness.around {
+        val headers = if (fresh) {
+            SoloLatinoMarkup.defaultHeaders + mapOf(
+                "Cache-Control" to "no-cache",
+                "Pragma" to "no-cache",
+            )
+        } else {
+            SoloLatinoMarkup.defaultHeaders
+        }
         app.get(
             url,
             referer = referer,
-            headers = SoloLatinoMarkup.defaultHeaders,
+            headers = headers,
             interceptor = SiteSession.cloudflareKiller,
             timeout = timeout,
         )
@@ -143,7 +152,8 @@ class SoloLatinoProvider : MainAPI() {
         SiteSession.absorb(it.cookies)
         SoloLatinoLog.log(
             "GET ${url.take(120)} -> ${it.code} bytes=${it.text.length} " +
-                "cookies=${it.cookies.keys.joinToString(",")}",
+                "cookies=${it.cookies.keys.joinToString(",")} " +
+                "cf=${it.headers["cf-cache-status"] ?: "-"} age=${it.headers["age"] ?: "-"}",
         )
     }
 
@@ -374,6 +384,20 @@ class SoloLatinoProvider : MainAPI() {
 
     // ----------------------------------------------------------------- enlaces
 
+    /**
+     * Laravel emite los `data-player-token` contra la sesión del cliente y la API los valida con
+     * esa misma sesión. Sin cookies, Cloudflare puede además servir una copia cacheada de la ficha
+     * con tokens de otra sesión: la API contesta entonces 404. Por eso se abre sesión (204 +
+     * `XSRF-TOKEN`) antes de pedir la página.
+     */
+    private suspend fun ensureSession() {
+        if (SiteSession.cookies().isNotEmpty()) return
+        runCatching { siteGet("$mainUrl/sanctum/csrf-cookie") }
+        SoloLatinoLog.log(
+            "sesión: cookies=${SiteSession.cookies().keys.joinToString(",").ifBlank { "ninguna" }}",
+        )
+    }
+
     private data class PlayerApiResult(
         val url: String?,
         val status: Int,
@@ -495,49 +519,78 @@ class SoloLatinoProvider : MainAPI() {
     ): Boolean {
         val resolvedUrl = SoloLatinoMarkup.resolveUrl(mainUrl, data)
 
-        val res = runCatching { siteGet(resolvedUrl) }.getOrNull()
-            ?: throw ErrorLoadingException("SoloLatino no responde; revisa tu conexión")
-        if (!res.isSuccessful) {
-            throw ErrorLoadingException("SoloLatino devolvió HTTP ${res.code} al abrir la ficha")
-        }
-
-        val doc = res.document
-        val servers = SoloLatinoMarkup.parsePlayerServers(doc)
-        SoloLatinoLog.log(
-            "ficha ${res.url.take(110)} servidores=${servers.size} " +
-                servers.joinToString(" | ") { "${it.label}[${it.lang}]" + if (it.token != null) "+token" else "+url" },
-        )
-        if (servers.isEmpty()) {
-            throw ErrorLoadingException("La ficha no trae servidores: el sitio cambió el reproductor")
-        }
+        ensureSession()
 
         val emittedAny = AtomicBoolean(false)
         val fallos = java.util.Collections.synchronizedList(mutableListOf<String>())
 
-        servers.amap { server ->
-            val playerUrl = server.resolvedUrl ?: run {
-                val api = resolvePlayerServer(server, doc, res.url)
-                if (api.url == null) {
-                    val motivo = if (api.status > 0) "HTTP ${api.status}" else api.detail.ifBlank { "sin respuesta" }
-                    val extra = if (api.detail.isNotBlank() && api.detail != "ok" && motivo != api.detail) " · ${api.detail}" else ""
-                    fallos += "${server.label}: $motivo$extra"
-                }
-                api.url
+        suspend fun attempt(fresh: Boolean): Pair<Boolean, Boolean> {
+            val res = runCatching { siteGet(resolvedUrl, fresh = fresh) }.getOrNull()
+                ?: throw ErrorLoadingException("SoloLatino no responde; revisa tu conexión")
+            if (!res.isSuccessful) {
+                throw ErrorLoadingException("SoloLatino devolvió HTTP ${res.code} al abrir la ficha")
             }
-            if (playerUrl.isNullOrBlank()) return@amap
 
-            SoloLatinoLog.log("servidor ${server.label} -> ${playerUrl.take(110)}")
-            SoloLatinoExtractorDispatcher.extract(
-                url = playerUrl,
-                refererPageUrl = res.url,
-                serverLabel = server.label,
-                lang = server.lang,
-                subtitleCallback = subtitleCallback,
-                callback = { link ->
-                    emittedAny.set(true)
-                    callback(link)
-                },
+            val doc = res.document
+            val servers = SoloLatinoMarkup.parsePlayerServers(doc)
+            SoloLatinoLog.log(
+                "ficha ${res.url.take(110)} fresh=$fresh servidores=${servers.size} " +
+                    servers.joinToString(" | ") {
+                        "${it.label}[${it.lang}]" + if (it.token != null) "+token" else "+url"
+                    },
             )
+            // Extracto del bloque de reproductor: sirve para ver si el sitio añadió algún atributo
+            // nuevo (endpoint, tipo, token) sin adivinar.
+            runCatching {
+                doc.selectFirst("#player-section")?.outerHtml()
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.let { SoloLatinoLog.log("player-section: ${it.take(1200)}") }
+            }
+            if (servers.isEmpty()) {
+                throw ErrorLoadingException("La ficha no trae servidores: el sitio cambió el reproductor")
+            }
+
+            var sawNotFound = false
+            servers.amap { server ->
+                val playerUrl = server.resolvedUrl ?: run {
+                    val api = resolvePlayerServer(server, doc, res.url)
+                    if (api.status == 404) sawNotFound = true
+                    if (api.url == null) {
+                        val motivo = if (api.status > 0) "HTTP ${api.status}" else api.detail.ifBlank { "sin respuesta" }
+                        val extra = if (api.detail.isNotBlank() && api.detail != "ok" && motivo != api.detail) {
+                            " · ${api.detail}"
+                        } else {
+                            ""
+                        }
+                        fallos += "${server.label}: $motivo$extra"
+                    }
+                    api.url
+                }
+                if (playerUrl.isNullOrBlank()) return@amap
+
+                SoloLatinoLog.log("servidor ${server.label} -> ${playerUrl.take(110)}")
+                SoloLatinoExtractorDispatcher.extract(
+                    url = playerUrl,
+                    refererPageUrl = res.url,
+                    serverLabel = server.label,
+                    lang = server.lang,
+                    subtitleCallback = subtitleCallback,
+                    callback = { link ->
+                        emittedAny.set(true)
+                        callback(link)
+                    },
+                )
+            }
+            return emittedAny.get() to sawNotFound
+        }
+
+        val (okFirst, notFound) = attempt(fresh = true)
+        // Un 404 en la API suele ser un token emitido para otra sesión (página cacheada por
+        // Cloudflare): se vuelve a pedir la ficha y se reintenta una sola vez.
+        if (!okFirst && notFound) {
+            SoloLatinoLog.log("reintento: la API dio 404, se vuelve a pedir la ficha sin caché")
+            fallos.clear()
+            attempt(fresh = true)
         }
 
         SoloLatinoLog.log(
