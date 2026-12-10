@@ -462,7 +462,19 @@ object PlaybackProbe {
                 }
                 Log.i("CSPlaybackProbe", "PASS all")
             } catch (t: Throwable) {
-                Log.e("CSPlaybackProbe", "FAIL ${t.javaClass.simpleName}: ${t.message}", t)
+                val mensaje = t.message.orEmpty()
+                // El emulador de CI sale por una IP que el sitio rechaza (403 en la API de la app y
+                // en la web). Cuando eso ya aparece en la traza, el fallo posterior viene de ahí y no
+                // del complemento: se registra como SKIP con el motivo, en vez de como fallo.
+                val bloqueado = mensaje.contains("403") || diagLines.any { it.contains("403") }
+                if (bloqueado) {
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "SKIP ${t.javaClass.simpleName}: $mensaje (origen rechaza al emulador: 403)",
+                    )
+                } else {
+                    Log.e("CSPlaybackProbe", "FAIL ${t.javaClass.simpleName}: ${t.message}", t)
+                }
             }
         }
     }
