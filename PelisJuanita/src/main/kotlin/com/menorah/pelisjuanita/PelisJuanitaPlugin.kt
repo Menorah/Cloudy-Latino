@@ -11,7 +11,7 @@ class PelisJuanitaPlugin : Plugin() {
         val sessionStore = AndroidPelisJuanitaSessionStore(context)
         val appApiStore = PelisJuanitaAppApiStore(context)
         PelisJuanitaPreferences.migrateLegacyTokenSettings(context, appApiStore)
-        val appApi = PelisJuanitaAppApi(appApiStore)
+        val appApi = PelisJuanitaAppApi(appApiStore, AndroidPelisJuanitaAppCacheStore(context))
         val provider = PelisJuanitaProvider(context, sessionStore, appApi)
         openSettings = { ctx ->
             PelisJuanitaSettingsDialog.show(ctx, appApi, sessionStore) {

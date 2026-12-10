@@ -1,7 +1,10 @@
 package com.menorah.pelisjuanita
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -106,5 +109,60 @@ class PelisJuanitaAppApiTest {
         assertEquals("Español", PelisJuanitaAppApiCore.normalizeLanguage("Castellano"))
         assertEquals("Subtitulado", PelisJuanitaAppApiCore.normalizeLanguage("SUBTITULADA"))
         assertEquals("Original", PelisJuanitaAppApiCore.normalizeLanguage("original"))
+    }
+
+    // ------------------------------------------------------------------ caché de la app
+
+    private val cacheTtlMs = 6 * 60 * 60_000L
+
+    @Test
+    fun `cache codec empaqueta y recupera el detalle de serie con su marca de tiempo`() {
+        val node = PelisJuanitaMarkup.jsonMapper.readTree(
+            """{"nombre":"Los Simpson","temporadas":"38","slug":"los-simpson"}""",
+        )
+        val storedAt = 1_000_000L
+        val raw = PelisJuanitaAppApiCore.encodeCacheNode(node, storedAt)
+        val decoded = PelisJuanitaAppApiCore.decodeCacheNode(raw, storedAt + 60_000L, cacheTtlMs)
+        assertNotNull(decoded)
+        assertEquals(storedAt, decoded!!.second)
+        assertTrue(decoded.first.isObject)
+        assertEquals("Los Simpson", decoded.first.get("nombre").asText())
+        assertEquals("38", decoded.first.get("temporadas").asText())
+    }
+
+    @Test
+    fun `cache codec preserva arrays de episodios vacios y con elementos`() {
+        val empty = PelisJuanitaMarkup.jsonMapper.createArrayNode()
+        val rawEmpty = PelisJuanitaAppApiCore.encodeCacheNode(empty, 5L)
+        val decodedEmpty = PelisJuanitaAppApiCore.decodeCacheNode(rawEmpty, 6L, cacheTtlMs)
+        assertNotNull(decodedEmpty)
+        assertTrue(decodedEmpty!!.first.isArray)
+        assertEquals(0, decodedEmpty.first.size())
+
+        val withEpisodes = PelisJuanitaMarkup.jsonMapper.readTree(
+            """[{"enum":"1","snum":"2","titulo":"Bart el genio"},{"enum":"2","snum":"2"}]""",
+        )
+        val raw = PelisJuanitaAppApiCore.encodeCacheNode(withEpisodes, 5L)
+        val decoded = PelisJuanitaAppApiCore.decodeCacheNode(raw, 10L, cacheTtlMs)
+        assertNotNull(decoded)
+        assertEquals(2, decoded!!.first.size())
+        assertEquals("Bart el genio", decoded.first.get(0).get("titulo").asText())
+    }
+
+    @Test
+    fun `cache codec expira entradas al vencer el ttl`() {
+        val node = PelisJuanitaMarkup.jsonMapper.readTree("""{"a":1}""")
+        val storedAt = 2_000_000L
+        val raw = PelisJuanitaAppApiCore.encodeCacheNode(node, storedAt)
+        // Justo en el límite: vencido.
+        assertNull(PelisJuanitaAppApiCore.decodeCacheNode(raw, storedAt + cacheTtlMs, cacheTtlMs))
+        // Un ms antes del límite: válido.
+        assertNotNull(PelisJuanitaAppApiCore.decodeCacheNode(raw, storedAt + cacheTtlMs - 1, cacheTtlMs))
+    }
+
+    @Test
+    fun `cache codec ignora payloads corruptos o sin nodo`() {
+        assertNull(PelisJuanitaAppApiCore.decodeCacheNode("no-es-json{", 1_000L, cacheTtlMs))
+        assertNull(PelisJuanitaAppApiCore.decodeCacheNode("""{"ts":900}""", 1_000L, cacheTtlMs))
     }
 }

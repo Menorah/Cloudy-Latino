@@ -98,10 +98,15 @@ En el emulador (run `47987935973`, `PASS all`):
 
 ### Límite de peticiones (HTTP 429)
 
-El backend corta ráfagas: la portada pide 28 filas a la vez y la primera pasada recibió `429`. Por eso
-`fetchApkApi` ahora limita a 2 peticiones simultáneas, espacia ~120 ms entre llamadas, reintenta dos
-veces con espera creciente y cachea `home.php` durante 90 s. Con eso las filas salen del canal APK y,
-si aun así falla, cada fila cae al flujo web sin error visible.
+El backend cortó ráfagas en su momento: la portada pide 28 filas a la vez y la primera pasada recibió
+`429`. La primera defensa fue serializar todas las peticiones con ~120 ms de separación, pero eso
+hacía que una serie de 38 temporadas tardara 25-40 s en cargar y `load()` venciera. Verificado en
+vivo (2026-12-10), el canal `/tv/app` tolera hoy ráfagas de 32 GET simultáneos sin un solo 429, así
+que `PelisJuanitaAppApi` ahora limita solo las peticiones **en vuelo** (semáforo de 6, como hace la
+app oficial que dispara sus consultas en paralelo) y mantiene el reintento con espera creciente ante
+`429` por si el operador reactivara el corte de ráfagas. Con eso, la portada y las series largas
+cargan en segundos; el detalle, cada temporada y sus episodios quedan cacheados en disco 6 h
+(`AndroidPelisJuanitaAppCacheStore`), igual que hace la app al reabrir un título.
 
 ### Errores encontrados en el paquete y corregidos
 
