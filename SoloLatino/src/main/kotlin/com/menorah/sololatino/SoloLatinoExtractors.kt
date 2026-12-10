@@ -492,17 +492,23 @@ internal object SoloLatinoExtractorDispatcher {
             else -> null
         }
 
+        SoloLatinoLog.log(
+            "extractor host=$host tipo=${extractor?.javaClass?.simpleName ?: "loadExtractor"} " +
+                "url=${cleanUrl.take(110)}",
+        )
         withTimeoutOrNull(25_000L) {
             try {
                 when (extractor) {
                     null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, callback)
                     else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, callback)
                 }
+                SoloLatinoLog.log("extractor host=$host terminado")
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Un servidor caído no debe tumbar el resto de opciones.
+                SoloLatinoLog.log("extractor host=$host error=${e::class.java.simpleName}: ${e.message?.take(120)}")
             }
-        }
+        } ?: SoloLatinoLog.log("extractor host=$host agotó 25s")
     }
 }

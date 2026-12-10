@@ -36,6 +36,19 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
+
+/**
+ * Trazas del complemento. Se leen en el móvil con:
+ * `adb logcat -d -s SoloLatino:I *:S`
+ */
+internal object SoloLatinoLog {
+    private const val TAG = "SoloLatino"
+
+    fun log(message: String) {
+        runCatching { android.util.Log.i(TAG, message) }
+    }
+}
+
 /**
  * Provider de sololatino.net.
  *
@@ -128,6 +141,10 @@ class SoloLatinoProvider : MainAPI() {
     }.also {
         SiteSession.noteDateHeader(it.headers["Date"])
         SiteSession.absorb(it.cookies)
+        SoloLatinoLog.log(
+            "GET ${url.take(120)} -> ${it.code} bytes=${it.text.length} " +
+                "cookies=${it.cookies.keys.joinToString(",")}",
+        )
     }
 
     private data class CachedPage(
@@ -370,14 +387,24 @@ class SoloLatinoProvider : MainAPI() {
      */
     private suspend fun csrfHeader(doc: Document?): Pair<String, String>? {
         SiteSession.xsrfRaw()?.let { raw ->
-            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let { return "X-XSRF-TOKEN" to it }
+            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let {
+                SoloLatinoLog.log("csrf: cookie XSRF-TOKEN (${it.length} chars)")
+                return "X-XSRF-TOKEN" to it
+            }
         }
         runCatching { siteGet("$mainUrl/sanctum/csrf-cookie") }
         SiteSession.xsrfRaw()?.let { raw ->
-            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let { return "X-XSRF-TOKEN" to it }
+            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let {
+                SoloLatinoLog.log("csrf: obtenido de /sanctum/csrf-cookie (${it.length} chars)")
+                return "X-XSRF-TOKEN" to it
+            }
         }
         // Último recurso: el token que Blade deja en el `<meta>` de la propia página.
-        doc?.let { SoloLatinoMarkup.parseCsrfMeta(it) }?.let { return "X-CSRF-TOKEN" to it }
+        doc?.let { SoloLatinoMarkup.parseCsrfMeta(it) }?.let {
+            SoloLatinoLog.log("csrf: meta csrf-token (${it.length} chars)")
+            return "X-CSRF-TOKEN" to it
+        }
+        SoloLatinoLog.log("csrf: SIN token (la API devolverá 419 si la ruta es de Sanctum)")
         return null
     }
 
@@ -407,6 +434,10 @@ class SoloLatinoProvider : MainAPI() {
             csrf?.let { put(it.first, it.second) }
         }
 
+        SoloLatinoLog.log(
+            "api POST $endpoint minuto=$epochMinute offset=${SiteSession.serverOffsetMs}ms " +
+                "csrf=${csrf?.first ?: "ninguno"} cookies=${SiteSession.cookies().size}",
+        )
         val res = runCatching {
             SoloLatinoPoliteness.around {
                 app.post(
@@ -424,6 +455,7 @@ class SoloLatinoProvider : MainAPI() {
         SiteSession.absorb(res.cookies)
 
         val body = res.text.take(160).replace("\n", " ")
+        SoloLatinoLog.log("api POST $endpoint -> ${res.code} body=${res.text.take(120).replace("\n", " ")}")
         if (!res.isSuccessful) return PlayerApiResult(null, res.code, body)
         val url = runCatching {
             val node = SoloLatinoMarkup.JSON.readTree(res.text)
@@ -471,6 +503,10 @@ class SoloLatinoProvider : MainAPI() {
 
         val doc = res.document
         val servers = SoloLatinoMarkup.parsePlayerServers(doc)
+        SoloLatinoLog.log(
+            "ficha ${res.url.take(110)} servidores=${servers.size} " +
+                servers.joinToString(" | ") { "${it.label}[${it.lang}]" + if (it.token != null) "+token" else "+url" },
+        )
         if (servers.isEmpty()) {
             throw ErrorLoadingException("La ficha no trae servidores: el sitio cambió el reproductor")
         }
@@ -490,6 +526,7 @@ class SoloLatinoProvider : MainAPI() {
             }
             if (playerUrl.isNullOrBlank()) return@amap
 
+            SoloLatinoLog.log("servidor ${server.label} -> ${playerUrl.take(110)}")
             SoloLatinoExtractorDispatcher.extract(
                 url = playerUrl,
                 refererPageUrl = res.url,
@@ -503,6 +540,9 @@ class SoloLatinoProvider : MainAPI() {
             )
         }
 
+        SoloLatinoLog.log(
+            "resultado enlaces=${emittedAny.get()} fallos=${fallos.joinToString("; ").take(300)}",
+        )
         if (!emittedAny.get()) {
             val detalle = if (fallos.isEmpty()) "" else " — " + fallos.joinToString("; ").take(240)
             throw ErrorLoadingException("El sitio no entregó enlaces$detalle")
