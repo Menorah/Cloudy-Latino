@@ -409,6 +409,15 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         // (mismo motor TLS/JS que Chrome) sí ve el reproductor y su DOM ya resuelto.
         var streams: List<String> = emptyList()
         if (token == null) {
+            // ¿El host entero está redirigiendo? Un 3xx a google desde la raíz significa que el
+            // reproductor se cayó o está «aparcado», no que nos esté cloaking-eando.
+            runCatching {
+                app.get("$base/", headers = pageHeaders, allowRedirects = false, timeout = 10L)
+            }.getOrNull()?.let { raiz ->
+                SoloLatinoLog.log(
+                    "pelis: raiz $base -> ${raiz.code} location=${raiz.headers["Location"]?.take(80) ?: "-"}",
+                )
+            }
             SoloLatinoLog.log("pelis: sin token por HTTP; se abre el player en un WebView")
             val probe = SoloLatinoWebView.probe(url, referer)
             token = probe?.token
@@ -530,14 +539,28 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
         callback: (ExtractorLink) -> Unit,
     ) {
         val base = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
-        val res = runCatching {
+        // Ladder de cabeceras: con las mínimas (UA sólo) este host devolvía 200 y con las de
+        // navegador completo contesta 444. Se prueban de menos a más y se queda la primera que
+        // entregue la página.
+        val uaMinimo = mapOf("User-Agent" to SoloLatinoHttpDefaults.UA)
+        val uaNavegador = SoloLatinoMarkup.navigationHeaders(crossSite = true)
+        suspend fun pedir(cabeceras: Map<String, String>, etiqueta: String) = runCatching {
             app.get(
                 url,
                 referer = referer ?: SoloLatinoMarkup.DEFAULT_MAIN_URL,
-                headers = SoloLatinoMarkup.navigationHeaders(crossSite = true),
+                headers = cabeceras,
                 timeout = 15L,
             )
-        }.getOrNull()
+        }.getOrNull().also { r ->
+            SoloLatinoLog.log("embed69: intento $etiqueta -> ${r?.code ?: 0} bytes=${r?.text?.length ?: 0}")
+        }
+
+        val primero = pedir(uaMinimo, "minimas")
+        val res = if (primero != null && primero.isSuccessful && primero.text.length > 500) {
+            primero
+        } else {
+            pedir(uaNavegador, "navegador") ?: primero
+        }
         if (res == null) {
             SoloLatinoLog.log("embed69: la página no respondió")
             return
