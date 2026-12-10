@@ -1,6 +1,7 @@
 package com.menorah.pelisjuanita
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -10,13 +11,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 
 /**
  * Verificación de la puerta **sin abrir nada**: un WebView offscreen carga `inicio.php`, el
@@ -30,6 +30,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   curso recibe el mismo resultado en vez de abrir un segundo WebView.
  * - **Cooldown**: tras un intento no se repite en [COOLDOWN_MS], ni con éxito ni con fallo.
  * - **Timeout**: pasado [GATE_TIMEOUT_MS] se abandona y el llamador decide (mensaje o diálogo).
+ *
+ * No usa `Dispatchers.Main`: el WebView se crea y se maneja con un [Handler] del hilo principal y
+ * la corrutina espera con `suspendCancellableCoroutine`, para no depender del dispatcher de Android
+ * dentro del cargador de plugins de CloudStream.
  */
 internal object PelisJuanitaSilentGate {
 
@@ -58,7 +62,10 @@ internal object PelisJuanitaSilentGate {
      */
     suspend fun verify(context: Context, sessionStore: PelisJuanitaSessionStore): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastAttemptAtMs < COOLDOWN_MS) return lastOutcome
+        if (now - lastAttemptAtMs < COOLDOWN_MS) {
+            PelisJuanitaVidsrcDiag.log("puerta: en espera (cooldown de ${COOLDOWN_MS / 1000}s)")
+            return lastOutcome
+        }
         return withTimeoutOrNull(GATE_TIMEOUT_MS + 8_000L) {
             mutex.withLock {
                 // Otro hilo pudo verificar mientras esperábamos el candado.
@@ -66,7 +73,14 @@ internal object PelisJuanitaSilentGate {
                 if (inner - lastAttemptAtMs < COOLDOWN_MS) return@withLock lastOutcome
                 lastAttemptAtMs = inner
                 attempts++
-                val ok = runCatching { runGate(context, sessionStore) }.getOrDefault(false)
+                val ok = try {
+                    runGate(context, sessionStore)
+                } catch (t: Throwable) {
+                    PelisJuanitaVidsrcDiag.log(
+                        "puerta: error ${t::class.java.simpleName}: ${t.message?.take(120)}",
+                    )
+                    false
+                }
                 lastOutcome = ok
                 PelisJuanitaVidsrcDiag.log(
                     "puerta: verificación silenciosa ${if (ok) "OK" else "sin éxito"} (intento #$attempts)",
@@ -86,101 +100,143 @@ internal object PelisJuanitaSilentGate {
     private suspend fun runGate(
         context: Context,
         sessionStore: PelisJuanitaSessionStore,
-    ): Boolean = withContext(Dispatchers.Main.immediate) {
-        val finished = AtomicBoolean(false)
-        val deferred = CompletableDeferred<Boolean>()
+    ): Boolean {
         val handler = Handler(Looper.getMainLooper())
-        val webView = WebView(context.applicationContext)
-        var submits = 0
+        // Un WebView con el contexto de aplicación funciona en la mayoría de equipos, pero algunos
+        // fabricantes exigen un contexto con tema: se usa la Activity viva si la hay.
+        val viewContext: Context = PelisJuanitaAppContextHolder.getCurrentActivity()
+            ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            ?: context.applicationContext
 
-        fun finish(ok: Boolean) {
-            if (!finished.compareAndSet(false, true)) return
-            handler.removeCallbacksAndMessages(null)
-            runCatching { CookieManager.getInstance().flush() }
-            runCatching {
-                webView.stopLoading()
-                webView.loadUrl("about:blank")
-                webView.destroy()
+        return suspendCancellableCoroutine { continuation ->
+            val finished = AtomicBoolean(false)
+            var webView: WebView? = null
+            var submits = 0
+
+            fun finish(ok: Boolean) {
+                if (!finished.compareAndSet(false, true)) return
+                handler.removeCallbacksAndMessages(null)
+                runCatching { CookieManager.getInstance().flush() }
+                runCatching {
+                    webView?.apply {
+                        stopLoading()
+                        loadUrl("about:blank")
+                        destroy()
+                    }
+                }
+                webView = null
+                if (continuation.isActive) continuation.resume(ok)
             }
-            deferred.complete(ok)
-        }
 
-        fun persistIfVerified(url: String?) {
-            if (finished.get()) return
-            val current = url ?: runCatching { webView.url }.getOrNull().orEmpty()
-            if (current.isBlank() || !PelisJuanitaMarkup.isSiteUrl(current)) return
-            if (current.contains("/inicio.php", ignoreCase = true)) return
-            val cookie = runCatching { PelisJuanitaVerificationDialog.collectSiteCookies(current) }
-                .getOrNull().orEmpty()
-            if (cookie.isBlank()) return
-            val hasSession = PelisJuanitaSessionHelper.parseCookieHeader(cookie)
-                .keys.any { it.equals("PHPSESSID", ignoreCase = true) }
-            if (!hasSession) return
-            val ua = runCatching { webView.settings.userAgentString }.getOrNull().orEmpty()
-            sessionStore.save(
-                PelisJuanitaSessionData(
-                    cookieHeader = cookie,
-                    userAgent = ua,
-                    verifiedAtMs = System.currentTimeMillis(),
-                ),
-            )
-            finish(true)
-        }
+            handler.post {
+                try {
+                    val view = WebView(viewContext)
+                    webView = view
 
-        runCatching {
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            cm.setAcceptThirdPartyCookies(webView, true)
-            PelisJuanitaSessionHelper.syncMissingCookiesToWebView(sessionStore.read().cookieHeader)
-        }
+                    fun persistIfVerified(url: String?) {
+                        if (finished.get()) return
+                        val current = url ?: runCatching { view.url }.getOrNull().orEmpty()
+                        if (current.isBlank() || !PelisJuanitaMarkup.isSiteUrl(current)) return
+                        if (current.contains("/inicio.php", ignoreCase = true)) return
+                        val cookie = runCatching {
+                            PelisJuanitaVerificationDialog.collectSiteCookies(current)
+                        }.getOrNull().orEmpty()
+                        if (cookie.isBlank()) return
+                        val hasSession = PelisJuanitaSessionHelper.parseCookieHeader(cookie)
+                            .keys.any { it.equals("PHPSESSID", ignoreCase = true) }
+                        if (!hasSession) return
+                        val ua = runCatching { view.settings.userAgentString }.getOrNull().orEmpty()
+                        sessionStore.save(
+                            PelisJuanitaSessionData(
+                                cookieHeader = cookie,
+                                userAgent = ua,
+                                verifiedAtMs = System.currentTimeMillis(),
+                            ),
+                        )
+                        PelisJuanitaVidsrcDiag.log("puerta: sesión capturada en $current")
+                        finish(true)
+                    }
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            javaScriptCanOpenWindowsAutomatically = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            allowFileAccess = false
-            allowContentAccess = false
-        }
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(view, true)
+                        PelisJuanitaSessionHelper.syncMissingCookiesToWebView(
+                            sessionStore.read().cookieHeader,
+                        )
+                    }
 
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest,
-            ): WebResourceResponse? {
-                if (finished.get()) return null
-                val url = request.url?.toString().orEmpty()
-                if (!PelisJuanitaCaptchaGate.isCaptchaImageUrl(url)) return null
-                if (submits >= MAX_CAPTCHA_SUBMITS) return null
-                val cookie = runCatching {
-                    PelisJuanitaVerificationDialog.collectSiteCookies(url)
-                }.getOrNull().orEmpty()
-                val ua = runCatching { view.settings.userAgentString }.getOrNull().orEmpty()
-                return PelisJuanitaCaptchaGate.fetchAndSolve(url, cookie, ua, VERIFY_URL) { code ->
-                    submits++
-                    view.post { view.evaluateJavascript(PelisJuanitaCaptchaGate.buildFillJs(code), null) }
+                    view.settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        javaScriptCanOpenWindowsAutomatically = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        allowFileAccess = false
+                        allowContentAccess = false
+                    }
+
+                    view.webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            v: WebView,
+                            request: WebResourceRequest,
+                        ): WebResourceResponse? {
+                            if (finished.get()) return null
+                            val url = request.url?.toString().orEmpty()
+                            if (!PelisJuanitaCaptchaGate.isCaptchaImageUrl(url)) return null
+                            if (submits >= MAX_CAPTCHA_SUBMITS) return null
+                            val cookie = runCatching {
+                                PelisJuanitaVerificationDialog.collectSiteCookies(url)
+                            }.getOrNull().orEmpty()
+                            val ua = runCatching { v.settings.userAgentString }
+                                .getOrNull().orEmpty()
+                            return PelisJuanitaCaptchaGate.fetchAndSolve(
+                                url,
+                                cookie,
+                                ua,
+                                VERIFY_URL,
+                            ) { code ->
+                                submits++
+                                v.post {
+                                    v.evaluateJavascript(
+                                        PelisJuanitaCaptchaGate.buildFillJs(code),
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+
+                        override fun onPageFinished(v: WebView, url: String?) {
+                            persistIfVerified(url)
+                        }
+                    }
+
+                    lateinit var poll: Runnable
+                    poll = Runnable {
+                        if (finished.get()) return@Runnable
+                        persistIfVerified(null)
+                        if (!finished.get()) handler.postDelayed(poll, POLL_MS)
+                    }
+
+                    handler.postDelayed(poll, 800L)
+                    handler.postDelayed({ finish(false) }, GATE_TIMEOUT_MS)
+
+                    PelisJuanitaVidsrcDiag.log(
+                        "puerta: abriendo $VERIFY_URL " +
+                            "(contexto ${viewContext::class.java.simpleName})",
+                    )
+                    view.loadUrl(VERIFY_URL)
+                } catch (t: Throwable) {
+                    PelisJuanitaVidsrcDiag.log(
+                        "puerta: no se pudo abrir el WebView (${t::class.java.simpleName}: " +
+                            "${t.message?.take(120)})",
+                    )
+                    finish(false)
                 }
             }
 
-            override fun onPageFinished(view: WebView, url: String?) {
-                persistIfVerified(url)
-            }
+            continuation.invokeOnCancellation { finish(false) }
         }
-
-        lateinit var poll: Runnable
-        poll = Runnable {
-            if (finished.get()) return@Runnable
-            persistIfVerified(null)
-            if (!finished.get()) handler.postDelayed(poll, POLL_MS)
-        }
-
-        handler.postDelayed(poll, 800L)
-        handler.postDelayed({ finish(false) }, GATE_TIMEOUT_MS)
-        runCatching { webView.loadUrl(VERIFY_URL) }
-            .onFailure { finish(false) }
-
-        deferred.await()
     }
 }

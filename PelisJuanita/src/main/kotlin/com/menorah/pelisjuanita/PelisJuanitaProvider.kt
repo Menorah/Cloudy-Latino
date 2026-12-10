@@ -822,8 +822,18 @@ class PelisJuanitaProvider internal constructor(
         } catch (e: ErrorLoadingException) {
             val context = appContext
             val required = e.message == PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE
-            if (context == null || !required || !PelisJuanitaPreferences.captchaSilent(context)) throw e
+            val enabled = context != null && PelisJuanitaPreferences.captchaSilent(context)
+            PelisJuanitaVidsrcDiag.log(
+                "puerta: el sitio pide verificación " +
+                    "(mensaje=${if (required) "sí" else "no"}, " +
+                    "silenciosa=${if (enabled) "activada" else "apagada"}, " +
+                    "contexto=${if (context != null) "sí" else "no"})",
+            )
+            if (context == null || !required || !enabled) throw e
             if (!PelisJuanitaSilentGate.verify(context, sessionStore)) throw e
+            // Las respuestas de puerta no se cachean, pero los identificadores resueltos o el HTML
+            // previo sí: se limpian para que el reintento traiga la página real.
+            htmlCache.clear()
             block()
         }
     }

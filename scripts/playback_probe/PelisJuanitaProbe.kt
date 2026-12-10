@@ -63,6 +63,37 @@ object PlaybackProbe {
                     }
                     val provider = PelisJuanitaProvider(context, InMemoryPelisJuanitaSessionStore(), appApi)
                     probeApkChannel(context)
+                    // Verificación silenciosa de la puerta: sin sesión y con el ajuste activo,
+                    // abrir un título tiene que resolverse solo (es el caso "Solo web" real).
+                    runCatching {
+                        PelisJuanitaPreferences.setCaptchaSilent(context, true)
+                        PelisJuanitaSilentGate.reset()
+                        val gateStore = InMemoryPelisJuanitaSessionStore()
+                        val gateProvider = PelisJuanitaProvider(
+                            context,
+                            gateStore,
+                            PelisJuanitaAppApi(PelisJuanitaAppApiStore(context)),
+                        )
+                        val gateStart = android.os.SystemClock.elapsedRealtime()
+                        val gateRes = runCatching {
+                            gateProvider.load(
+                                "${PelisJuanitaMarkup.MAIN_URL}/movies/pelicula/november-1963",
+                            )
+                        }
+                        val gateMs = android.os.SystemClock.elapsedRealtime() - gateStart
+                        Log.i(
+                            "CSPlaybackProbe",
+                            "puerta silenciosa ok=${gateRes.isSuccess} ms=$gateMs " +
+                                "sesion=${gateStore.read().hasPhpSession()} " +
+                                "intentos=${PelisJuanitaSilentGate.attempts} " +
+                                "err=${gateRes.exceptionOrNull()?.message?.take(70)}",
+                        )
+                        check(gateRes.isSuccess && gateStore.read().hasPhpSession()) {
+                            "verificación silenciosa falló (ms=$gateMs, " +
+                                "intentos=${PelisJuanitaSilentGate.attempts}, " +
+                                "err=${gateRes.exceptionOrNull()?.message})"
+                        }
+                    }.onFailure { throw it }
                     // Series populares que fallan en el dispositivo: ¿la API de la app devuelve
                     // temporadas y episodios? (si no, el provider cae al HTML y éste pide captcha)
                     for (slug in listOf("los-simpson", "la-ley-y-el-orden-unidad-de-victimas-especiales")) {
