@@ -594,7 +594,7 @@ class SoloLatinoParsingTest {
     }
 
     @Test
-    fun `el minuto del escudo usa la hora del servidor`() {
+    fun `el reloj del servidor se aprende de la cabecera Date`() {
         // 2025-12-10T16:38:09Z en milisegundos, con el reloj local 1 s adelantado.
         val now = 1_765_384_689_000L
         assertEquals(now / 60_000L, SoloLatinoMarkup.epochMinute(now))
