@@ -132,3 +132,61 @@ pasar las pruebas:
 
 Las copias del paquete se conservan en `PelisJuanita/token-api/` (documentación y checksums) como
 referencia; el código aplicado vive en `PelisJuanita/src/`.
+
+## Soft-ban del canal `/tv/app` (dic-2026): vídeo señuelo y huella de la app
+
+### Síntoma
+
+Con el modo «Token automático (app)», **todas** las películas y episodios devuelven el mismo
+enlace (`voe.sx/e/nga3xb4enf37`, único servidor «Oficial» LATINO/HD). El catálogo y el detalle
+siguen llegando correctos y el modo «Solo web (verificación)» funciona desde la misma IP:
+el origen no bloquea, **envenena** selectivamente el campo `servidores` de clientes que marca
+como «no la app oficial».
+
+### Qué NO es
+
+- No es el `pj_token`: el algoritmo (certSha256:packageName:payload:seed:minuto, r1) es
+  idéntico al de `AndroidBridge.getSecurityToken`, el seed se pide en caliente a
+  `version.php` y rota por minuto. El token no lleva datos del dispositivo, así que es
+  indistinguible del de una app real.
+- No es un ban de IP (la sesión web funciona).
+- No es un seed marcado: `version.php` sirve la misma semilla a cualquier huella.
+
+### Huella real de la app (verificada en la APK descompilada v1.9)
+
+Los `fetch()` del bundle JS van por **CapacitorHttp** (`HttpURLConnection` nativo), no por el
+WebView:
+
+- **User-Agent**: el agente del sistema — `Dalvik/2.1.0 (Linux; U; Android 14; <modelo>)`,
+  con el modelo REAL del dispositivo. Nunca un UA de navegador.
+- **Accept**: solo `application/json` (no `application/json, text/plain, */*` de axios).
+- **Accept-Language**: `<idioma>-<PAÍS>,<idioma>;q=0.5` desde el locale (fijado por
+  `CapacitorHttpUrlConnection.setDefaultRequestProperties`).
+- **Sin** `Referer`, `Origin`, `X-Requested-With` ni cabeceras `sec-*`.
+- Cookies del WebView adjuntas automáticamente (`CookieHandler` de CapacitorCookies).
+
+La extensión enviaba exactamente lo contrario: un UA de Chrome **fijo e idéntico para todos
+los usuarios** (Pixel 8 / Chrome 131), `Referer` de navegador y Accept estilo axios — una
+huella de bot trivial de marcar (además de compartirse entre todas las instalaciones).
+
+### Parche aplicado
+
+1. **Huella fiel al canal app** (`PelisJuanitaAppApi.buildHeaders`): UA =
+   `System.getProperty("http.agent")` (el mismo Dalvik/… con el modelo real que enviaría la
+   app en ese dispositivo), `Accept: application/json`, Accept-Language del locale y sin
+   Referer. El canal «web» sigue usando el UA de navegador de `SessionHelper`. El UA es
+   configurable en Ajustes (vacío = automático del dispositivo).
+2. **Filtro anti-señuelo** (`PelisJuanitaPunishmentFilter`): se descarta el vídeo de castigo
+   conocido (`voe.sx/e/nga3xb4enf37`) y se aprende en caliente cualquier url que aparezca
+   como **fuente única de dos títulos (slugs) distintos** (un fichero legítimo solo se
+   repite entre episodios de la misma serie). Al descartarse, `loadLinks` continúa con la
+   sesión web y los respaldos (vidsrc/primesrc) en lugar de reproducir el señuelo.
+3. **Diagnóstico**: «Probar conexión» muestra el UA efectivo del canal y una sonda que
+   reporta `⚠ SOFT-BAN` si el origen sirve el señuelo.
+
+### Nota operativa
+
+Si la IP ya quedó marcada, es posible que el señuelo persista un tiempo incluso con la
+huella corregida (el origen puede puntuar por IP + canal, no solo por huella). En ese caso
+el filtro garantiza que nunca se reproduzca el vídeo de castigo: los enlaces llegan por la
+sesión web o los respaldos, y el diagnóstico deja claro qué canal está envenenado.

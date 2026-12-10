@@ -289,6 +289,11 @@ internal object PelisJuanitaSettingsDialog {
             val (certRow, certInput) = fieldRow("SHA-256 del certificado de firma", initial.certSha256, "hex 64")
             val (pkgRow, pkgInput) = fieldRow("Nombre de paquete", initial.packageName, "com.ejemplo.app")
             val (versionRow, versionInput) = fieldRow("app_version (versionCode)", initial.appVersion, "9")
+            val (uaRow, uaInput) = fieldRow(
+                "User-Agent del canal app (vacío = el real del dispositivo)",
+                initial.appUserAgent,
+                "Dalvik/2.1.0 (Linux; U; Android 14; SM-A536B)",
+            )
             val (seedRow, seedInput) = fieldRow(
                 "Seed manual (vacío = automática de version.php)",
                 initial.seedOverride,
@@ -298,6 +303,7 @@ internal object PelisJuanitaSettingsDialog {
             content.addView(certRow)
             content.addView(pkgRow)
             content.addView(versionRow)
+            content.addView(uaRow)
             content.addView(seedRow)
             content.addView(ruleRow)
 
@@ -430,6 +436,7 @@ internal object PelisJuanitaSettingsDialog {
                 certSha256 = certInput.text.toString().trim().ifBlank { PelisJuanitaAppApi.DEFAULT_CERT_SHA256 },
                 packageName = pkgInput.text.toString().trim().ifBlank { PelisJuanitaAppApi.DEFAULT_PACKAGE_NAME },
                 appVersion = versionInput.text.toString().trim().ifBlank { PelisJuanitaAppApi.DEFAULT_APP_VERSION },
+                appUserAgent = uaInput.text.toString().trim(),
                 seedOverride = seedInput.text.toString().trim(),
                 ruleOverride = ruleInput.text.toString().trim().lowercase(),
                 aesKey = keyInput.text.toString().ifBlank { PelisJuanitaAppApi.DEFAULT_AES_KEY },
@@ -461,6 +468,7 @@ internal object PelisJuanitaSettingsDialog {
                 certInput.setText(PelisJuanitaAppApi.DEFAULT_CERT_SHA256)
                 pkgInput.setText(PelisJuanitaAppApi.DEFAULT_PACKAGE_NAME)
                 versionInput.setText(PelisJuanitaAppApi.DEFAULT_APP_VERSION)
+                uaInput.setText("")
                 seedInput.setText("")
                 ruleInput.setText("")
                 keyInput.setText(PelisJuanitaAppApi.DEFAULT_AES_KEY)

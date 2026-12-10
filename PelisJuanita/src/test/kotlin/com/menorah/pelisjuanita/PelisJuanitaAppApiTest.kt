@@ -165,4 +165,83 @@ class PelisJuanitaAppApiTest {
         assertNull(PelisJuanitaAppApiCore.decodeCacheNode("no-es-json{", 1_000L, cacheTtlMs))
         assertNull(PelisJuanitaAppApiCore.decodeCacheNode("""{"ts":900}""", 1_000L, cacheTtlMs))
     }
+
+    // ------------------------------------------------------------------ señuelo (soft-ban)
+
+    @Test
+    fun `normalizeServerUrl quita esquema, barra final, espacios y mayusculas`() {
+        assertEquals(
+            "voe.sx/e/nga3xb4enf37",
+            PelisJuanitaAppApiCore.normalizeServerUrl("https://voe.sx/e/nga3xb4enf37/"),
+        )
+        assertEquals(
+            "voe.sx/e/abc",
+            PelisJuanitaAppApiCore.normalizeServerUrl("  http://VOE.sx/e/abc "),
+        )
+        assertEquals("", PelisJuanitaAppApiCore.normalizeServerUrl(""))
+    }
+
+    @Test
+    fun `el filtro descarta siempre el video de castigo conocido`() {
+        val filter = PelisJuanitaPunishmentFilter()
+        assertTrue(
+            filter.filter("clayface", listOf("https://voe.sx/e/nga3xb4enf37")).isEmpty(),
+        )
+        assertTrue(
+            filter.filter("los-simpson", listOf("http://voe.sx/e/nga3xb4enf37/")).isEmpty(),
+        )
+    }
+
+    @Test
+    fun `el filtro aprende un senuelo nuevo que se repite en dos titulos distintos`() {
+        val filter = PelisJuanitaPunishmentFilter()
+        val senuelo = listOf("https://voe.sx/e/nuevoCastigo")
+        // Primera aparición: aún es indistinguible de un servidor único legítimo.
+        assertEquals(1, filter.filter("titulo-a", senuelo).size)
+        // Segundo título distinto (otro slug) con la misma url única: queda señalado.
+        assertTrue(filter.filter("titulo-b", senuelo).isEmpty())
+        // Y a partir de entonces se descarta siempre, incluso en el título original.
+        assertTrue(filter.filter("titulo-a", senuelo).isEmpty())
+    }
+
+    @Test
+    fun `servidores legitimos y distintos entre titulos nunca se descartan`() {
+        val filter = PelisJuanitaPunishmentFilter()
+        assertEquals(
+            listOf("https://voe.sx/e/pelicula-a"),
+            filter.filter("pelicula-a", listOf("https://voe.sx/e/pelicula-a")),
+        )
+        assertEquals(
+            listOf("https://voe.sx/e/pelicula-b"),
+            filter.filter("pelicula-b", listOf("https://voe.sx/e/pelicula-b")),
+        )
+        // Listas con varios servidores pasan intactas (el señuelo siempre llega solo).
+        val multiples = listOf("https://voe.sx/e/x1", "https://filemoon.sx/e/x2")
+        assertEquals(2, filter.filter("pelicula-c", multiples).size)
+        assertEquals(2, filter.filter("pelicula-d", multiples).size)
+    }
+
+    @Test
+    fun `episodios de la misma serie con el mismo fichero no se marcan como senuelo`() {
+        val filter = PelisJuanitaPunishmentFilter()
+        val fichero = listOf("https://filemoon.sx/e/unico-legitimo")
+        // Un mismo fichero en dos episodios (mismo slug) es legítimo (episodios dobles).
+        assertEquals(1, filter.filter("serie-x", fichero).size)
+        assertEquals(1, filter.filter("serie-x", fichero).size)
+    }
+
+    @Test
+    fun `el UA del canal app replica el agente del sistema Dalvik y admite override`() {
+        // En JVM http.agent es "Java/…": debe caer al UA Dalvik de respaldo.
+        assertEquals(PelisJuanitaAppApi.DEFAULT_APP_USER_AGENT, PelisJuanitaAppApi.appChannelUserAgent())
+        assertEquals(
+            PelisJuanitaAppApi.DEFAULT_APP_USER_AGENT,
+            PelisJuanitaAppApi.appChannelUserAgent("   "),
+        )
+        assertEquals(
+            "Dalvik/2.1.0 (Linux; U; Android 15; SM-S928B)",
+            PelisJuanitaAppApi.appChannelUserAgent("Dalvik/2.1.0 (Linux; U; Android 15; SM-S928B)"),
+        )
+        assertTrue(PelisJuanitaAppApi.DEFAULT_APP_USER_AGENT.startsWith("Dalvik/"))
+    }
 }

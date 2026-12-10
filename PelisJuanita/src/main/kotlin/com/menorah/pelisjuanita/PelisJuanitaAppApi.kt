@@ -25,6 +25,11 @@ import javax.crypto.spec.SecretKeySpec
  * - `certSha256` y `packageName` son constantes del binario oficial (configurables en Ajustes).
  * - El catálogo (movies.php/series.php/buscar.php), el detalle (movies.php?slug=) y la lista de
  *   servidores llegan como JSON; el campo `servidores` viaja cifrado con doble Base64 + AES-CBC.
+ * - Huella HTTP idéntica a la de la app real: el canal /tv/app se consulta con el UA del sistema
+ *   (Dalvik/…, sin Referer ni cabeceras de navegador) porque el origen «soft-banea» sirviendo
+ *   un vídeo señuelo fijo a los clientes del canal que no parecen la app oficial (dic-2026).
+ * - Los enlaces de castigo se filtran con [PelisJuanitaPunishmentFilter]; si el canal queda
+ *   envenenado el provider continúa con la sesión web y los respaldos (vidsrc/primesrc).
  *
  * Toda la configuración se expone en Ajustes del complemento (PelisJuanitaSettingsDialog).
  */
@@ -41,6 +46,8 @@ internal data class PelisJuanitaAppApiConfig(
     val certSha256: String = PelisJuanitaAppApi.DEFAULT_CERT_SHA256,
     val packageName: String = PelisJuanitaAppApi.DEFAULT_PACKAGE_NAME,
     val appVersion: String = PelisJuanitaAppApi.DEFAULT_APP_VERSION,
+    /** UA del canal /tv/app; vacío = agente del sistema del dispositivo (como la app real). */
+    val appUserAgent: String = "",
     val seedOverride: String = "",
     val ruleOverride: String = "",
     val aesKey: String = PelisJuanitaAppApi.DEFAULT_AES_KEY,
@@ -64,6 +71,7 @@ internal class PelisJuanitaAppApiStore(context: Context) {
         certSha256 = prefs.getString(KEY_CERT, "").orEmpty().ifBlank { PelisJuanitaAppApi.DEFAULT_CERT_SHA256 },
         packageName = prefs.getString(KEY_PACKAGE, "").orEmpty().ifBlank { PelisJuanitaAppApi.DEFAULT_PACKAGE_NAME },
         appVersion = prefs.getString(KEY_APP_VERSION, "").orEmpty().ifBlank { PelisJuanitaAppApi.DEFAULT_APP_VERSION },
+        appUserAgent = prefs.getString(KEY_APP_USER_AGENT, "").orEmpty().trim(),
         seedOverride = prefs.getString(KEY_SEED, "").orEmpty().trim(),
         ruleOverride = prefs.getString(KEY_RULE, "").orEmpty().trim().lowercase(),
         aesKey = prefs.getString(KEY_AES_KEY, "").orEmpty().ifBlank { PelisJuanitaAppApi.DEFAULT_AES_KEY },
@@ -77,6 +85,7 @@ internal class PelisJuanitaAppApiStore(context: Context) {
             .putString(KEY_CERT, config.certSha256.trim().lowercase())
             .putString(KEY_PACKAGE, config.packageName.trim())
             .putString(KEY_APP_VERSION, config.appVersion.trim())
+            .putString(KEY_APP_USER_AGENT, config.appUserAgent.trim())
             .putString(KEY_SEED, config.seedOverride.trim())
             .putString(KEY_RULE, config.ruleOverride.trim().lowercase())
             .putString(KEY_AES_KEY, config.aesKey.trim())
@@ -91,6 +100,7 @@ internal class PelisJuanitaAppApiStore(context: Context) {
         const val KEY_CERT = "cert_sha256"
         const val KEY_PACKAGE = "package_name"
         const val KEY_APP_VERSION = "app_version"
+        const val KEY_APP_USER_AGENT = "app_user_agent"
         const val KEY_SEED = "seed_override"
         const val KEY_RULE = "rule_override"
         const val KEY_AES_KEY = "aes_key"
@@ -254,6 +264,15 @@ internal object PelisJuanitaAppApiCore {
         }
     }
 
+    /** Normaliza una url de servidor (sin esquema, sin barra final, minúsculas) para
+     *  poder comparar el mismo enlace entre títulos distintos. */
+    fun normalizeServerUrl(url: String): String =
+        url.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+            .lowercase()
+
     /**
      * Empaqueta un nodo JSON (detalle de serie o temporada de episodios) para el caché en disco:
      * `{"ts": <epoch ms>, "v": <nodo>}`. La app oficial persiste su catálogo de la misma manera:
@@ -276,6 +295,50 @@ internal object PelisJuanitaAppApiCore {
     }
 }
 
+/**
+ * Filtro del «señuelo» del canal /tv/app (soft-ban del origen): cuando el origen marca al
+ * cliente como no-oficial, `servidores` descifra a un único vídeo de castigo idéntico para
+ * todas las películas y episodios (verificado en vivo: voe.sx/e/nga3xb4enf37, «LATINO/HD»).
+ * Un archivo legítimo jamás se repite entre títulos distintos (un mismo fichero solo puede
+ * reaparecer entre episodios de la misma serie), así que:
+ *  1) se descartan los enlaces de castigo conocidos, y
+ *  2) se aprende en caliente cualquier url que aparezca como fuente única de dos títulos
+ *     (slugs) diferentes.
+ */
+internal class PelisJuanitaPunishmentFilter(
+    knownPunishments: Set<String> = setOf(KNOWN_PUNISHMENT_URL),
+) {
+    private val known = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
+        addAll(knownPunishments.map { PelisJuanitaAppApiCore.normalizeServerUrl(it) })
+    }
+    private val titlesByUrl = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    /** Registra el resultado descifrado de un título (slug) y devuelve solo los enlaces jugables. */
+    fun filter(slug: String, urls: List<String>): List<String> {
+        if (urls.size == 1) {
+            val norm = PelisJuanitaAppApiCore.normalizeServerUrl(urls.first())
+            if (norm in known) return emptyList()
+            val titles = titlesByUrl.computeIfAbsent(norm) {
+                java.util.concurrent.ConcurrentHashMap.newKeySet()
+            }
+            titles.add(slug)
+            if (titles.size >= 2) {
+                // La misma url como única fuente de dos títulos distintos: es un señuelo.
+                known.add(norm)
+                titlesByUrl.remove(norm)
+            }
+            if (titlesByUrl.size > MAX_TRACKED_URLS) titlesByUrl.clear()
+        }
+        return urls.filterNot { PelisJuanitaAppApiCore.normalizeServerUrl(it) in known }
+    }
+
+    companion object {
+        /** Vídeo de castigo servido por el origen a clientes del canal /tv/app marcados. */
+        const val KNOWN_PUNISHMENT_URL = "voe.sx/e/nga3xb4enf37"
+        private const val MAX_TRACKED_URLS = 400
+    }
+}
+
 internal class PelisJuanitaAppApi(
     private val store: PelisJuanitaAppApiStore,
     private val cacheStore: PelisJuanitaAppCacheStore? = null,
@@ -293,6 +356,7 @@ internal class PelisJuanitaAppApi(
     private var cachedSeed: SeedInfo? = null
     private val catalogCache = java.util.concurrent.ConcurrentHashMap<String, Pair<JsonNode, Long>>()
     private val nodeCache = java.util.concurrent.ConcurrentHashMap<String, CachedNode>()
+    private val punishmentFilter = PelisJuanitaPunishmentFilter()
     private val seedMutex = Mutex()
     private val inflight = Semaphore(MAX_INFLIGHT_REQUESTS)
 
@@ -381,13 +445,20 @@ internal class PelisJuanitaAppApi(
         return if (token == null) versioned else "$versioned&pj_token=${token}"
     }
 
-    private fun buildHeaders(): Map<String, String> = mapOf(
-        // Minúscula para que NiceHttp reemplace el UA por defecto (mismo truco que SessionHelper).
-        "user-agent" to PelisJuanitaSessionHelper.DEFAULT_USER_AGENT,
-        "Accept" to "application/json, text/plain, */*",
-        "Accept-Language" to "es-MX,es;q=0.9,en;q=0.8",
-        "Referer" to "${PelisJuanitaMarkup.MAIN_URL}/",
-    )
+    private fun buildHeaders(): Map<String, String> {
+        val config = snapshotConfig()
+        return mapOf(
+            // Huella idéntica a la de la app real: sus fetch() del bundle JS van por CapacitorHttp
+            // (HttpURLConnection), que no manda UA de navegador, ni Referer, ni cabeceras de
+            // navegador; el UA es el agente del sistema (Dalvik/… + modelo real del dispositivo)
+            // y el Accept-Language sale del locale, como en CapacitorHttpUrlConnection.
+            // El modo «web» sigue usando el UA de navegador de SessionHelper.
+            // Minúscula para que NiceHttp reemplace el UA por defecto (mismo truco que SessionHelper).
+            "user-agent" to appChannelUserAgent(config.appUserAgent),
+            "Accept" to "application/json",
+            "Accept-Language" to appChannelAcceptLanguage(),
+        )
+    }
 
     /**
      * GET JSON firmado; lanza PelisJuanitaAppApiException ante challenge de CF o error del origen.
@@ -568,7 +639,7 @@ internal class PelisJuanitaAppApi(
         val detail = fetchMovieDetail(slug) ?: return emptyList()
         val encoded = detail.get("servidores")?.asText("").orEmpty()
         if (encoded.isBlank()) return emptyList()
-        return mapServers(decryptServers(encoded))
+        return mapServers(decryptServers(encoded), poisonKey = slug)
     }
 
     suspend fun fetchEpisodeServers(slug: String, season: Int, episode: Int): List<PelisJuanitaStreamSource> {
@@ -586,7 +657,7 @@ internal class PelisJuanitaAppApi(
         val servers = blobs
             .filter { it.isNotBlank() }
             .flatMap { blob -> runCatching { decryptServers(blob) }.getOrDefault(emptyList()) }
-        return mapServers(servers)
+        return mapServers(servers, poisonKey = slug)
     }
 
     /** Doble Base64 + AES-256-CBC con clave/IV de la configuración actual. */
@@ -595,8 +666,8 @@ internal class PelisJuanitaAppApi(
         return PelisJuanitaAppApiCore.decryptServers(encoded, config.aesKey, config.aesIv)
     }
 
-    private fun mapServers(servers: List<PelisJuanitaAppServer>): List<PelisJuanitaStreamSource> =
-        servers.map { srv ->
+    private fun mapServers(servers: List<PelisJuanitaAppServer>, poisonKey: String): List<PelisJuanitaStreamSource> {
+        val mapped = servers.map { srv ->
             PelisJuanitaStreamSource(
                 serverName = srv.serverName,
                 languageLabel = normalizeLanguage(srv.languageLabel),
@@ -604,6 +675,18 @@ internal class PelisJuanitaAppApi(
                 url = srv.url,
             )
         }
+        // Anti-señuelo: si el origen «soft-banea» este cliente, `servidores` descifra a un vídeo
+        // de castigo fijo; se descarta para que el provider siga con la sesión web y los respaldos.
+        // Se cuenta por slug: un fichero legítimo solo se repite entre episodios de la misma serie.
+        val playable = punishmentFilter.filter(poisonKey, mapped.map { it.url }).toHashSet()
+        if (mapped.isNotEmpty() && playable.isEmpty()) {
+            PelisJuanitaVidsrcDiag.log(
+                "app: señuelo (soft-ban) en '$poisonKey': descartados ${mapped.size} enlace(s) de castigo " +
+                    "(${mapped.first().url.take(64)}); se usará sesión web / respaldos",
+            )
+        }
+        return mapped.filter { it.url in playable }
+    }
 
     internal fun normalizeLanguage(raw: String): String = PelisJuanitaAppApiCore.normalizeLanguage(raw)
 
@@ -622,6 +705,7 @@ internal class PelisJuanitaAppApi(
             val seedInfo = fetchSeedInfo()
             val rule = config.ruleOverride.ifBlank { seedInfo.rule }
             lines += "version.php OK — seed=${seedInfo.seed}  regla=$rule  versionCode=${seedInfo.versionCode}"
+            lines += "UA canal app: ${appChannelUserAgent(config.appUserAgent)}"
             if (config.mode == PelisJuanitaAppApiMode.AUTO) {
                 val token = computeToken(
                     seed = config.seedOverride.ifBlank { seedInfo.seed },
@@ -651,6 +735,24 @@ internal class PelisJuanitaAppApi(
             } catch (t: Throwable) {
                 lines += "ERROR $label: ${t.message}"
             }
+        }
+        // Sonda de señuelo (soft-ban): si el origen envenena `servidores`, el canal app no
+        // devolverá enlaces reales y habrá que usar la sesión web o los respaldos.
+        try {
+            val probeSlug = fetchJsonTree("movies.php?filtro=recientes&pagina=1")
+                .arrayOrEmpty("datos").firstOrNull()?.get("slug")?.asText("").orEmpty()
+            if (probeSlug.isBlank()) {
+                lines += "Sonda señuelo: catálogo vacío, no se pudo probar"
+            } else {
+                val servers = fetchMovieServers(probeSlug)
+                lines += if (servers.isEmpty()) {
+                    "⚠ SOFT-BAN del canal app: el origen solo sirve el vídeo señuelo; los enlaces reales llegarán por la sesión web o los respaldos"
+                } else {
+                    "Sonda señuelo OK: «$probeSlug» → ${servers.size} servidor(es) (${servers.first().serverName})"
+                }
+            }
+        } catch (t: Throwable) {
+            lines += "Sonda señuelo ERROR: ${t.message}"
         }
         return lines
     }
@@ -750,6 +852,41 @@ internal class PelisJuanitaAppApi(
         const val DEFAULT_APP_VERSION = "9"
         const val DEFAULT_AES_KEY = "TuClaveSecretaSuperSeguraParaSer"
         const val DEFAULT_AES_IV = "1234567890123456"
+
+        /**
+         * UA por defecto del canal /tv/app cuando no hay agente del sistema disponible
+         * (p.ej. tests JVM). Réplica del `http.agent` de un Android real con modelo de
+         * dispositivo corriente, que es lo que la app oficial envía en cada petición.
+         */
+        const val DEFAULT_APP_USER_AGENT = "Dalvik/2.1.0 (Linux; U; Android 14; SM-A536B)"
+
+        /** Accept-Language de respaldo, mismo formato que CapacitorHttpUrlConnection. */
+        private const val DEFAULT_ACCEPT_LANGUAGE = "es-MX,es;q=0.5"
+
+        /**
+         * UA del canal /tv/app. La app real NO manda un UA de navegador: sus `fetch()` van
+         * por CapacitorHttp (HttpURLConnection), que envía el agente del sistema
+         * (`Dalvik/2.1.0 (Linux; U; Android <versión>; <modelo real>)`). `System.getProperty("http.agent")`
+         * devuelve exactamente ese mismo valor en el dispositivo del usuario, de modo que cada
+         * instalación de la extensión termina con un UA distinto y con el modelo real, igual
+         * que la app oficial. [override] permite fijar otro UA desde Ajustes.
+         */
+        fun appChannelUserAgent(override: String = ""): String {
+            val configured = override.trim()
+            if (configured.isNotEmpty()) return configured
+            val sys = runCatching { System.getProperty("http.agent") }.getOrNull()?.trim().orEmpty()
+            if (sys.startsWith("Dalvik/", ignoreCase = true)) return sys
+            return DEFAULT_APP_USER_AGENT
+        }
+
+        /** Accept-Language del canal app, con el mismo formato que usa la app real (locale del dispositivo). */
+        fun appChannelAcceptLanguage(): String {
+            val locale = runCatching { java.util.Locale.getDefault() }.getOrNull()
+                ?: return DEFAULT_ACCEPT_LANGUAGE
+            val lang = locale.language.lowercase().ifBlank { return DEFAULT_ACCEPT_LANGUAGE }
+            val country = locale.country.uppercase()
+            return if (country.isBlank()) "$lang;q=0.5" else "$lang-$country,$lang;q=0.5"
+        }
 
         private const val APP_BASE = "${PelisJuanitaMarkup.MAIN_URL}/tv/app"
         private const val VERSION_URL = "$APP_BASE/version.php"
