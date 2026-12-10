@@ -817,15 +817,41 @@ class PelisJuanitaProvider internal constructor(
      * resuelve el captcha sin abrir nada y se reintenta la carga una sola vez.
      */
     private suspend fun <T> withSilentVerification(block: suspend () -> T): T {
+        ensureSessionSilently()
         return try {
             block()
         } catch (e: ErrorLoadingException) {
             val context = appContext
             val required = e.message == PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE
-            if (context == null || !required || !PelisJuanitaPreferences.captchaSilent(context)) throw e
+            val enabled = context != null && PelisJuanitaPreferences.captchaSilent(context)
+            PelisJuanitaVidsrcDiag.log(
+                "puerta: el sitio pide verificación " +
+                    "(mensaje=${if (required) "sí" else "no"}, " +
+                    "silenciosa=${if (enabled) "activada" else "apagada"}, " +
+                    "contexto=${if (context != null) "sí" else "no"})",
+            )
+            if (context == null || !required || !enabled) throw e
             if (!PelisJuanitaSilentGate.verify(context, sessionStore)) throw e
+            // Las respuestas de puerta no se cachean, pero los identificadores resueltos o el HTML
+            // previo sí: se limpian para que el reintento traiga la página real.
+            htmlCache.clear()
             block()
         }
+    }
+
+    /**
+     * Sin `PHPSESSID` el sitio no devuelve nada útil: en vez de esperar a que la petición falle con
+     * el mensaje de verificación (y con él la ficha), si el usuario activó la verificación silenciosa
+     * se resuelve la puerta **antes** de tocar la web. Es un disparador real (alguien abrió un
+     * título), no un sondeo en segundo plano.
+     */
+    private suspend fun ensureSessionSilently() {
+        val context = appContext ?: return
+        if (sessionStore.read().hasPhpSession()) return
+        if (!PelisJuanitaPreferences.captchaSilent(context)) return
+        if (!PelisJuanitaSilentGate.canAttempt()) return
+        PelisJuanitaVidsrcDiag.log("puerta: sin sesión; verificación silenciosa previa")
+        PelisJuanitaSilentGate.verify(context, sessionStore)
     }
 
     override suspend fun load(url: String): LoadResponse? =

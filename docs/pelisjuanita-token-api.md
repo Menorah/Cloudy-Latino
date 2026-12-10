@@ -220,3 +220,20 @@ dejaría de valer.
   - el disparador es un `ErrorLoadingException` con el mensaje de verificación en
     `load`/`loadLinks`, nunca un 429 ni un fallo de red;
   - si no puede, se propaga el error de siempre (mensaje o diálogo manual).
+
+### Correcciones de v41
+
+El disparador de la puerta silenciosa ya no espera al error: **si no hay `PHPSESSID` y la casilla
+está marcada, la puerta se resuelve antes de pedir la página**. Es el caso real de «Solo web» con el
+almacén recién vaciado, donde el provider entraba directamente por el camino sin sesión (en
+películas caía al registro público y en series lanzaba el mensaje de verificación).
+
+- El relleno del captcha se reintenta hasta 8 veces (como el verificador visible): el formulario
+  aparece después de la imagen y un único intento se quedaba esperando.
+- Si el origen responde **403/429/503** en la página principal se abandona el intento de inmediato
+  en vez de agotar los 25 s.
+- Nuevo botón **«Probar ahora la verificación silenciosa»** en Ajustes: ejecuta la puerta real,
+  muestra el resultado y deja la traza en el portapapeles. Sirve para diagnosticar en el móvil sin
+  logcat.
+- El WebView se crea con la Activity viva si existe (algunos fabricantes exigen un contexto con
+  tema) y la espera usa `Handler` en el hilo principal, nunca `Dispatchers.Main`.
