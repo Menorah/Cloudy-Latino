@@ -812,7 +812,26 @@ class PelisJuanitaProvider internal constructor(
         }
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    /**
+     * Si el sitio contesta con la puerta y el usuario activó la verificación silenciosa, se
+     * resuelve el captcha sin abrir nada y se reintenta la carga una sola vez.
+     */
+    private suspend fun <T> withSilentVerification(block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (e: ErrorLoadingException) {
+            val context = appContext
+            val required = e.message == PelisJuanitaSessionHelper.VERIFICATION_REQUIRED_MESSAGE
+            if (context == null || !required || !PelisJuanitaPreferences.captchaSilent(context)) throw e
+            if (!PelisJuanitaSilentGate.verify(context, sessionStore)) throw e
+            block()
+        }
+    }
+
+    override suspend fun load(url: String): LoadResponse? =
+        withSilentVerification { loadInternal(url) }
+
+    private suspend fun loadInternal(url: String): LoadResponse? {
         val normalizedUrl = PelisJuanitaMarkup.resolveSiteUrl(url) ?: return null
         val target = PelisJuanitaMarkup.parseTargetUrl(normalizedUrl) ?: return null
 
@@ -1069,6 +1088,15 @@ class PelisJuanitaProvider internal constructor(
     }
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean = withSilentVerification {
+        loadLinksInternal(data, isCasting, subtitleCallback, callback)
+    }
+
+    private suspend fun loadLinksInternal(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

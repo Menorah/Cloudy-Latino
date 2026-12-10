@@ -6,7 +6,6 @@ import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
@@ -35,9 +34,7 @@ import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -274,7 +271,7 @@ internal object PelisJuanitaVerificationDialog {
             // huella y las cookies de la sesión del navegador.
 
             fun submitCaptchaAutomatically(code: String) {
-                val js = buildCaptchaJs(code)
+                val js = PelisJuanitaCaptchaGate.buildFillJs(code)
                 fun attempt(tries: Int) {
                     if (disposed.get() || savedSuccess.get() || tries > 8) return
                     if (!PelisJuanitaMarkup.isSiteUrl(runCatching { webView.url }.getOrNull().orEmpty())) return
@@ -289,60 +286,12 @@ internal object PelisJuanitaVerificationDialog {
             }
 
             fun fetchCaptchaAndSolve(url: String): WebResourceResponse? {
-                var connection: HttpURLConnection? = null
-                return try {
-                    val cookie = collectSiteCookies(url)
-                    val ua = runCatching { webView.settings.userAgentString }.getOrNull().orEmpty()
-                    connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 8_000
-                        readTimeout = 8_000
-                        instanceFollowRedirects = true
-                        if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-                        if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
-                        setRequestProperty(
-                            "Accept",
-                            "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-                        )
-                        setRequestProperty("Referer", VERIFY_URL)
+                val cookie = runCatching { collectSiteCookies(url) }.getOrNull().orEmpty()
+                val ua = runCatching { webView.settings.userAgentString }.getOrNull().orEmpty()
+                return PelisJuanitaCaptchaGate.fetchAndSolve(url, cookie, ua, VERIFY_URL) { code ->
+                    if (autoSolveAttempts.incrementAndGet() <= MAX_AUTO_SOLVES) {
+                        submitCaptchaAutomatically(code)
                     }
-                    val code = connection.responseCode
-                    if (code !in 200..299) return null
-                    val bytes = connection.inputStream.use { it.readBytes() }
-                    val mime = connection.contentType?.substringBefore(';')?.trim().orEmpty()
-                        .ifBlank { "image/png" }
-                    if (bytes.isEmpty()) return null
-
-                    val solved = runCatching {
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
-                        val w = bitmap.width
-                        val h = bitmap.height
-                        val pixels = IntArray(w * h)
-                        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                        bitmap.recycle()
-                        PelisJuanitaCaptchaSolver.solve(pixels, w, h)
-                    }.getOrNull()
-
-                    if (solved != null &&
-                        solved.score >= PelisJuanitaCaptchaSolver.MIN_SCORE &&
-                        solved.margin >= PelisJuanitaCaptchaSolver.MIN_MARGIN &&
-                        autoSolveAttempts.get() < MAX_AUTO_SOLVES
-                    ) {
-                        autoSolveAttempts.incrementAndGet()
-                        PelisJuanitaVidsrcDiag.log(
-                            "captcha: leído ${solved.code} " +
-                                "(similitud ${"%.2f".format(solved.score)}, margen ${"%.2f".format(solved.margin)}); " +
-                                "se envía desde la propia página",
-                        )
-                        submitCaptchaAutomatically(solved.code)
-                    } else if (solved == null) {
-                        PelisJuanitaVidsrcDiag.log("captcha: no legible, escribe el código tú mismo")
-                    }
-                    WebResourceResponse(mime, null, ByteArrayInputStream(bytes))
-                } catch (t: Throwable) {
-                    PelisJuanitaVidsrcDiag.log("captcha: ${t.message?.take(80)}")
-                    null
-                } finally {
-                    runCatching { connection?.disconnect() }
                 }
             }
 
@@ -363,7 +312,8 @@ internal object PelisJuanitaVerificationDialog {
                     val url = request.url?.toString().orEmpty()
                     if (disposed.get() || savedSuccess.get()) return null
                     if (autoSolveAttempts.get() >= MAX_AUTO_SOLVES) return null
-                    if (!isGateCaptchaImage(url)) return null
+                    if (!PelisJuanitaCaptchaGate.isCaptchaImageUrl(url)) return null
+                    if (!PelisJuanitaPreferences.captchaAuto(view.context)) return null
                     return fetchCaptchaAndSolve(url)
                 }
 
@@ -411,49 +361,6 @@ internal object PelisJuanitaVerificationDialog {
             webView.requestFocus()
             webView.loadUrl(VERIFY_URL)
         }
-    }
-
-    /** Imagen del captcha de la puerta (`captcha.php` / `captcha.png`, con o sin query). */
-    private fun isGateCaptchaImage(url: String): Boolean {
-        val lower = url.lowercase()
-        if (!lower.contains("captcha")) return false
-        if (lower.contains(".js") || lower.contains(".css")) return false
-        return true
-    }
-
-    /**
-     * Rellena el captcha y pulsa el botón real del formulario, como haría una persona: setter
-     * nativo + evento `input`, honeypot (`empresa_hp`) vacío y casilla de términos marcada.
-     * Devuelve `"sent"`, `"skip"` (el usuario ya escribió) o `"missing"` (aún no hay formulario).
-     */
-    private fun buildCaptchaJs(code: String): String {
-        val digits = code.filter { it in '0'..'9' }.take(4)
-        return """
-            (function () {
-              try {
-                var input = document.querySelector('input#captcha[name="captcha"]') ||
-                            document.querySelector('input[name="captcha"]');
-                var form = input && input.closest('form');
-                if (!input || !form) return 'missing';
-                if (input.value && input.value.length > 0) return 'skip';
-                var hp = form.querySelector('#empresa_hp, input[name="empresa_hp"]');
-                var setter = Object.getOwnPropertyDescriptor(
-                  HTMLInputElement.prototype, 'value').set;
-                if (hp && hp.value !== '') {
-                  setter.call(hp, '');
-                  hp.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-                var terminos = form.querySelector('input[name="terminos"]');
-                if (terminos && !terminos.checked) terminos.click();
-                setter.call(input, '$digits');
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                var boton = form.querySelector('button[type="submit"], input[type="submit"], .btn-accept');
-                if (boton) boton.click(); else form.submit();
-                return 'sent';
-              } catch (e) { return 'error'; }
-            })()
-        """.trimIndent()
     }
 
     private fun dp(context: Context, value: Int): Int =

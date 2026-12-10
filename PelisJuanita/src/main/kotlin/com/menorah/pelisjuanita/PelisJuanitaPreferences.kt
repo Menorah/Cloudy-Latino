@@ -12,6 +12,8 @@ internal object PelisJuanitaPreferences {
 
     private const val PREFS_NAME = "pelisjuanita_settings_v1"
     private const val KEY_ADULT = "show_adult"
+    private const val KEY_CAPTCHA_AUTO = "captcha_auto"
+    private const val KEY_CAPTCHA_SILENT = "captcha_silent"
 
     // Claves heredadas del token (v10/v11): se copian una sola vez al almacén nuevo.
     private const val KEY_API_MODE = "api_mode"
@@ -27,6 +29,28 @@ internal object PelisJuanitaPreferences {
 
     fun setShowAdult(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_ADULT, value).apply()
+    }
+
+    /**
+     * Rellenar solo el captcha de la puerta cuando el verificador está abierto.
+     * Activado por defecto: es lo que evita teclear el código a mano.
+     */
+    fun captchaAuto(context: Context): Boolean = prefs(context).getBoolean(KEY_CAPTCHA_AUTO, true)
+
+    fun setCaptchaAuto(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CAPTCHA_AUTO, value).apply()
+    }
+
+    /**
+     * Resolver la puerta sin abrir el verificador cuando aparece (verificación silenciosa).
+     * Desactivado por defecto: automatizar la puerta con más frecuencia puede acelerar el
+     * marcado de la IP, así que la decide el usuario.
+     */
+    fun captchaSilent(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CAPTCHA_SILENT, false)
+
+    fun setCaptchaSilent(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CAPTCHA_SILENT, value).apply()
     }
 
     /**
