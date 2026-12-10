@@ -236,7 +236,12 @@ open class SoloLatinoVoeExtractor : ExtractorApi() {
         repeat(4) {
             val resp = runCatching {
                 app.get(currentUrl, referer = referer ?: "$resolvedBase/", headers = baseHeaders, timeout = 15L)
-            }.getOrNull() ?: return@repeat
+            }.getOrNull()
+            if (resp == null) {
+                SoloLatinoLog.log("voe: ${currentUrl.take(90)} sin respuesta")
+                return@repeat
+            }
+            SoloLatinoLog.log("voe: ${currentUrl.take(90)} -> ${resp.code} bytes=${resp.text.length}")
             if (!resp.isSuccessful) return@repeat
             currentUrl = resp.url
             resolvedBase = SoloLatinoHttpDefaults.hostBaseUrl(currentUrl, mainUrl)
@@ -281,6 +286,7 @@ open class SoloLatinoVoeExtractor : ExtractorApi() {
         )
 
         val node = SoloLatinoVoeDecoder.extractPayloadFromHtml(html)
+        SoloLatinoLog.log("voe: payload=${node != null} altcha=${SoloLatinoVoeDecoder.findAltchaChallengeUrl(html) != null}")
         if (node != null) {
             for (cap in node.path("captions")) {
                 val capUrl = cap.path("file").asText("").trim()
@@ -353,6 +359,12 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         callback: (ExtractorLink) -> Unit,
     ) {
         val base = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
+        // La navegación lleva el Referer de la ficha (como Chrome); el `Referer` del propio
+        // reproductor sólo se usa en los POST de `/s.php`, que es desde donde los manda su JS.
+        val pageHeaders = mapOf(
+            "User-Agent" to SoloLatinoHttpDefaults.UA,
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
         val headers = mapOf(
             "User-Agent" to SoloLatinoHttpDefaults.UA,
             "Accept" to "application/json, text/plain, */*",
@@ -360,12 +372,26 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
             "Origin" to base,
         )
 
+        SoloLatinoLog.log("pelis: GET ${url.take(120)} referer=${referer?.take(80) ?: "-"}")
         val pageRes = runCatching {
-            app.get(url, referer = referer ?: "$base/", headers = headers, timeout = 15L)
-        }.getOrNull() ?: return
+            app.get(url, referer = referer ?: "$base/", headers = pageHeaders, timeout = 15L)
+        }.getOrNull()
+        if (pageRes == null) {
+            SoloLatinoLog.log("pelis: la página no respondió")
+            return
+        }
+        SoloLatinoLog.log(
+            "pelis: page ${pageRes.code} bytes=${pageRes.text.length} " +
+                SoloLatinoMarkup.bodyHint(pageRes.text),
+        )
         if (!pageRes.isSuccessful) return
 
-        val token = SoloLatinoMarkup.extractPelisToken(pageRes.text) ?: return
+        val token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
+        if (token == null) {
+            SoloLatinoLog.log("pelis: SIN token en la página (¿cambió el player?)")
+            return
+        }
+        SoloLatinoLog.log("pelis: token=${token.take(14)}…")
 
         // Escaneo de servidores disponibles.
         val scanJson = runCatching {
@@ -376,10 +402,16 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
                 referer = url,
                 timeout = 12L,
             )
-        }.getOrNull() ?: return
+        }.getOrNull()
+        if (scanJson == null) {
+            SoloLatinoLog.log("pelis: /s.php a=1 no respondió")
+            return
+        }
+        SoloLatinoLog.log("pelis: scan a=1 -> ${scanJson.code} ${scanJson.text.take(160).replace("\n", " ")}")
         if (!scanJson.isSuccessful) return
 
         val servers = SoloLatinoMarkup.parsePelisScanServers(scanJson.text)
+        SoloLatinoLog.log("pelis: servidores=${servers.size} ${servers.joinToString { it.first }.take(120)}")
         if (servers.isEmpty()) return
 
         // Registrar clic (el token caduca si el player no informa el clic).
@@ -391,7 +423,8 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
                 referer = url,
                 timeout = 10L,
             )
-        }
+        }.onSuccess { SoloLatinoLog.log("pelis: click -> ${it.code}") }
+            .onFailure { SoloLatinoLog.log("pelis: click error=${it.javaClass.simpleName}") }
 
         for ((label, serverUrl) in servers.take(MAX_SERVERS)) {
             val resolveRes = runCatching {
@@ -402,10 +435,21 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
                     referer = url,
                     timeout = 12L,
                 )
-            }.getOrNull() ?: continue
+            }.getOrNull()
+            if (resolveRes == null) {
+                SoloLatinoLog.log("pelis: resolve[$label] sin respuesta")
+                continue
+            }
+            SoloLatinoLog.log(
+                "pelis: resolve[$label] -> ${resolveRes.code} ${resolveRes.text.take(160).replace("\n", " ")}",
+            )
             if (!resolveRes.isSuccessful) continue
 
-            val resolved = SoloLatinoMarkup.parsePelisResolveResponse(resolveRes.text) ?: continue
+            val resolved = SoloLatinoMarkup.parsePelisResolveResponse(resolveRes.text)
+            if (resolved == null) {
+                SoloLatinoLog.log("pelis: resolve[$label] sin url/sig")
+                continue
+            }
             val playable = SoloLatinoMarkup.buildPelisProxyUrl(base, resolved.first, resolved.second)
 
             val displayName = if (label.isBlank()) name else "$name ($label)"
@@ -448,13 +492,25 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                 headers = mapOf("User-Agent" to SoloLatinoHttpDefaults.UA),
                 timeout = 15L,
             )
-        }.getOrNull() ?: return
+        }.getOrNull()
+        if (res == null) {
+            SoloLatinoLog.log("embed69: la página no respondió")
+            return
+        }
+        SoloLatinoLog.log(
+            "embed69: page ${res.code} bytes=${res.text.length} " +
+                SoloLatinoMarkup.bodyHint(res.text),
+        )
         if (!res.isSuccessful) return
 
         val doc = Jsoup.parse(res.text, res.url)
         val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim()
-        if (inner.isNullOrBlank()) return
+        if (inner.isNullOrBlank()) {
+            SoloLatinoLog.log("embed69: SIN iframe en la página")
+            return
+        }
         val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
+        SoloLatinoLog.log("embed69: iframe=$innerUrl")
 
         SoloLatinoExtractorDispatcher.extract(
             url = innerUrl,
@@ -496,13 +552,24 @@ internal object SoloLatinoExtractorDispatcher {
             "extractor host=$host tipo=${extractor?.javaClass?.simpleName ?: "loadExtractor"} " +
                 "url=${cleanUrl.take(110)}",
         )
+        val emitidos = java.util.concurrent.atomic.AtomicInteger(0)
         withTimeoutOrNull(25_000L) {
             try {
-                when (extractor) {
-                    null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, callback)
-                    else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, callback)
+                val contar: (ExtractorLink) -> Unit = { link ->
+                    emitidos.incrementAndGet()
+                    callback(link)
                 }
-                SoloLatinoLog.log("extractor host=$host terminado")
+                when (extractor) {
+                    null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, contar)
+                    else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, contar)
+                }
+                if (extractor != null && emitidos.get() == 0) {
+                    // Respaldo: el extractor genérico de CloudStream (con su CloudflareBypass) a
+                    // veces saca adelante reproductores que nuestro lector no entiende.
+                    SoloLatinoLog.log("extractor host=$host sin enlaces: se prueba el genérico")
+                    runCatching { loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, contar) }
+                }
+                SoloLatinoLog.log("extractor host=$host terminado enlaces=${emitidos.get()}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
