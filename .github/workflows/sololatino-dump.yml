@@ -1,0 +1,90 @@
+name: Volcado de sololatino (zip + páginas en vivo)
+# Descarga el ZIP que indicó el usuario y unas páginas del sitio, y los sube como commit al
+# branch actual para poder analizarlos en local. Sólo se lanza a mano.
+on:
+  workflow_dispatch:
+    inputs:
+      zip_url:
+        description: URL del ZIP
+        required: true
+permissions:
+  contents: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Descargar y descomprimir
+        shell: bash
+        env:
+          ZIP_URL: ${{ inputs.zip_url }}
+        run: |
+          set -e
+          mkdir -p sololatino-dump/zip
+          code=0
+          curl -fL --retry 2 --max-time 180 -A "Mozilla/5.0" "$ZIP_URL" -o /tmp/sl.zip || code=$?
+          echo "descarga=$code tamano=$(stat -c%s /tmp/sl.zip 2>/dev/null || echo 0)"
+          if [ "$code" = "0" ]; then
+            unzip -q -o /tmp/sl.zip -d sololatino-dump/zip || true
+            echo "zip: archivos=$(find sololatino-dump/zip -type f | wc -l) tamano=$(du -sh sololatino-dump/zip | cut -f1)"
+            find sololatino-dump/zip -type f | sed 's|sololatino-dump/zip/||' | head -120
+            # Si el ZIP es enorme, quedarse sólo con lo que se puede leer.
+            total=$(du -sm sololatino-dump/zip | cut -f1)
+            if [ "$total" -gt 60 ]; then
+              find sololatino-dump/zip -type f ! -name '*.html' ! -name '*.htm' ! -name '*.js' ! -name '*.css' ! -name '*.json' ! -name '*.txt' ! -name '*.php' -delete
+              echo "recortado a texto: $(du -sh sololatino-dump/zip | cut -f1)"
+            fi
+          fi
+      - name: Páginas en vivo
+        shell: bash
+        run: |
+          mkdir -p sololatino-dump/live
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          fetch() {
+            name="$1"; url="$2"
+            curl -sS -L --compressed --max-time 25 -A "$UA" \
+              -H "Accept-Language: es-419,es;q=0.9,en;q=0.8" \
+              -c sololatino-dump/live/cookies.txt -b sololatino-dump/live/cookies.txt \
+              -D "sololatino-dump/live/$name.headers" "$url" -o "sololatino-dump/live/$name.html" || true
+            echo "$name -> $(head -1 "sololatino-dump/live/$name.headers" 2>/dev/null | tr -d '\r') bytes=$(stat -c%s "sololatino-dump/live/$name.html" 2>/dev/null || echo 0)"
+          }
+          fetch home "https://sololatino.net/"
+          fetch peliculas "https://sololatino.net/peliculas"
+          fetch series "https://sololatino.net/series"
+          # Un título concreto: se deduce de la portada
+          href=$(grep -o 'href="/pelicula/[^"]*"' sololatino-dump/live/home.html 2>/dev/null | head -1 | sed 's/href="//;s/"//')
+          [ -z "$href" ] && href=$(grep -o 'href="/pelicula/[^"]*"' sololatino-dump/live/peliculas.html 2>/dev/null | head -1 | sed 's/href="//;s/"//')
+          echo "primer titulo=$href"
+          if [ -n "$href" ]; then fetch detalle "https://sololatino.net$href"; fi
+          # Prueba del endpoint de servidores sin token: sólo interesa el código y el cuerpo
+          curl -sS -X POST --max-time 20 -A "$UA" \
+            -H "Content-Type: application/json" -H "Accept: application/json" \
+            -H "X-Requested-With: XMLHttpRequest" -H "Origin: https://sololatino.net" \
+            -b sololatino-dump/live/cookies.txt \
+            -D sololatino-dump/live/api.headers -d '{"t":"x"}' \
+            "https://sololatino.net/api/player-url" -o sololatino-dump/live/api-player-url.txt || true
+          head -1 sololatino-dump/live/api.headers | tr -d '\r'
+          head -c 300 sololatino-dump/live/api-player-url.txt; echo
+          ls -la sololatino-dump/live
+      - name: Subir el volcado al branch
+        shell: bash
+        run: |
+          set -e
+          du -sh sololatino-dump
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f sololatino-dump
+          git commit -m "Volcado de sololatino.net (zip del usuario + páginas en vivo) [skip ci]" || echo "sin cambios"
+          git push origin "HEAD:${{ github.ref_name }}"
+      - name: Resumen
+        shell: bash
+        run: |
+          echo "::notice::archivos en el volcado: $(find sololatino-dump -type f | wc -l) tamano=$(du -sh sololatino-dump | cut -f1)"
+          for f in home peliculas series detalle; do
+            if [ -s "sololatino-dump/live/$f.html" ]; then
+              echo "::notice::$f $(head -1 sololatino-dump/live/$f.headers | tr -d '\r') bytes=$(stat -c%s sololatino-dump/live/$f.html) title=$(grep -o '<title>[^<]*' sololatino-dump/live/$f.html | head -1 | cut -c8-70)"
+            fi
+          done
