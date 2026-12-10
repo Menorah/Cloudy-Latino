@@ -312,6 +312,8 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
      * ante un 429. Las peticiones masivas (temporadas, catálogo) usan esperas cortas para no
      * comerse el presupuesto de carga.
      */
+    suspend fun fetchJsonTextForProbe(url: String): String = fetchJsonText(url, patient = false)
+
     private suspend fun fetchJsonText(url: String, patient: Boolean = false): String {
         var attempt = 0
         var res = requestOnce(url)
