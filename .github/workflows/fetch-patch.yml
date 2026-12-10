@@ -1,6 +1,8 @@
 name: Traer parche
 on:
   workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fetch-patch.yml']
 permissions:
   contents: write
 jobs:
