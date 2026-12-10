@@ -595,6 +595,47 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             )
             SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(300)}")
 
+            // 1) Se pulsan TODOS los botones de servidor del reproductor enmarcado (vidhide, voe,
+            //    mirrors…). Cada uno monta su propio iframe; así no nos quedamos con el primero.
+            val servidores = SoloLatinoWebView.probeServers(url)
+            if (servidores.isNotEmpty()) {
+                val vistos = mutableSetOf<String>()
+                var repartidos = 0
+                for (srv in servidores) {
+                    val etiqueta = "${name} · ${srv.label.take(18)}"
+                    for (stream in srv.streams) {
+                        if (!vistos.add(stream)) continue
+                        repartidos++
+                        SoloLatinoLog.log("embed69: ${srv.label} stream=${stream.take(90)}")
+                        val cabeceras = mapOf("Referer" to "$base/", "Origin" to base)
+                        if (stream.contains(".m3u8", ignoreCase = true)) {
+                            SoloLatinoHls.emitHlsSafely(name, etiqueta, stream, "$base/", cabeceras, callback = callback)
+                        } else {
+                            callback(
+                                newExtractorLink(name, etiqueta, stream, ExtractorLinkType.VIDEO) {
+                                    this.referer = "$base/"
+                                    this.headers = cabeceras
+                                },
+                            )
+                        }
+                    }
+                    for (frame in srv.frames) {
+                        if (!vistos.add(frame)) continue
+                        repartidos++
+                        SoloLatinoExtractorDispatcher.extract(
+                            url = SoloLatinoHttpDefaults.absolutize(base, frame),
+                            refererPageUrl = url,
+                            serverLabel = srv.label,
+                            lang = "mx",
+                            subtitleCallback = subtitleCallback,
+                            callback = callback,
+                        )
+                    }
+                }
+                if (repartidos > 0) return
+            }
+
+            // 2) Respaldo: sonda simple del documento enmarcado.
             // embed69 es un *frame-buster*: como página principal machaca el documento
             // (`window.self === window.top`), así que se carga dentro de un iframe propio.
             val probe = SoloLatinoWebView.probe(
@@ -795,7 +836,7 @@ internal object SoloLatinoExtractorDispatcher {
                 "url=${cleanUrl.take(110)}",
         )
         val emitidos = java.util.concurrent.atomic.AtomicInteger(0)
-        withTimeoutOrNull(25_000L) {
+        withTimeoutOrNull(45_000L) {
             try {
                 val contar: (ExtractorLink) -> Unit = { link ->
                     emitidos.incrementAndGet()

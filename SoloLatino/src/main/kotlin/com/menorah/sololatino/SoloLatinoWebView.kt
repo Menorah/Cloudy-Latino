@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.Collections
@@ -63,6 +64,13 @@ internal data class SoloWebProbe(
 ) {
     val empty: Boolean get() = length == 0
 }
+
+/** Un botón de servidor del reproductor: su etiqueta y lo que montó al pulsarlo. */
+internal data class SoloWebServer(
+    val label: String,
+    val frames: List<String>,
+    val streams: List<String>,
+)
 
 internal object SoloLatinoWebView {
     private const val MAX_TRIES = 4
@@ -154,6 +162,63 @@ internal object SoloLatinoWebView {
         })()
     """
 
+    /** Lista los botones de servidor del documento interior (mismo origen) y los deja en `window`. */
+    private const val JS_LISTAR = """
+        (function(){
+          function innerDoc(){
+            var fs = document.querySelectorAll('iframe');
+            for (var i = 0; i < fs.length; i++) {
+              var d = null; try { d = fs[i].contentDocument; } catch(e){ d = null; }
+              if (d && d.documentElement) return d;
+            }
+            return document;
+          }
+          var d = innerDoc();
+          var els = d.querySelectorAll('[data-server],[data-src],[data-id],[data-href],[class*="server" i],button,a[onclick]');
+          var out = [];
+          for (var i = 0; i < els.length && out.length < 12; i++) {
+            var el = els[i];
+            var lb = null;
+            try { lb = el.getAttribute('data-server') || el.getAttribute('data-id') || el.getAttribute('title'); } catch(e){}
+            if (!lb) { try { lb = (el.textContent || '').trim(); } catch(e){} }
+            if (!lb) {
+              var img = null; try { img = el.querySelector('img'); } catch(e){}
+              if (img) lb = (img.getAttribute('src') || '').split('/').pop().split('.')[0];
+            }
+            lb = (lb || '').slice(0, 28);
+            if (!lb) continue;
+            out.push(lb);
+          }
+          window.__slEls = els;
+          return JSON.stringify(out);
+        })()
+    """
+
+    private const val JS_ESTADO = """
+        (function(){
+          function collect(d, depth, acc){
+            try{
+              var h = (d && d.documentElement) ? d.documentElement.outerHTML : '';
+              var m = h.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
+              acc.streams = acc.streams.concat(m);
+              var fs = d.querySelectorAll('iframe');
+              for (var i = 0; i < fs.length; i++) {
+                if (fs[i].src) acc.frames.push(fs[i].src);
+                if (depth < 2) {
+                  var sd = null; try { sd = fs[i].contentDocument; } catch(e){ sd = null; }
+                  if (sd && sd.documentElement) collect(sd, depth + 1, acc);
+                }
+              }
+              var v = d.querySelectorAll('video[src]');
+              for (var j = 0; j < v.length; j++) acc.streams.push(v[j].src);
+            }catch(e){}
+          }
+          var acc = {frames: [], streams: []};
+          collect(document, 0, acc);
+          return JSON.stringify(acc);
+        })()
+    """
+
     private const val FRAME_HTML = """
         <html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -175,6 +240,151 @@ internal object SoloLatinoWebView {
             return null
         }
         return withContext(Dispatchers.Main) { render(context, url, referer, timeoutMs, framed, click) }
+    }
+
+    /**
+     * Recorre **todos** los botones de servidor del reproductor enmarcado: pulsa cada uno, espera a
+     * que monte su iframe y anota lo que dejó. Es la forma de obtener los Vidhide/VOE/mirrors y no
+     * sólo el que viene seleccionado por defecto.
+     */
+    suspend fun probeServers(
+        url: String,
+        maxServers: Int = 4,
+        timeoutMs: Long = 40_000L,
+    ): List<SoloWebServer> {
+        val context = SoloLatinoRuntime.context ?: run {
+            SoloLatinoLog.log("webview: sin contexto para listar servidores")
+            return emptyList()
+        }
+        return withContext(Dispatchers.Main) { renderServers(context, url, maxServers, timeoutMs) }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun renderServers(
+        context: Context,
+        url: String,
+        maxServers: Int,
+        timeoutMs: Long,
+    ): List<SoloWebServer> {
+        val cargada = CompletableDeferred<Unit>()
+        var view: WebView? = null
+        return try {
+            val web = WebView(context)
+            view = web
+            preparar(web)
+            val capturadas = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    v: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    request?.url?.toString()?.let { capturadas.add(it) }
+                    return null
+                }
+
+                override fun onPageFinished(v: WebView?, u: String?) {
+                    if (!cargada.isCompleted) cargada.complete(Unit)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    v: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean = false
+            }
+            cargarEnmarcado(web, url)
+            withTimeoutOrNull(15_000L) { cargada.await() }
+            delay(2_500L)
+
+            val etiquetas = parseLista(evaluar(web, JS_LISTAR))
+            SoloLatinoLog.log("webview: botones de servidor=${etiquetas.size} ${etiquetas.joinToString(",").take(160)}")
+            if (etiquetas.isEmpty()) return emptyList()
+
+            val servidores = mutableListOf<SoloWebServer>()
+            for (index in 0 until minOf(etiquetas.size, maxServers)) {
+                evaluar(web, "(function(){try{window.__slEls[$index].click();return '1'}catch(e){return '0'}})()")
+                delay(1_800L)
+                // Auto-play por si el mirror necesita un gesto.
+                evaluar(web, JS_CLICK)
+                delay(600L)
+                val estado = parseEstado(evaluar(web, JS_ESTADO))
+                val frames = estado.first.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
+                SoloLatinoLog.log(
+                    "webview: servidor[$index]=${etiquetas[index]} frames=${frames.size} streams=${estado.second.size}",
+                )
+                servidores += SoloWebServer(etiquetas[index], frames, estado.second)
+            }
+            // Se arrastra también lo que se capturó por red (por si el stream no quedó en el DOM).
+            val medios = capturadas.filter { MEDIA_WEB.containsMatchIn(it) }
+            if (medios.isNotEmpty()) {
+                servidores += SoloWebServer("red", emptyList(), medios)
+            }
+            servidores
+        } catch (t: Throwable) {
+            SoloLatinoLog.log("webview: error servidores ${t.javaClass.simpleName}: ${t.message?.take(90)}")
+            emptyList()
+        } finally {
+            runCatching {
+                view?.stopLoading()
+                view?.destroy()
+            }
+        }
+    }
+
+    private val MEDIA_WEB = Regex("""\.(m3u8|mp4)(\?|$)""", RegexOption.IGNORE_CASE)
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun preparar(web: WebView) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(web, true)
+        }
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            userAgentString = SoloLatinoMarkup.UA_MOBILE
+        }
+        web.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+        )
+        web.layout(0, 0, 1080, 1920)
+    }
+
+    private fun cargarEnmarcado(web: WebView, url: String) {
+        val origin = runCatching { java.net.URI(url) }.getOrNull()
+            ?.let { "${it.scheme}://${it.authority}/" } ?: url
+        SoloLatinoLog.log("webview: enmarcado en $origin")
+        web.loadDataWithBaseURL(origin, FRAME_HTML.trimIndent().format(url), "text/html", "UTF-8", origin)
+    }
+
+    /** Ejecuta JS y espera su resultado (suspende hasta que el WebView responda). */
+    private suspend fun evaluar(web: WebView, js: String): String? =
+        withTimeoutOrNull(8_000L) {
+            CompletableDeferred<String?>().also { espera ->
+                web.evaluateJavascript(js) { raw ->
+                    if (!espera.isCompleted) espera.complete(raw)
+                }
+            }.await()
+        }
+
+    private fun parseLista(raw: String?): List<String> {
+        val json = decodeJsString(raw) ?: return emptyList()
+        val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+    }
+
+    private fun parseEstado(raw: String?): Pair<List<String>, List<String>> {
+        val json = decodeJsString(raw) ?: return emptyList<String>() to emptyList()
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList<String>() to emptyList()
+        fun list(key: String): List<String> {
+            val arr = obj.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+        }
+        return list("frames") to list("streams")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
