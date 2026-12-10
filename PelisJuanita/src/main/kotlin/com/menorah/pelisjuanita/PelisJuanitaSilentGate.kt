@@ -238,10 +238,13 @@ internal object PelisJuanitaSilentGate {
                             request: WebResourceRequest,
                             errorResponse: WebResourceResponse,
                         ) {
-                            if (request.isForMainFrame) {
-                                PelisJuanitaVidsrcDiag.log(
-                                    "puerta: HTTP ${errorResponse.statusCode} en ${request.url}",
-                                )
+                            if (!request.isForMainFrame) return
+                            val status = errorResponse.statusCode
+                            PelisJuanitaVidsrcDiag.log("puerta: HTTP $status en ${request.url}")
+                            // 403/429/503: el origen rechaza la IP; esperar aquí sólo retrasa el aviso.
+                            if (status == 403 || status == 429 || status == 503) {
+                                PelisJuanitaVidsrcDiag.log("puerta: el origen rechaza la petición, se abandona")
+                                handler.post { finish(false) }
                             }
                         }
 

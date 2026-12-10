@@ -3,6 +3,8 @@ package com.menorah.pelisjuanita
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
@@ -348,6 +350,55 @@ internal object PelisJuanitaSettingsDialog {
                         "Automatizar la puerta con frecuencia puede hacer que el sitio marque tu IP.",
                 ),
             )
+
+            val gateStatus = TextView(activity).apply {
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                val padH = dp(16)
+                setPadding(padH, dp(2), padH, dp(6))
+            }
+            val gateTestBtn = Button(activity).apply {
+                text = "Probar ahora la verificación silenciosa"
+                setTextColor(Color.WHITE)
+            }
+            content.addView(gateTestBtn)
+            content.addView(gateStatus)
+            gateTestBtn.setOnClickListener {
+                val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+                val previousSink = PelisJuanitaVidsrcDiag.sink
+                PelisJuanitaVidsrcDiag.sink = { msg -> lines.add(msg) }
+                gateTestBtn.isEnabled = false
+                gateStatus.text = "Probando… (hasta 30 s)"
+                PelisJuanitaSilentGate.reset()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    val ok = runCatching {
+                        PelisJuanitaSilentGate.verify(
+                            activity.applicationContext,
+                            AndroidPelisJuanitaSessionStore(activity.applicationContext),
+                        )
+                    }.getOrDefault(false)
+                    val ms = android.os.SystemClock.elapsedRealtime() - started
+                    PelisJuanitaVidsrcDiag.sink = previousSink
+                    val trace = lines.joinToString("\n").ifBlank { "(sin traza)" }
+                    android.util.Log.i("PelisJuanita", "prueba puerta ok=$ok ms=$ms: $trace")
+                    withContext(Dispatchers.Main) {
+                        gateTestBtn.isEnabled = true
+                        gateStatus.text = if (ok) {
+                            "Verificación correcta en $ms ms: sesión guardada."
+                        } else {
+                            "No se pudo verificar en $ms ms. La traza está en el portapapeles."
+                        }
+                        runCatching {
+                            val clipboard = activity
+                                .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText("verificación pelisjuanita", trace),
+                            )
+                        }
+                    }
+                }
+            }
 
             // ---------------------------------------------------------------- 4. AES servidores
 
