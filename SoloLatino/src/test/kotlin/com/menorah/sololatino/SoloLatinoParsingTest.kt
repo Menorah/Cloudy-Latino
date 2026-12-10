@@ -528,6 +528,31 @@ class SoloLatinoParsingTest {
         assertFalse(SoloLatinoMarkup.isCloudflareChallenge(404, "no encontrado", null))
     }
 
+    // -------------------------------------------------------------- CSRF (Sanctum)
+
+    @Test
+    fun `el token CSRF se lee del meta de la pagina`() {
+        val doc = doc(
+            """<html><head><meta name="csrf-token" content="VCRewF8oLlSIhtx3UTKWbyerxlNHWiD5AuBgDQtJ">""" +
+                "</head><body></body></html>",
+        )
+        assertEquals("VCRewF8oLlSIhtx3UTKWbyerxlNHWiD5AuBgDQtJ", SoloLatinoMarkup.parseCsrfMeta(doc))
+    }
+
+    @Test
+    fun `sin meta CSRF no se inventa un token`() {
+        assertNull(SoloLatinoMarkup.parseCsrfMeta(doc("<html><head></head><body></body></html>")))
+        assertNull(SoloLatinoMarkup.parseCsrfMeta(doc("""<meta name="csrf-token" content="   ">""")))
+    }
+
+    @Test
+    fun `la cookie XSRF de Laravel se decodifica para la cabecera`() {
+        // Laravel guarda la cookie URL-encoded; la cabecera X-XSRF-TOKEN lleva el valor decodificado.
+        val raw = "eyJpdiI6IjAifQ%3D%3D"
+        assertEquals("eyJpdiI6IjAifQ==", SoloLatinoMarkup.decodeXsrfCookie(raw))
+        assertNull(SoloLatinoMarkup.decodeXsrfCookie("  "))
+    }
+
     @Test
     fun `el host se extrae para el reparto de extractores`() {
         assertEquals("player.pelisserieshoy.com", SoloLatinoMarkup.hostOf("https://player.pelisserieshoy.com/f/tt45368240?et=1"))

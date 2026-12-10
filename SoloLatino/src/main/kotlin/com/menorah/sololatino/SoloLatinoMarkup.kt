@@ -483,6 +483,10 @@ internal object SoloLatinoMarkup {
 
     // ------------------------------------------------------------------ varios
 
+    /** Token CSRF que Blade deja en la página (`<meta name="csrf-token">`). */
+    fun parseCsrfMeta(doc: Document): String? =
+        doc.selectFirst("meta[name=csrf-token]")?.attr("content")?.trim()?.ifBlank { null }
+
     fun hasNextPage(doc: Document): Boolean = doc.selectFirst("a[rel=next]") != null
 
     // ------------------------------------------------- player pelisserieshoy
