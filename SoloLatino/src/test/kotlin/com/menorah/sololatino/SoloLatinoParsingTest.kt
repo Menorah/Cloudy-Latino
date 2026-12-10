@@ -579,6 +579,36 @@ class SoloLatinoParsingTest {
         assertNull(SoloLatinoMarkup.decodeXsrfCookie("  "))
     }
 
+    // ------------------------------------------------- escudo X-SL-Render (app.js)
+
+    @Test
+    fun `el escudo X-SL-Render reproduce el sha256 del app js`() {
+        // Valores calculados con sha256("token:minuto:sololatino_render_shield_2026")[0..16],
+        // tal como hace `_slP(t)` del bundle del sitio.
+        assertEquals(
+            "119bfc3413b48c56",
+            SoloLatinoMarkup.renderShieldHeader("eyJpdiI6ImFiYyJ9", 29948858L),
+        )
+        assertEquals("b12905bc9ac6cf3d", SoloLatinoMarkup.renderShieldHeader("tok", 1L))
+        assertEquals(16, SoloLatinoMarkup.renderShieldHeader("tok", 1L).length)
+    }
+
+    @Test
+    fun `el minuto del escudo usa la hora del servidor`() {
+        // 2025-12-10T16:38:09Z en milisegundos, con el reloj local 1 s adelantado.
+        val now = 1_765_384_689_000L
+        assertEquals(now / 60_000L, SoloLatinoMarkup.epochMinute(now))
+        assertEquals(
+            (now - 914L) / 60_000L,
+            SoloLatinoMarkup.epochMinute(now, serverOffsetMs = -914L),
+        )
+        assertEquals(
+            -1_000L,
+            SoloLatinoMarkup.serverOffsetMs("Wed, 10 Dec 2025 16:38:08 GMT", now),
+        )
+        assertNull(SoloLatinoMarkup.serverOffsetMs(null, now))
+    }
+
     @Test
     fun `el host se extrae para el reparto de extractores`() {
         assertEquals("player.pelisserieshoy.com", SoloLatinoMarkup.hostOf("https://player.pelisserieshoy.com/f/tt45368240?et=1"))
