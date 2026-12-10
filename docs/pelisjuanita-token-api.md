@@ -237,3 +237,20 @@ películas caía al registro público y en series lanzaba el mensaje de verifica
   logcat.
 - El WebView se crea con la Activity viva si existe (algunos fabricantes exigen un contexto con
   tema) y la espera usa `Handler` en el hilo principal, nunca `Dispatchers.Main`.
+
+### Confirmación en dispositivo (v42)
+
+Traza real en un móvil con «Solo web» y la casilla silenciosa marcada, sesión borrada y CloudStream
+reiniciado:
+
+```
+puerta: abriendo …/inicio.php?redirect=%2Fmovies%2F (contexto MainActivity)
+captcha: leído 1820 (similitud 1,00, margen 0,18)
+puerta: relleno sent (intento 1)
+puerta: cargando …/movies/
+puerta: sesión capturada en …/movies/
+puerta: verificación silenciosa OK (intento #2)
+```
+
+La ficha abre sola, sin mensaje de verificación, en unos pocos segundos, y el WebView se destruye al
+terminar.
