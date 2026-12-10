@@ -54,38 +54,61 @@ internal object SoloLatinoWebView {
      */
     private const val JS = """
         (function(){
-          try{
-            var h = document.documentElement.outerHTML || '';
-            var t = (typeof window._t !== 'undefined' && window._t) ? String(window._t) : '';
-            var ifr = [];
-            var fs = document.querySelectorAll('iframe');
-            for (var i = 0; i < fs.length; i++) { if (fs[i].src) ifr.push(fs[i].src); }
-            var m = h.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
-            var v = document.querySelectorAll('video[src]');
-            for (var j = 0; j < v.length; j++) { m.push(v[j].src); }
-            return JSON.stringify({
-              url: location.href,
-              title: document.title || '',
-              len: h.length,
-              t: t,
-              ifr: ifr.slice(0, 5),
-              m3u8: m.slice(0, 5),
-              html: h.slice(0, 12000)
-            });
-          } catch (e) { return JSON.stringify({url:'', title:'', len:0, t:'', ifr:[], m3u8:[], html:'error: ' + e}); }
+          var out = {url: location.href, title: document.title || '', len: 0, t: '', ifr: [], m3u8: [], html: ''};
+          function collect(d, depth){
+            try{
+              var h = (d && d.documentElement) ? d.documentElement.outerHTML : '';
+              out.len += h.length;
+              if (!out.html && h) out.html = h.slice(0, 12000);
+              var m = h.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
+              out.m3u8 = out.m3u8.concat(m);
+              var fs = d.querySelectorAll('iframe');
+              for (var i = 0; i < fs.length; i++) {
+                if (fs[i].src) out.ifr.push(fs[i].src);
+                if (depth < 2) {
+                  var sd = null;
+                  try { sd = fs[i].contentDocument; } catch (e) { sd = null; }
+                  if (sd) collect(sd, depth + 1);
+                }
+              }
+              var w = d.defaultView;
+              if (w && w._t && !out.t) out.t = String(w._t);
+              var vids = d.querySelectorAll('video[src]');
+              for (var j = 0; j < vids.length; j++) out.m3u8.push(vids[j].src);
+            }catch(e){}
+          }
+          collect(document, 0);
+          out.m3u8 = out.m3u8.slice(0, 5);
+          out.ifr = out.ifr.slice(0, 5);
+          return JSON.stringify(out);
         })()
     """
 
+    private const val FRAME_HTML = """
+        <html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"></head>
+        <body style="margin:0;background:#000">
+        <iframe src="%s" allow="autoplay; fullscreen" allowfullscreen
+          style="width:100%%;height:100%%;border:0"></iframe>
+        </body></html>
+    """
+
+    /**
+     * @param framed carga la URL dentro de un iframe propio (con el origen del sitio como base).
+     *   Algunos reproductores (`embed69.org`) son *frame-busters*: si se abren como página
+     *   principal machacan el documento, pero dentro de un iframe sirven el player de verdad.
+     */
     suspend fun probe(
         url: String,
         referer: String? = null,
         timeoutMs: Long = 18_000L,
+        framed: Boolean = false,
     ): SoloWebProbe? {
         val context = SoloLatinoRuntime.context ?: run {
             SoloLatinoLog.log("webview: sin contexto, no se puede renderizar")
             return null
         }
-        return withContext(Dispatchers.Main) { render(context, url, referer, timeoutMs) }
+        return withContext(Dispatchers.Main) { render(context, url, referer, timeoutMs, framed) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -94,6 +117,7 @@ internal object SoloLatinoWebView {
         url: String,
         referer: String?,
         timeoutMs: Long,
+        framed: Boolean,
     ): SoloWebProbe? {
         val done = CompletableDeferred<String?>()
         val handler = Handler(Looper.getMainLooper())
@@ -157,7 +181,17 @@ internal object SoloLatinoWebView {
             )
             web.layout(0, 0, 1080, 1920)
 
-            web.loadUrl(url, referer?.let { mapOf("Referer" to it) } ?: emptyMap())
+            if (framed) {
+                val origin = runCatching { java.net.URI(url) }
+                    .getOrNull()
+                    ?.let { "${it.scheme}://${it.authority}/" }
+                    ?: url
+                val wrapper = FRAME_HTML.trimIndent().format(url)
+                SoloLatinoLog.log("webview: enmarcado en $origin")
+                web.loadDataWithBaseURL(origin, wrapper, "text/html", "UTF-8", origin)
+            } else {
+                web.loadUrl(url, referer?.let { mapOf("Referer" to it) } ?: emptyMap())
+            }
 
             val raw = withTimeoutOrNull(timeoutMs) { done.await() }
             if (raw == null) {
