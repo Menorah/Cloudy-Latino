@@ -72,6 +72,27 @@ Correcciones de la v7:
 - Las trazas añaden `enviadas=<n>` (cookies que salieron), la IV del token
   (`+token(eyJpdiI6…`) para saber si la página es la misma copia cacheada y el minuto rechazado.
 
+## v8: la ficha desapareció del log
+
+La v7 añadió cookies a los GET y el query único, y en el móvil la traza **se corta**: home y
+listados (`cf=HIT`), `GET /sanctum/csrf-cookie` con `XSRF-TOKEN,sololatinonet-session`… y nada más.
+No hay línea de la ficha ni del POST, así que la petición murió sin respuesta (timeout o reto de
+Cloudflare interceptado) y `loadLinks` acabó en «no responde». La v7 no registraba ese camino.
+
+Correcciones de la v8:
+
+- `siteGet` captura la excepción y deja `GET … -> ERROR <tipo>: <mensaje>`; también imprime el
+  `<title>` y si el cuerpo es un reto de Cloudflare (`bodyHint`).
+- Si la ficha falla con la sesión puesta, se repite **sin cookies** antes de rendirse.
+- Cabeceras de navegador completas (`Sec-Fetch-*`, `sec-ch-ua`, `Upgrade-Insecure-Requests`) y, en
+  el POST, las del `fetch` (`Sec-Fetch-Site: same-origin`, `Mode: cors`, `Dest: empty`, `Priority`):
+  un WAF que las eche en falta contesta 404/403 igual que un token inválido.
+- Primero se pide la ficha **tal cual** (lo que hace el navegador) y sólo tras un 404 se repite con
+  el query único; así el camino normal no se ensucia.
+- **Sondas de diagnóstico** (una vez por proceso, sólo si la API da 404):
+  `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
+  escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
+
 ## Cortesía con el sitio
 
 Todas las peticiones pasan por `SoloLatinoPoliteness` (una a la vez, 650 ms de separación) y la
