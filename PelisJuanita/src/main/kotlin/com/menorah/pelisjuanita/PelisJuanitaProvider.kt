@@ -522,8 +522,15 @@ class PelisJuanitaProvider internal constructor(
         val first = loadHomePage(page, request)
         if (first != null && first.items.any { it.list.isNotEmpty() }) return first
         if (page != 1) return first
-        delay(1_500)
-        return loadHomePage(page, request) ?: first
+        // Tres intentos con espera creciente: el 429 del backend suele durar unos segundos.
+        var best = first
+        for (waitMs in listOf(1_500L, 4_000L)) {
+            delay(waitMs)
+            val attempt = loadHomePage(page, request)
+            if (attempt != null && attempt.items.any { it.list.isNotEmpty() }) return attempt
+            if (attempt != null && best == null) best = attempt
+        }
+        return best
     }
 
     private suspend fun loadHomePage(page: Int, request: MainPageRequest): HomePageResponse? {
