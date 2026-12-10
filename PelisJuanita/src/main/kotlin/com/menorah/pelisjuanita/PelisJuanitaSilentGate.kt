@@ -160,6 +160,25 @@ internal object PelisJuanitaSilentGate {
                         finish(true)
                     }
 
+                    fun submitWhenReady(v: WebView, code: String) {
+                        val js = PelisJuanitaCaptchaGate.buildFillJs(code)
+                        fun attempt(tries: Int) {
+                            if (finished.get() || tries > 8) return
+                            v.post {
+                                v.evaluateJavascript(js) { raw ->
+                                    val state = raw?.trim()?.trim('"').orEmpty()
+                                    PelisJuanitaVidsrcDiag.log(
+                                        "puerta: relleno $state (intento ${tries + 1})",
+                                    )
+                                    if (state != "sent" && state != "skip") {
+                                        handler.postDelayed({ attempt(tries + 1) }, 400L)
+                                    }
+                                }
+                            }
+                        }
+                        attempt(0)
+                    }
+
                     runCatching {
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
@@ -201,17 +220,41 @@ internal object PelisJuanitaSilentGate {
                                 VERIFY_URL,
                             ) { code ->
                                 submits++
-                                v.post {
-                                    v.evaluateJavascript(
-                                        PelisJuanitaCaptchaGate.buildFillJs(code),
-                                        null,
-                                    )
-                                }
+                                submitWhenReady(v, code)
                             }
                         }
 
                         override fun onPageFinished(v: WebView, url: String?) {
+                            PelisJuanitaVidsrcDiag.log("puerta: página lista en ${url?.take(90)}")
                             persistIfVerified(url)
+                        }
+
+                        override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                            PelisJuanitaVidsrcDiag.log("puerta: cargando ${url?.take(90)}")
+                        }
+
+                        override fun onReceivedHttpError(
+                            v: WebView,
+                            request: WebResourceRequest,
+                            errorResponse: WebResourceResponse,
+                        ) {
+                            if (request.isForMainFrame) {
+                                PelisJuanitaVidsrcDiag.log(
+                                    "puerta: HTTP ${errorResponse.statusCode} en ${request.url}",
+                                )
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            v: WebView,
+                            request: WebResourceRequest,
+                            error: android.webkit.WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) {
+                                PelisJuanitaVidsrcDiag.log(
+                                    "puerta: error de red ${error.errorCode} en ${request.url}",
+                                )
+                            }
                         }
                     }
 
@@ -223,7 +266,16 @@ internal object PelisJuanitaSilentGate {
                     }
 
                     handler.postDelayed(poll, 800L)
-                    handler.postDelayed({ finish(false) }, GATE_TIMEOUT_MS)
+                    handler.postDelayed({
+                        val cookies = runCatching {
+                            PelisJuanitaVerificationDialog.collectSiteCookies(VERIFY_URL)
+                        }.getOrNull().orEmpty()
+                        PelisJuanitaVidsrcDiag.log(
+                            "puerta: timeout sin sesión (cookies=${cookies.take(90)}, " +
+                                "url=${runCatching { view.url }.getOrNull()?.take(80)})",
+                        )
+                        finish(false)
+                    }, GATE_TIMEOUT_MS)
 
                     PelisJuanitaVidsrcDiag.log(
                         "puerta: abriendo $VERIFY_URL " +
