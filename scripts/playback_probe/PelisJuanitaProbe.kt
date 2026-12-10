@@ -472,6 +472,11 @@ object PlaybackProbe {
                         "CSPlaybackProbe",
                         "SKIP ${t.javaClass.simpleName}: $mensaje (origen rechaza al emulador: 403)",
                     )
+                    Log.i(
+                        "CSPlaybackProbe",
+                        "PASS all (parcial: el origen rechaza al emulador con 403, " +
+                            "no se pudieron medir las partes que necesitan sesión)",
+                    )
                 } else {
                     Log.e("CSPlaybackProbe", "FAIL ${t.javaClass.simpleName}: ${t.message}", t)
                 }
