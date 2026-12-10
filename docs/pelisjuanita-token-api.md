@@ -215,7 +215,8 @@ dejaría de valer.
   defecto): `PelisJuanitaSilentGate` abre un WebView oculto **sólo cuando aparece la puerta**, la
   resuelve y guarda `PHPSESSID`, y el provider reintenta la petición que falló. Reglas:
   - una sola verificación a la vez (el resto espera el mismo resultado);
-  - como mucho un intento cada 45 s (cooldown);
+  - cooldown de 8 s entre intentos, para que recargar o reabrir un título reintente enseguida; cada
+    fallo seguido lo duplica (8, 16, 32, 60 s) y un acierto lo devuelve a 8 s;
   - timeout de 25 s y WebView destruido siempre al terminar;
   - el disparador es un `ErrorLoadingException` con el mensaje de verificación en
     `load`/`loadLinks`, nunca un 429 ni un fallo de red;
@@ -254,3 +255,11 @@ puerta: verificación silenciosa OK (intento #2)
 
 La ficha abre sola, sin mensaje de verificación, en unos pocos segundos, y el WebView se destruye al
 terminar.
+
+### Cooldown corto (v43)
+
+Con el cooldown fijo de 45 s, recargar o reabrir un título tras un intento fallido devolvía el
+resultado anterior sin reintentar. Ahora la espera es de 8 s y sólo crece cuando los intentos
+fallan de forma consecutiva (8 → 16 → 32 → 60 s), de modo que el caso normal —un fallo puntual de
+red o un captcha ilegible— se reintenta al momento sin martillear la puerta cuando el problema es
+persistente.

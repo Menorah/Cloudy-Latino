@@ -346,8 +346,9 @@ internal object PelisJuanitaSettingsDialog {
             content.addView(
                 bodyText(
                     "La verificación silenciosa abre un WebView oculto sólo cuando el sitio pide la " +
-                        "puerta, lo resuelve y sigue sola. Como mucho un intento cada 45 segundos. " +
-                        "Automatizar la puerta con frecuencia puede hacer que el sitio marque tu IP.",
+                        "puerta, lo resuelve y sigue sola. Al recargar reintenta enseguida (8 s); si " +
+                        "falla varias veces seguidas espera hasta un minuto. Automatizar la puerta " +
+                        "con mucha frecuencia puede hacer que el sitio marque tu IP.",
                 ),
             )
 
