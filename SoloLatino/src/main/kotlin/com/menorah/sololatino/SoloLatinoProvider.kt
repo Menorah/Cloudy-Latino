@@ -1,5 +1,6 @@
 package com.menorah.sololatino
 
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
@@ -27,6 +28,7 @@ import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import org.jsoup.nodes.Document
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +87,27 @@ class SoloLatinoProvider : MainAPI() {
         @Volatile
         var serverOffsetMs: Long = 0L
 
+        /**
+         * Cookies del sitio (`laravel_session`, `XSRF-TOKEN`, `cf_*`…). La API de reproductores es
+         * una ruta de Sanctum: Laravel compara el token CSRF contra el de **la sesión**, así que el
+         * POST tiene que llevar todas las cookies de la página, no sólo el token.
+         */
+        private val jar = ConcurrentHashMap<String, String>()
+
+        fun absorb(cookies: Map<String, String>?) {
+            cookies?.forEach { (name, value) ->
+                if (name.isNotBlank() && value.isNotBlank()) jar[name] = value
+            }
+        }
+
+        fun cookies(): Map<String, String> = jar.toMap()
+
+        fun xsrfRaw(): String? = jar["XSRF-TOKEN"]
+
+        fun forgetCsrf() {
+            jar.remove("XSRF-TOKEN")
+        }
+
         fun noteDateHeader(dateHeader: String?) {
             SoloLatinoMarkup.serverOffsetMs(dateHeader)?.let { serverOffsetMs = it }
         }
@@ -102,7 +125,10 @@ class SoloLatinoProvider : MainAPI() {
             interceptor = SiteSession.cloudflareKiller,
             timeout = timeout,
         )
-    }.also { SiteSession.noteDateHeader(it.headers["Date"]) }
+    }.also {
+        SiteSession.noteDateHeader(it.headers["Date"])
+        SiteSession.absorb(it.cookies)
+    }
 
     private data class CachedPage(
         val list: List<SearchResponse>,
@@ -331,58 +357,102 @@ class SoloLatinoProvider : MainAPI() {
 
     // ----------------------------------------------------------------- enlaces
 
+    private data class PlayerApiResult(
+        val url: String?,
+        val status: Int,
+        val detail: String,
+    )
+
     /**
-     * Resuelve el token de un botón de servidor contra la API del sitio.
-     * Reproduce el flujo del app.js: cabeceras JSON + `X-XSRF-TOKEN` (cookie de la
-     * página) + `X-SL-Render` (SHA-256 de `<token>:<minuto servidor>:<sal>`, 16 hex).
+     * Cabecera CSRF que espera el sitio. Su `app.js` usa Sanctum: si no hay cookie `XSRF-TOKEN`
+     * pide `GET /sanctum/csrf-cookie` antes de cada POST. Sin ese token Laravel contesta 419 y no
+     * se resuelve ningún servidor; de ahí el «Enlaces no encontrados».
      */
-    private suspend fun resolvePlayerServer(
-        server: SoloLatinoMarkup.SoloPlayerServer,
-        rawXsrf: String?,
+    private suspend fun csrfHeader(doc: Document?): Pair<String, String>? {
+        SiteSession.xsrfRaw()?.let { raw ->
+            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let { return "X-XSRF-TOKEN" to it }
+        }
+        runCatching { siteGet("$mainUrl/sanctum/csrf-cookie") }
+        SiteSession.xsrfRaw()?.let { raw ->
+            SoloLatinoMarkup.decodeXsrfCookie(raw)?.let { return "X-XSRF-TOKEN" to it }
+        }
+        // Último recurso: el token que Blade deja en el `<meta>` de la propia página.
+        doc?.let { SoloLatinoMarkup.parseCsrfMeta(it) }?.let { return "X-CSRF-TOKEN" to it }
+        return null
+    }
+
+    /**
+     * `POST /api/player-url` (o `/api/player-embed`) tal como lo hace el `app.js`:
+     * JSON, cabeceras `Accept`/`Origin`/`Referer`, `X-SL-Render` (SHA-256 de
+     * `<token>:<minuto servidor>:<sal>`, 16 hex) y **todas** las cookies de la sesión.
+     */
+    private suspend fun callPlayerApi(
+        endpoint: String,
+        token: String,
         pageUrl: String,
-    ): String? {
-        val token = server.token ?: return server.resolvedUrl
-
-        val xsrfHeader = SoloLatinoMarkup.decodeXsrfCookie(rawXsrf)
-
+        csrf: Pair<String, String>?,
+    ): PlayerApiResult {
         val epochMinute = SoloLatinoMarkup.epochMinute(
             System.currentTimeMillis(),
             SiteSession.serverOffsetMs,
         )
-        val shield = SoloLatinoMarkup.renderShieldHeader(token, epochMinute)
-
         val headers = buildMap {
             put("User-Agent", SoloLatinoMarkup.UA)
             put("Accept", "application/json")
+            put("Content-Type", "application/json")
             put("Origin", mainUrl)
             put("Referer", pageUrl)
             put("X-Requested-With", "XMLHttpRequest")
-            put("X-SL-Render", shield)
-            if (xsrfHeader != null) put("X-XSRF-TOKEN", xsrfHeader)
+            put("X-SL-Render", SoloLatinoMarkup.renderShieldHeader(token, epochMinute))
+            csrf?.let { put(it.first, it.second) }
         }
 
-        val cookies = rawXsrf?.let { mapOf("XSRF-TOKEN" to it) } ?: emptyMap()
-
-        val res = SoloLatinoPoliteness.around {
-            app.post(
-                "$mainUrl${server.endpoint}",
-                headers = headers,
-                cookies = cookies,
-                json = mapOf("t" to token),
-                referer = pageUrl,
-                timeout = 15L,
-            )
-        }
-        if (!res.isSuccessful) return null
-
-        return runCatching {
-            val node = SoloLatinoMarkup.JSON.readTree(res.text)
-            when {
-                node.has("url") -> node.get("url").asText().takeIf { it.startsWith("http") }
-                node.has("player_url") -> node.get("player_url").asText().takeIf { it.startsWith("http") }
-                else -> null
+        val res = runCatching {
+            SoloLatinoPoliteness.around {
+                app.post(
+                    "$mainUrl$endpoint",
+                    headers = headers,
+                    cookies = SiteSession.cookies(),
+                    json = mapOf("t" to token),
+                    referer = pageUrl,
+                    timeout = 15L,
+                )
             }
-        }.getOrNull() ?: server.resolvedUrl
+        }.getOrNull() ?: return PlayerApiResult(null, 0, "sin respuesta")
+
+        SiteSession.noteDateHeader(res.headers["Date"])
+        SiteSession.absorb(res.cookies)
+
+        val body = res.text.take(160).replace("\n", " ")
+        if (!res.isSuccessful) return PlayerApiResult(null, res.code, body)
+        val url = runCatching {
+            val node = SoloLatinoMarkup.JSON.readTree(res.text)
+            node.get("url")?.asText()?.takeIf { it.startsWith("http") }
+                ?: node.get("player_url")?.asText()?.takeIf { it.startsWith("http") }
+        }.getOrNull()
+        return PlayerApiResult(url, res.code, if (url == null) body else "ok")
+    }
+
+    /** Resuelve el token de un botón; reintenta una vez tras refrescar el token CSRF. */
+    private suspend fun resolvePlayerServer(
+        server: SoloLatinoMarkup.SoloPlayerServer,
+        doc: Document?,
+        pageUrl: String,
+    ): PlayerApiResult {
+        val token = server.token
+            ?: return PlayerApiResult(server.resolvedUrl, 0, "url directa")
+        var csrf = csrfHeader(doc)
+        var result = callPlayerApi(server.endpoint, token, pageUrl, csrf)
+        if (result.url == null) {
+            // Sesión caducada o token viejo: se refresca y se reintenta una sola vez.
+            SiteSession.forgetCsrf()
+            csrf = csrfHeader(doc)
+            if (csrf != null) {
+                val retry = callPlayerApi(server.endpoint, token, pageUrl, csrf)
+                if (retry.url != null || retry.status != result.status) result = retry
+            }
+        }
+        return result
     }
 
     override suspend fun loadLinks(
@@ -393,17 +463,31 @@ class SoloLatinoProvider : MainAPI() {
     ): Boolean {
         val resolvedUrl = SoloLatinoMarkup.resolveUrl(mainUrl, data)
 
-        val res = runCatching { siteGet(resolvedUrl) }.getOrNull() ?: return false
-        if (!res.isSuccessful) return false
+        val res = runCatching { siteGet(resolvedUrl) }.getOrNull()
+            ?: throw ErrorLoadingException("SoloLatino no responde; revisa tu conexión")
+        if (!res.isSuccessful) {
+            throw ErrorLoadingException("SoloLatino devolvió HTTP ${res.code} al abrir la ficha")
+        }
 
         val doc = res.document
         val servers = SoloLatinoMarkup.parsePlayerServers(doc)
-        if (servers.isEmpty()) return false
+        if (servers.isEmpty()) {
+            throw ErrorLoadingException("La ficha no trae servidores: el sitio cambió el reproductor")
+        }
 
         val emittedAny = AtomicBoolean(false)
+        val fallos = java.util.Collections.synchronizedList(mutableListOf<String>())
 
         servers.amap { server ->
-            val playerUrl = server.resolvedUrl ?: resolvePlayerServer(server, res.cookies["XSRF-TOKEN"], res.url)
+            val playerUrl = server.resolvedUrl ?: run {
+                val api = resolvePlayerServer(server, doc, res.url)
+                if (api.url == null) {
+                    val motivo = if (api.status > 0) "HTTP ${api.status}" else api.detail.ifBlank { "sin respuesta" }
+                    val extra = if (api.detail.isNotBlank() && api.detail != "ok" && motivo != api.detail) " · ${api.detail}" else ""
+                    fallos += "${server.label}: $motivo$extra"
+                }
+                api.url
+            }
             if (playerUrl.isNullOrBlank()) return@amap
 
             SoloLatinoExtractorDispatcher.extract(
@@ -419,7 +503,11 @@ class SoloLatinoProvider : MainAPI() {
             )
         }
 
-        return emittedAny.get()
+        if (!emittedAny.get()) {
+            val detalle = if (fallos.isEmpty()) "" else " — " + fallos.joinToString("; ").take(240)
+            throw ErrorLoadingException("El sitio no entregó enlaces$detalle")
+        }
+        return true
     }
 }
 

@@ -529,6 +529,57 @@ class SoloLatinoParsingTest {
     }
 
     @Test
+    fun `el iframe ya montado sirve de respaldo cuando la API falla`() {
+        val html = """
+            <div class="tab-panel" data-tab-panel="reproductores">
+              <div data-lang-group="mx">
+                <button data-server-btn data-player-token="tok-1">Principal</button>
+              </div>
+              <div class="player-wrap"><div id="player-frame">
+                <iframe src="https://player.pelisserieshoy.com/f/tt2210463?et=v1.123.abc"></iframe>
+              </div></div>
+            </div>
+        """.trimIndent()
+        val servers = SoloLatinoMarkup.parsePlayerServers(doc(html))
+        assertEquals(2, servers.size)
+        assertTrue(servers.any { it.token == "tok-1" })
+        assertTrue(servers.any { it.resolvedUrl == "https://player.pelisserieshoy.com/f/tt2210463?et=v1.123.abc" })
+    }
+
+    @Test
+    fun `un iframe de publicidad no se toma por reproductor`() {
+        val html = """
+            <div id="player-frame"><iframe src="https://ads.ejemplo.com/banner.html"></iframe></div>
+        """.trimIndent()
+        assertTrue(SoloLatinoMarkup.parsePlayerServers(doc(html)).isEmpty())
+    }
+
+    // -------------------------------------------------------------- CSRF (Sanctum)
+
+    @Test
+    fun `el token CSRF se lee del meta de la pagina`() {
+        val doc = doc(
+            """<html><head><meta name="csrf-token" content="VCRewF8oLlSIhtx3UTKWbyerxlNHWiD5AuBgDQtJ">""" +
+                "</head><body></body></html>",
+        )
+        assertEquals("VCRewF8oLlSIhtx3UTKWbyerxlNHWiD5AuBgDQtJ", SoloLatinoMarkup.parseCsrfMeta(doc))
+    }
+
+    @Test
+    fun `sin meta CSRF no se inventa un token`() {
+        assertNull(SoloLatinoMarkup.parseCsrfMeta(doc("<html><head></head><body></body></html>")))
+        assertNull(SoloLatinoMarkup.parseCsrfMeta(doc("""<meta name="csrf-token" content="   ">""")))
+    }
+
+    @Test
+    fun `la cookie XSRF de Laravel se decodifica para la cabecera`() {
+        // Laravel guarda la cookie URL-encoded; la cabecera X-XSRF-TOKEN lleva el valor decodificado.
+        val raw = "eyJpdiI6IjAifQ%3D%3D"
+        assertEquals("eyJpdiI6IjAifQ==", SoloLatinoMarkup.decodeXsrfCookie(raw))
+        assertNull(SoloLatinoMarkup.decodeXsrfCookie("  "))
+    }
+
+    @Test
     fun `el host se extrae para el reparto de extractores`() {
         assertEquals("player.pelisserieshoy.com", SoloLatinoMarkup.hostOf("https://player.pelisserieshoy.com/f/tt45368240?et=1"))
         assertEquals("embed69.org", SoloLatinoMarkup.hostOf("https://embed69.org/f/tt45368240"))
