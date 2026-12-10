@@ -405,11 +405,35 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
                 token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
             }
         }
+        // El player identifica a quien no es un navegador y redirige a google.com: un WebView real
+        // (mismo motor TLS/JS que Chrome) sí ve el reproductor y su DOM ya resuelto.
+        var streams: List<String> = emptyList()
         if (token == null) {
-            SoloLatinoLog.log("pelis: SIN token en la página (¿cambió el player?)")
-            SoloLatinoLog.log(
-                "pelis: excerpt=${pageRes?.text.orEmpty().replace(Regex("\\s+"), " ").take(500)}",
-            )
+            SoloLatinoLog.log("pelis: sin token por HTTP; se abre el player en un WebView")
+            val probe = SoloLatinoWebView.probe(url, referer)
+            token = probe?.token
+            streams = probe?.streams.orEmpty()
+            if (probe != null && token == null && streams.isEmpty()) {
+                SoloLatinoLog.log("pelis: webview excerpt=${probe.excerpt}")
+            }
+        }
+        if (streams.isNotEmpty()) {
+            SoloLatinoLog.log("pelis: streams del webview=${streams.size}")
+            for ((index, stream) in streams.withIndex()) {
+                val displayName = if (index == 0) name else "$name ${index + 1}"
+                SoloLatinoHls.emitHlsSafely(
+                    name,
+                    displayName,
+                    stream,
+                    "$base/",
+                    mapOf("Referer" to url, "Origin" to base),
+                    callback = callback,
+                )
+            }
+            return
+        }
+        if (token == null) {
+            SoloLatinoLog.log("pelis: SIN token ni stream (¿cambió el player?)")
             return
         }
         SoloLatinoLog.log("pelis: token=${token.take(14)}…")
@@ -539,7 +563,36 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             SoloLatinoLog.log(
                 "embed69: scripts=${doc.select("script[src]").map { it.attr("src").take(80) }.take(6)}",
             )
-            SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(500)}")
+            SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(300)}")
+
+            val probe = SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
+            if (probe != null) {
+                if (probe.streams.isNotEmpty()) {
+                    val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                    for ((index, stream) in probe.streams.withIndex()) {
+                        SoloLatinoHls.emitHlsSafely(
+                            name,
+                            if (index == 0) name else "$name ${index + 1}",
+                            stream,
+                            "$base/",
+                            headers,
+                            callback = callback,
+                        )
+                    }
+                    return
+                }
+                for (frame in probe.iframes) {
+                    SoloLatinoExtractorDispatcher.extract(
+                        url = SoloLatinoHttpDefaults.absolutize(base, frame),
+                        refererPageUrl = url,
+                        serverLabel = name,
+                        lang = "mx",
+                        subtitleCallback = subtitleCallback,
+                        callback = callback,
+                    )
+                }
+                if (probe.iframes.isEmpty()) SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+            }
             return
         }
         val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
