@@ -3,10 +3,9 @@ name: Volcado de sololatino (zip + páginas en vivo)
 # branch actual para poder analizarlos en local. Sólo se lanza a mano.
 on:
   workflow_dispatch:
-    inputs:
-      zip_url:
-        description: URL del ZIP
-        required: true
+  push:
+    branches: ['arena/**', main]
+    paths: ['sololatino-dump-trigger']
 permissions:
   contents: write
 jobs:
@@ -23,6 +22,9 @@ jobs:
           ZIP_URL: ${{ inputs.zip_url }}
         run: |
           set -e
+          # La URL del zip se lee del archivo disparador (workflow_dispatch es opcional).
+          if [ -z "${ZIP_URL:-}" ]; then ZIP_URL=$(tr -d '\n\r ' < sololatino-dump-trigger); fi
+          echo "zip=$ZIP_URL"
           mkdir -p sololatino-dump/zip
           code=0
           curl -fL --retry 2 --max-time 180 -A "Mozilla/5.0" "$ZIP_URL" -o /tmp/sl.zip || code=$?
