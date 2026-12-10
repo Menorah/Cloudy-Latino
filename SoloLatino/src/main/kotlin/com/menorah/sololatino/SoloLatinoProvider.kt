@@ -63,6 +63,10 @@ internal object SoloLatinoLog {
  *  - **Resolución perezosa de servidores**: solo se llama a `/api/player-url` cuando el
  *    usuario pide enlaces, y únicamente para los servidores visibles del episodio.
  */
+private const val THROTTLED_HINT =
+    "SoloLatino no responde: el sitio está limitando las peticiones (timeout). " +
+        "Espera 1-2 minutos o cambia de red (modo avión 10 s) y reintenta."
+
 class SoloLatinoProvider : MainAPI() {
     override var mainUrl = SoloLatinoMarkup.DEFAULT_MAIN_URL
     override var name = "SoloLatino"
@@ -75,8 +79,8 @@ class SoloLatinoProvider : MainAPI() {
         TvType.AsianDrama,
     )
 
-    override val getMainPageTimeoutMs: Long? = 45_000L
-    override val searchTimeoutMs: Long? = 45_000L
+    override val getMainPageTimeoutMs: Long? = 30_000L
+    override val searchTimeoutMs: Long? = 30_000L
     override val loadTimeoutMs: Long? = 30_000L
     override val loadLinksTimeoutMs: Long? = 60_000L
 
@@ -155,6 +159,7 @@ class SoloLatinoProvider : MainAPI() {
                 interceptor = if (useInterceptor) SiteSession.cloudflareKiller else null,
                 timeout = timeout,
             ).also {
+                SoloLatinoPoliteness.noteSuccess()
                 SiteSession.noteDateHeader(it.headers["Date"])
                 SiteSession.absorb(it.cookies)
                 SoloLatinoLog.log(
@@ -165,6 +170,11 @@ class SoloLatinoProvider : MainAPI() {
                 )
             }
         } catch (t: Throwable) {
+            if (t is java.io.InterruptedIOException || t is java.net.SocketTimeoutException ||
+                t is java.net.UnknownHostException
+            ) {
+                SoloLatinoPoliteness.noteTimeout()
+            }
             // Sin esta traza un timeout o un reto de Cloudflare se pierde: la petición nunca llega
             // a registrar respuesta y el usuario sólo ve «Enlaces no encontrados».
             SoloLatinoLog.log(
@@ -174,6 +184,13 @@ class SoloLatinoProvider : MainAPI() {
             throw t
         }
     }
+
+    /**
+     * Cuando la petición muere por timeout y ya llevamos varios seguidos, es que Cloudflare está
+     * tirando la conexión: mejor decirlo con todas las letras que dejar un «Timed out» de 30 s.
+     */
+    private fun paginaCaida(t: Throwable): Throwable =
+        if (SoloLatinoPoliteness.throttled) ErrorLoadingException(THROTTLED_HINT) else t
 
     private data class CachedPage(
         val list: List<SearchResponse>,
@@ -245,8 +262,8 @@ class SoloLatinoProvider : MainAPI() {
             if (cached != null && System.currentTimeMillis() - cached.fetchedAtMs < SoloLatinoPoliteness.HOME_CACHE_TTL_MS) {
                 return newHomePageResponse(request, cached.list, hasNext = cached.hasNext)
             }
-            val res = runCatching { siteGet("$mainUrl/") }.getOrNull()
-                ?: return newHomePageResponse(request, emptyList(), hasNext = false)
+            val res = runCatching { siteGet("$mainUrl/", timeout = 12L) }
+                .getOrElse { t -> throw paginaCaida(t) }
             if (!res.isSuccessful) return newHomePageResponse(request, emptyList(), hasNext = false)
             val doc = res.document
             val episodes = SoloLatinoMarkup.parseHomeEpisodes(doc).map { it.toSearchResponse() }
@@ -265,8 +282,7 @@ class SoloLatinoProvider : MainAPI() {
             }
         }
 
-        val res = runCatching { siteGet(targetUrl) }.getOrNull()
-            ?: return newHomePageResponse(request, emptyList(), hasNext = false)
+        val res = runCatching { siteGet(targetUrl, timeout = 12L) }.getOrElse { t -> throw paginaCaida(t) }
         if (!res.isSuccessful) return newHomePageResponse(request, emptyList(), hasNext = false)
 
         val doc = res.document
@@ -547,84 +563,6 @@ class SoloLatinoProvider : MainAPI() {
         return result
     }
 
-    /** El diagnóstico se lanza una sola vez por proceso. */
-    private val apiDiagnosed = AtomicBoolean(false)
-
-    /**
-     * Cuando la API contesta 404 no se sabe si el problema es el token, el escudo, la sesión o la
-     * propia ruta. Estas sondas lo separan de un vistazo en el log:
-     *
-     *  - `GET /api/player-url` → **405** si la ruta existe (sólo admite POST), **404** si no existe.
-     *  - `POST {}` sin token → **422** de validación si la ruta y el CSRF están bien.
-     *  - `POST` con token y sin escudo → si funciona, el escudo sobra; si sigue 404, no es el escudo.
-     *  - `POST /api/player-embed` con el mismo token → el endpoint de los embeds perezosos.
-     */
-    private suspend fun diagnoseApi(pageUrl: String, token: String, csrf: Pair<String, String>?) {
-        if (!apiDiagnosed.compareAndSet(false, true)) return
-        SoloLatinoLog.log("diag: la API da 404; se prueban variantes para localizar la pared")
-
-        suspend fun probe(
-            label: String,
-            method: String,
-            endpoint: String,
-            json: Map<String, String>?,
-            shield: Boolean,
-        ) {
-            val headers = buildMap {
-                putAll(SoloLatinoMarkup.apiHeaders)
-                put("User-Agent", SoloLatinoMarkup.UA)
-                put("Accept", "application/json")
-                put("Origin", mainUrl)
-                put("Referer", pageUrl)
-                if (json != null) put("Content-Type", "application/json")
-                if (shield) {
-                    put(
-                        "X-SL-Render",
-                        SoloLatinoMarkup.renderShieldHeader(
-                            token,
-                            SoloLatinoMarkup.epochMinute(
-                                System.currentTimeMillis(),
-                                SiteSession.serverOffsetMs,
-                            ),
-                        ),
-                    )
-                }
-                csrf?.let { put(it.first, it.second) }
-            }
-            val res = runCatching {
-                SoloLatinoPoliteness.around {
-                    if (method == "GET") {
-                        app.get(
-                            "$mainUrl$endpoint",
-                            headers = headers,
-                            cookies = SiteSession.cookies(),
-                            referer = pageUrl,
-                            timeout = 12L,
-                        )
-                    } else {
-                        app.post(
-                            "$mainUrl$endpoint",
-                            headers = headers,
-                            cookies = SiteSession.cookies(),
-                            json = json ?: emptyMap<String, String>(),
-                            referer = pageUrl,
-                            timeout = 12L,
-                        )
-                    }
-                }
-            }.getOrElse { t ->
-                SoloLatinoLog.log("diag $label -> ERROR ${t.javaClass.simpleName}: ${t.message?.take(110)}")
-                return
-            }
-            SoloLatinoLog.log("diag $label -> ${res.code} ${res.text.take(160).replace("\n", " ")}")
-        }
-
-        probe("GET /api/player-url (405 = existe)", "GET", "/api/player-url", null, false)
-        probe("POST {} sin token", "POST", "/api/player-url", emptyMap(), false)
-        probe("POST token sin escudo", "POST", "/api/player-url", mapOf("t" to token), false)
-        probe("POST /api/player-embed", "POST", "/api/player-embed", mapOf("t" to token), true)
-    }
-
     /**
      * Añade un parámetro único a la URL. Cloudflare ignoraba `Cache-Control: no-cache` y seguía
      * sirviendo la ficha desde su caché (`cf=HIT age=…`); con un query distinto la clave de caché
@@ -647,8 +585,6 @@ class SoloLatinoProvider : MainAPI() {
 
         val emittedAny = AtomicBoolean(false)
         val fallos = java.util.Collections.synchronizedList(mutableListOf<String>())
-
-        var primer404: Pair<String, String>? = null
 
         suspend fun attempt(bust: Boolean): Pair<Boolean, Boolean> {
             // Primero se pide la ficha tal cual (como el navegador). Si su API contesta 404, se
@@ -692,10 +628,7 @@ class SoloLatinoProvider : MainAPI() {
             servers.amap { server ->
                 val playerUrl = server.resolvedUrl ?: run {
                     val api = resolvePlayerServer(server, doc, res.url)
-                    if (api.status == 404) {
-                        sawNotFound = true
-                        if (primer404 == null) server.token?.let { primer404 = it to res.url }
-                    }
+                    if (api.status == 404) sawNotFound = true
                     if (api.url == null) {
                         val motivo = if (api.status > 0) "HTTP ${api.status}" else api.detail.ifBlank { "sin respuesta" }
                         val extra = if (api.detail.isNotBlank() && api.detail != "ok" && motivo != api.detail) {
@@ -729,7 +662,6 @@ class SoloLatinoProvider : MainAPI() {
         // Un 404 en la API puede ser un token emitido para otra sesión (página cacheada por
         // Cloudflare): antes de reintentar se sondean las variantes para saber dónde está la pared.
         if (!okFirst && notFound) {
-            primer404?.let { (token, page) -> diagnoseApi(page, token, csrfHeader(null)) }
             SoloLatinoLog.log("reintento: la API dio 404, se pide la ficha esquivando la caché")
             fallos.clear()
             attempt(bust = true)
@@ -754,14 +686,34 @@ class SoloLatinoProvider : MainAPI() {
 internal object SoloLatinoPoliteness {
     const val HOME_CACHE_TTL_MS = 10L * 60L * 1000L
 
-    private const val MIN_DELAY_MS = 650L
+    private const val MIN_DELAY_MS = 1_200L
+
+    /** Cuando el sitio deja de responder se baja el ritmo antes de insistir. */
+    private const val SLOW_DELAY_MS = 2_600L
+
     private val mutex = Mutex()
 
     @Volatile
     private var lastRequestAtMs = 0L
 
+    @Volatile
+    private var timeoutStreak = 0
+
+    fun noteTimeout() {
+        timeoutStreak += 1
+    }
+
+    fun noteSuccess() {
+        timeoutStreak = 0
+    }
+
+    val throttled: Boolean get() = timeoutStreak >= 2
+
     suspend fun <T> around(block: suspend () -> T): T = mutex.withLock {
-        val wait = lastRequestAtMs + MIN_DELAY_MS - System.currentTimeMillis()
+        // Tras un timeout se espera más: Cloudflare responde tirando la conexión cuando considera
+        // que el cliente abusa, y volver a la misma velocidad sólo alarga el bloqueo.
+        val spacing = if (timeoutStreak > 0) SLOW_DELAY_MS else MIN_DELAY_MS
+        val wait = lastRequestAtMs + spacing - System.currentTimeMillis()
         if (wait > 0) delay(wait)
         try {
             block()

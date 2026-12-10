@@ -361,10 +361,7 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         val base = SoloLatinoHttpDefaults.hostBaseUrl(url, mainUrl)
         // La navegación lleva el Referer de la ficha (como Chrome); el `Referer` del propio
         // reproductor sólo se usa en los POST de `/s.php`, que es desde donde los manda su JS.
-        val pageHeaders = mapOf(
-            "User-Agent" to SoloLatinoHttpDefaults.UA,
-            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        )
+        val pageHeaders = SoloLatinoMarkup.navigationHeaders(crossSite = true)
         val headers = mapOf(
             "User-Agent" to SoloLatinoHttpDefaults.UA,
             "Accept" to "application/json, text/plain, */*",
@@ -373,22 +370,46 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         )
 
         SoloLatinoLog.log("pelis: GET ${url.take(120)} referer=${referer?.take(80) ?: "-"}")
-        val pageRes = runCatching {
-            app.get(url, referer = referer ?: "$base/", headers = pageHeaders, timeout = 15L)
+        suspend fun pedir(cookies: Map<String, String>) = runCatching {
+            app.get(
+                url,
+                referer = referer ?: "$base/",
+                headers = pageHeaders,
+                cookies = cookies,
+                timeout = 15L,
+            )
         }.getOrNull()
+
+        var pageRes = pedir(emptyMap())
         if (pageRes == null) {
             SoloLatinoLog.log("pelis: la página no respondió")
             return
         }
         SoloLatinoLog.log(
-            "pelis: page ${pageRes.code} bytes=${pageRes.text.length} " +
+            "pelis: page ${pageRes.code} bytes=${pageRes.text.length} final=${pageRes.url.take(90)} " +
                 SoloLatinoMarkup.bodyHint(pageRes.text),
         )
         if (!pageRes.isSuccessful) return
 
-        val token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
+        var token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
+        if (token == null && pageRes.cookies.isNotEmpty()) {
+            // Algunos players sólo pintan el reproductor cuando vuelven las cookies de la primera
+            // visita (sesión de Cloudflare incluida): segundo intento con ellas.
+            SoloLatinoLog.log("pelis: sin token, reintento con cookies=${pageRes.cookies.keys}")
+            pageRes = pedir(pageRes.cookies)
+            if (pageRes != null) {
+                SoloLatinoLog.log(
+                    "pelis: page2 ${pageRes.code} bytes=${pageRes.text.length} final=${pageRes.url.take(90)} " +
+                        SoloLatinoMarkup.bodyHint(pageRes.text),
+                )
+                token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
+            }
+        }
         if (token == null) {
             SoloLatinoLog.log("pelis: SIN token en la página (¿cambió el player?)")
+            SoloLatinoLog.log(
+                "pelis: excerpt=${pageRes?.text.orEmpty().replace(Regex("\\s+"), " ").take(500)}",
+            )
             return
         }
         SoloLatinoLog.log("pelis: token=${token.take(14)}…")
@@ -489,7 +510,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             app.get(
                 url,
                 referer = referer ?: SoloLatinoMarkup.DEFAULT_MAIN_URL,
-                headers = mapOf("User-Agent" to SoloLatinoHttpDefaults.UA),
+                headers = SoloLatinoMarkup.navigationHeaders(crossSite = true),
                 timeout = 15L,
             )
         }.getOrNull()
@@ -498,7 +519,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             return
         }
         SoloLatinoLog.log(
-            "embed69: page ${res.code} bytes=${res.text.length} " +
+            "embed69: page ${res.code} bytes=${res.text.length} final=${res.url.take(90)} " +
                 SoloLatinoMarkup.bodyHint(res.text),
         )
         if (!res.isSuccessful) return
@@ -507,6 +528,18 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
         val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim()
         if (inner.isNullOrBlank()) {
             SoloLatinoLog.log("embed69: SIN iframe en la página")
+            // El player moderno no deja iframe: monta la config cifrada (F7) en un JSON y la
+            // descifra su JS. Si la reconocemos, se emite el stream directamente.
+            val node = SoloLatinoVoeDecoder.extractPayloadFromHtml(res.text)
+            SoloLatinoLog.log("embed69: payload=${node != null}")
+            if (node != null) {
+                emitirPayload(node, base, subtitleCallback, callback, nombre = name)
+                return
+            }
+            SoloLatinoLog.log(
+                "embed69: scripts=${doc.select("script[src]").map { it.attr("src").take(80) }.take(6)}",
+            )
+            SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(500)}")
             return
         }
         val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
@@ -519,6 +552,42 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             lang = "mx",
             subtitleCallback = subtitleCallback,
             callback = callback,
+        )
+    }
+}
+
+/**
+ * Emite los enlaces de una configuración descifrada (`source`, `file`, `direct_access_url`…).
+ * La usan embed69 y los espejos de VOE cuando el JSON trae el stream directamente.
+ */
+internal suspend fun emitirPayload(
+    node: JsonNode,
+    base: String,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit,
+    nombre: String = "Server",
+) {
+    for (cap in node.path("captions")) {
+        val capUrl = cap.path("file").asText("").trim()
+        val label = cap.path("label").asText("Español").trim()
+        if (capUrl.startsWith("http")) subtitleCallback(newSubtitleFile(lang = label, url = capUrl))
+    }
+    val hls = listOf("source", "file", "hls", "src")
+        .firstNotNullOfOrNull { k -> node.path(k).asText("").trim().takeIf { it.startsWith("http") } }
+    val mp4 = listOf("direct_access_url", "mp4", "url")
+        .firstNotNullOfOrNull { k -> node.path(k).asText("").trim().takeIf { it.startsWith("http") } }
+        ?.takeIf { it != hls }
+    SoloLatinoLog.log("payload: hls=${hls?.take(90)} mp4=${mp4?.take(90)}")
+    val headers = mapOf("Referer" to "$base/", "Origin" to base, "User-Agent" to SoloLatinoHttpDefaults.UA)
+    if (hls != null) {
+        SoloLatinoHls.emitHlsSafely(nombre, nombre, hls, "$base/", headers, callback = callback)
+    }
+    if (mp4 != null) {
+        callback(
+            newExtractorLink(nombre, "$nombre MP4", mp4, ExtractorLinkType.VIDEO) {
+                this.referer = "$base/"
+                this.headers = headers
+            },
         )
     }
 }

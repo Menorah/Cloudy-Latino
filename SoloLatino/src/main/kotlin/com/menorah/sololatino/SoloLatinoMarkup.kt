@@ -69,6 +69,14 @@ internal object SoloLatinoMarkup {
         "Sec-Fetch-Dest" to "empty",
     )
 
+    /** Cabeceras de una navegación del navegador (seguir un enlace desde la ficha). */
+    fun navigationHeaders(crossSite: Boolean = true): Map<String, String> = defaultHeaders + mapOf(
+        "Sec-Fetch-Site" to if (crossSite) "cross-site" else "same-origin",
+        "Sec-Fetch-Mode" to "navigate",
+        "Sec-Fetch-User" to "?1",
+        "Sec-Fetch-Dest" to "document",
+    )
+
     enum class SoloCardKind { MOVIE, SERIES, ANIME, DORAMA }
 
     data class SoloCard(
