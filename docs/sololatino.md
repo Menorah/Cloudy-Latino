@@ -49,6 +49,29 @@ Correcciones de la v4:
 - Si no sale ningún enlace, el error dice el motivo (`HTTP 419 · <cuerpo>`) en vez de un mensaje
   genérico, para poder diagnosticar desde el móvil.
 
+## El 404 del escudo (v5 → v7)
+
+Con la sesión y el CSRF en orden, la API seguía contestando **404** con cuerpo `{"message": ""}`.
+Lo que descartó el volcado de trazas y la lectura del bundle nuevo del sitio:
+
+- `Cache-Control: no-cache` **no** esquiva Cloudflare: las fichas seguían llegando con
+  `cf-cache-status: HIT` y `age` de hasta 27 h, con los mismos `data-player-token` para todos
+  (misma IV del payload cifrado). Un token emitido para otra sesión no vale: Laravel contesta 404.
+- El escudo `X-SL-Render` es exactamente el `sha256` esperado (comprobado contra `_slP`/`_slH`
+  del bundle); el fallo no era la sal ni el formato, sino **qué minuto** y **con qué sesión**.
+
+Correcciones de la v7:
+
+- Las **cookies viajan también en los GET** (`app.get(..., cookies = jar)`). El sitio usa una regla
+  de Cloudflare del tipo *bypass cache on cookie*: sin `sololatinonet-session` la ficha sale de la
+  caché; con ella, el origen la vuelve a renderizar para nuestra sesión.
+- La ficha se pide con un **query único** (`?sl=<epoch>`): la clave de caché cambia y la respuesta
+  es un `MISS` del origen, no un `HIT` ajeno.
+- El POST prueba el **minuto anterior, el actual y el siguiente** (el borde del minuto puede caer
+  entre la ficha y la resolución); ante 419 refresca el CSRF y repite el mismo minuto.
+- Las trazas añaden `enviadas=<n>` (cookies que salieron), la IV del token
+  (`+token(eyJpdiI6…`) para saber si la página es la misma copia cacheada y el minuto rechazado.
+
 ## Cortesía con el sitio
 
 Todas las peticiones pasan por `SoloLatinoPoliteness` (una a la vez, 650 ms de separación) y la

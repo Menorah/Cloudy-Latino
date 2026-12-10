@@ -132,6 +132,7 @@ class SoloLatinoProvider : MainAPI() {
         timeout: Long = 15L,
         fresh: Boolean = false,
     ) = SoloLatinoPoliteness.around {
+        val jar = SiteSession.cookies()
         val headers = if (fresh) {
             SoloLatinoMarkup.defaultHeaders + mapOf(
                 "Cache-Control" to "no-cache",
@@ -140,10 +141,14 @@ class SoloLatinoProvider : MainAPI() {
         } else {
             SoloLatinoMarkup.defaultHeaders
         }
+        // Las cookies viajan también en los GET: el sitio tiene una regla de Cloudflare del tipo
+        // «bypass cache on cookie» y, sin `sololatinonet-session`, la ficha sale de la caché con
+        // tokens de otra sesión (la API responde después 404).
         app.get(
             url,
             referer = referer,
             headers = headers,
+            cookies = jar,
             interceptor = SiteSession.cloudflareKiller,
             timeout = timeout,
         )
@@ -152,7 +157,8 @@ class SoloLatinoProvider : MainAPI() {
         SiteSession.absorb(it.cookies)
         SoloLatinoLog.log(
             "GET ${url.take(120)} -> ${it.code} bytes=${it.text.length} " +
-                "cookies=${it.cookies.keys.joinToString(",")} " +
+                "enviadas=${SiteSession.cookies().size} " +
+                "set-cookies=${it.cookies.keys.joinToString(",")} " +
                 "cf=${it.headers["cf-cache-status"] ?: "-"} age=${it.headers["age"] ?: "-"}",
         )
     }
@@ -442,8 +448,9 @@ class SoloLatinoProvider : MainAPI() {
         token: String,
         pageUrl: String,
         csrf: Pair<String, String>?,
+        requestedMinute: Long? = null,
     ): PlayerApiResult {
-        val epochMinute = SoloLatinoMarkup.epochMinute(
+        val epochMinute = requestedMinute ?: SoloLatinoMarkup.epochMinute(
             System.currentTimeMillis(),
             SiteSession.serverOffsetMs,
         )
@@ -489,7 +496,12 @@ class SoloLatinoProvider : MainAPI() {
         return PlayerApiResult(url, res.code, if (url == null) body else "ok")
     }
 
-    /** Resuelve el token de un botón; reintenta una vez tras refrescar el token CSRF. */
+    /**
+     * Resuelve el token de un botón. `X-SL-Render` lleva el **minuto** del servidor: si el borde
+     * del minuto cae entre la ficha y el POST (o el reloj del móvil va algo desfasado) el escudo
+     * falla y la API contesta 404 con `{"message": ""}`. Por eso se prueban el minuto anterior y el
+     * siguiente; ante 419 se refresca el token CSRF y se reintenta el mismo minuto.
+     */
     private suspend fun resolvePlayerServer(
         server: SoloLatinoMarkup.SoloPlayerServer,
         doc: Document?,
@@ -497,18 +509,37 @@ class SoloLatinoProvider : MainAPI() {
     ): PlayerApiResult {
         val token = server.token
             ?: return PlayerApiResult(server.resolvedUrl, 0, "url directa")
+
         var csrf = csrfHeader(doc)
-        var result = callPlayerApi(server.endpoint, token, pageUrl, csrf)
-        if (result.url == null) {
-            // Sesión caducada o token viejo: se refresca y se reintenta una sola vez.
-            SiteSession.forgetCsrf()
-            csrf = csrfHeader(doc)
-            if (csrf != null) {
-                val retry = callPlayerApi(server.endpoint, token, pageUrl, csrf)
-                if (retry.url != null || retry.status != result.status) result = retry
+        val baseMinute = SoloLatinoMarkup.epochMinute(
+            System.currentTimeMillis(),
+            SiteSession.serverOffsetMs,
+        )
+        var result = PlayerApiResult(null, 0, "sin intento")
+
+        for (minute in longArrayOf(baseMinute - 1, baseMinute, baseMinute + 1)) {
+            var attempt = callPlayerApi(server.endpoint, token, pageUrl, csrf, minute)
+            if (attempt.url == null && (attempt.status == 419 || attempt.status == 401)) {
+                // Sesión caducada: se pide un token CSRF nuevo y se repite este mismo minuto.
+                SiteSession.forgetCsrf()
+                csrf = csrfHeader(doc)
+                if (csrf != null) attempt = callPlayerApi(server.endpoint, token, pageUrl, csrf, minute)
             }
+            result = attempt
+            if (attempt.url != null || attempt.status != 404) return attempt
+            SoloLatinoLog.log("escudo: minuto $minute rechazado, se prueba otro")
         }
         return result
+    }
+
+    /**
+     * Añade un parámetro único a la URL. Cloudflare ignoraba `Cache-Control: no-cache` y seguía
+     * sirviendo la ficha desde su caché (`cf=HIT age=…`); con un query distinto la clave de caché
+     * también cambia y el origen vuelve a renderizar la página para **nuestra** sesión.
+     */
+    private fun cacheBust(url: String): String {
+        val sep = if (url.contains('?')) '&' else '?'
+        return "$url${sep}sl=${System.currentTimeMillis()}"
     }
 
     override suspend fun loadLinks(
@@ -525,7 +556,10 @@ class SoloLatinoProvider : MainAPI() {
         val fallos = java.util.Collections.synchronizedList(mutableListOf<String>())
 
         suspend fun attempt(fresh: Boolean): Pair<Boolean, Boolean> {
-            val res = runCatching { siteGet(resolvedUrl, fresh = fresh) }.getOrNull()
+            // La ficha se pide con query único (para esquivar la caché de Cloudflare) y con la
+            // sesión ya abierta, de modo que los `data-player-token` se emitan para ella.
+            val target = if (fresh) cacheBust(resolvedUrl) else resolvedUrl
+            val res = runCatching { siteGet(target, fresh = fresh) }.getOrNull()
                 ?: throw ErrorLoadingException("SoloLatino no responde; revisa tu conexión")
             if (!res.isSuccessful) {
                 throw ErrorLoadingException("SoloLatino devolvió HTTP ${res.code} al abrir la ficha")
@@ -536,7 +570,8 @@ class SoloLatinoProvider : MainAPI() {
             SoloLatinoLog.log(
                 "ficha ${res.url.take(110)} fresh=$fresh servidores=${servers.size} " +
                     servers.joinToString(" | ") {
-                        "${it.label}[${it.lang}]" + if (it.token != null) "+token" else "+url"
+                        "${it.label}[${it.lang}]" +
+                            if (it.token != null) "+token(${it.token.take(18)}…)" else "+url"
                     },
             )
             // Extracto del bloque de reproductor: sirve para ver si el sitio añadió algún atributo
