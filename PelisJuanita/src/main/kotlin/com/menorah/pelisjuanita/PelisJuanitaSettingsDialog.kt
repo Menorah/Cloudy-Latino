@@ -320,6 +320,35 @@ internal object PelisJuanitaSettingsDialog {
             }
             content.addView(adultCheck)
 
+            // ---------------------------------------------------------------- 3c. Verificación
+
+            content.addView(sectionLabel("VERIFICACIÓN DE LA PUERTA"))
+            val captchaAutoCheck = CheckBox(activity).apply {
+                text = "Resolver el captcha automáticamente en el verificador"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isChecked = PelisJuanitaPreferences.captchaAuto(activity)
+                val padH = dp(16)
+                setPadding(padH, dp(4), padH, dp(4))
+            }
+            content.addView(captchaAutoCheck)
+            val captchaSilentCheck = CheckBox(activity).apply {
+                text = "Verificar sin abrir el verificador cuando haga falta"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isChecked = PelisJuanitaPreferences.captchaSilent(activity)
+                val padH = dp(16)
+                setPadding(padH, dp(4), padH, dp(4))
+            }
+            content.addView(captchaSilentCheck)
+            content.addView(
+                bodyText(
+                    "La verificación silenciosa abre un WebView oculto sólo cuando el sitio pide la " +
+                        "puerta, lo resuelve y sigue sola. Como mucho un intento cada 45 segundos. " +
+                        "Automatizar la puerta con frecuencia puede hacer que el sitio marque tu IP.",
+                ),
+            )
+
             // ---------------------------------------------------------------- 4. AES servidores
 
             content.addView(sectionLabel("CIFRADO DE SERVIDORES (AES)"))
@@ -447,6 +476,9 @@ internal object PelisJuanitaSettingsDialog {
                 val config = collectConfig()
                 appApi.saveConfig(config)
                 PelisJuanitaPreferences.setShowAdult(activity, adultCheck.isChecked)
+                PelisJuanitaPreferences.setCaptchaAuto(activity, captchaAutoCheck.isChecked)
+                PelisJuanitaPreferences.setCaptchaSilent(activity, captchaSilentCheck.isChecked)
+                PelisJuanitaSilentGate.reset()
                 if (!silent) {
                     Toast.makeText(activity, "Ajustes guardados", Toast.LENGTH_SHORT).show()
                 }

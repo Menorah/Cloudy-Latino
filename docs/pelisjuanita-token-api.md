@@ -190,3 +190,33 @@ Si la IP ya quedó marcada, es posible que el señuelo persista un tiempo inclus
 huella corregida (el origen puede puntuar por IP + canal, no solo por huella). En ese caso
 el filtro garantiza que nunca se reproduzca el vídeo de castigo: los enlaces llegan por la
 sesión web o los respaldos, y el diagnóstico deja claro qué canal está envenenado.
+
+## Verificación automática de la puerta (v39+) y opciones de usuario (v40)
+
+### Captcha resuelto en Kotlin
+
+El captcha de `/inicio.php` es una imagen GD con 4 dígitos en fuente bitmap fija y un color por
+posición. `PelisJuanitaCaptchaSolver` (núcleo puro, sin Android ni red) lo resuelve separando cada
+dígito por color (modelo de mezcla alfa sobre el fondo), descartando ruido por forma y comparando
+con 10 plantillas binarias por IoU con tolerancia de ±2 px. Umbrales: 0.75 de similitud y 0.10 de
+margen sobre el segundo candidato; si no se alcanzan, no se envía nada.
+
+El envío lo hace siempre el WebView con un click real (`PelisJuanitaCaptchaGate.buildFillJs`), no
+una petición fabricada: honeypot `empresa_hp` vacío, casilla de términos marcada y setter nativo +
+evento `input`. La imagen se pide **una sola vez** en `shouldInterceptRequest` y se le devuelve al
+WebView tal cual; si la pidiera el navegador después, el servidor generaría otro código y el leído
+dejaría de valer.
+
+### Opciones en Ajustes
+
+- **Resolver el captcha automáticamente en el verificador** (`captcha_auto`, activado por defecto):
+  el diálogo rellena el formulario solo. Desactivado, se comporta como hasta v38.
+- **Verificar sin abrir el verificador cuando haga falta** (`captcha_silent`, desactivado por
+  defecto): `PelisJuanitaSilentGate` abre un WebView oculto **sólo cuando aparece la puerta**, la
+  resuelve y guarda `PHPSESSID`, y el provider reintenta la petición que falló. Reglas:
+  - una sola verificación a la vez (el resto espera el mismo resultado);
+  - como mucho un intento cada 45 s (cooldown);
+  - timeout de 25 s y WebView destruido siempre al terminar;
+  - el disparador es un `ErrorLoadingException` con el mensaje de verificación en
+    `load`/`loadLinks`, nunca un 429 ni un fallo de red;
+  - si no puede, se propaga el error de siempre (mensaje o diálogo manual).
