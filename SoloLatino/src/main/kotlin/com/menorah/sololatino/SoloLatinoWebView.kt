@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -15,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /** Contexto de la app, que el provider deja aquí para poder abrir WebViews desde los extractores. */
 internal object SoloLatinoRuntime {
@@ -22,34 +25,11 @@ internal object SoloLatinoRuntime {
     var context: Context? = null
 }
 
-/**
- * Lo que se ve al abrir un reproductor en un WebView de verdad.
- *
- * Los reproductores de sololatino identifican a los clientes que no son un navegador y responden
- * con un señuelo o un corte de conexión. OkHttp no puede imitar la huella TLS/HTTP2 de Chrome, así
- * que la vía fiable es cargar la página en un WebView (mismo motor que el navegador del móvil) y
- * leer el DOM ya ejecutado.
- */
-internal data class SoloWebProbe(
-    val url: String,
-    val title: String,
-    val length: Int,
-    val token: String?,
-    val iframes: List<String>,
-    val streams: List<String>,
-    val excerpt: String,
-    val raw: String = "",
-    val docs: List<String> = emptyList(),
-    val urls: List<String> = emptyList(),
-) {
-    val empty: Boolean get() = length == 0
-}
-
 /** Vuelca un HTML largo en trozos, porque cada línea de logcat se corta sobre los 4 KB. */
 internal object SoloLatinoDump {
-    fun log(html: String, etiqueta: String, chunk: Int = 900, max: Int = 6) {
-        if (html.isBlank()) return
-        val clean = html.replace(Regex("\\s+"), " ")
+    fun log(texto: String, etiqueta: String, chunk: Int = 900, max: Int = 6) {
+        if (texto.isBlank()) return
+        val clean = texto.replace(Regex("\\s+"), " ")
         var offset = 0
         var n = 1
         while (offset < clean.length && n <= max) {
@@ -61,27 +41,50 @@ internal object SoloLatinoDump {
     }
 }
 
-internal object SoloLatinoWebView {
-    /** Máximo de lecturas del DOM antes de darse por vencido. */
-    private const val MAX_TRIES = 4
-    private const val RETRY_MS = 1_200L
+/**
+ * Lo que se ve al abrir un reproductor en un WebView de verdad.
+ *
+ * `capturadas` es la lista de **peticiones de red** que hizo la página (incluidas las de iframes y
+ * las de scripts de terceros): ahí aparece el stream real aunque el DOM no lo muestre.
+ */
+internal data class SoloWebProbe(
+    val url: String,
+    val title: String,
+    val length: Int,
+    val token: String?,
+    val iframes: List<String>,
+    val streams: List<String>,
+    val excerpt: String,
+    val raw: String = "",
+    val body: String = "",
+    val docs: List<String> = emptyList(),
+    val urls: List<String> = emptyList(),
+    val capturadas: List<String> = emptyList(),
+) {
+    val empty: Boolean get() = length == 0
+}
 
-    /**
-     * Devuelve título, `window._t`, iframes, `.m3u8` del DOM y un extracto. Copia la receta de
-     * `BrowserSiteTransport` (PeliCineHD): un WebView desacoplado sin `measure`/`layout` tiene
-     * viewport 0x0 y su `evaluateJavascript` puede no devolver nunca.
-     */
-    private const val JS = """
+internal object SoloLatinoWebView {
+    private const val MAX_TRIES = 4
+    private const val RETRY_MS = 1_500L
+
+    /** Sólo importan lo que pueda ser el stream o la API del reproductor. */
+    private val INTERESANTE = Regex(
+        """(\.m3u8|\.mp4|\.webm|/manifest|master\.|playlist|/api/|/ajax|/embed|/player|voe|stream|vidhide|filemoon|dood|mixdrop|lulustream|caseys)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val JS = """
         (function(){
           var out = {url: location.href, title: document.title || '', len: 0, t: '', ifr: [], m3u8: [],
-                     html: '', docs: [], urls: []};
+                     html: '', body: '', docs: [], urls: []};
           function interesantes(h){
             var re = /https?:\/\/[^"'\s\\<>()]+/g;
             var m = h.match(re) || [];
             var ok = [];
             for (var i = 0; i < m.length && ok.length < 12; i++) {
               var u = m[i];
-              if (/\.(m3u8|mp4|webm|avi|mkv)(\?|$)/i.test(u) ||
+              if (/\.(m3u8|mp4|webm)(\?|$)/i.test(u) ||
                   /(voe|stream|embed|player|vidhide|filemoon|dood|mixdrop)/i.test(u)) ok.push(u);
             }
             return ok;
@@ -91,13 +94,15 @@ internal object SoloLatinoWebView {
               if (!d || !d.documentElement) return;
               var h = d.documentElement.outerHTML || '';
               out.len += h.length;
-              var docTitle = '';
+              var docTitle = '', docUrl = '';
               try { docTitle = d.title || ''; } catch(e){}
-              var docUrl = '';
               try { docUrl = d.location.href; } catch(e){}
               out.docs.push({url: docUrl, title: docTitle, len: h.length});
-              // El HTML que se devuelve es el del documento MÁS grande (el reproductor real).
               if (h.length > out.html.length) out.html = h.slice(0, 15000);
+              try {
+                var b = d.body ? d.body.innerHTML : '';
+                if (b.length > out.body.length) out.body = b.slice(0, 15000);
+              } catch(e){}
               var m = h.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
               out.m3u8 = out.m3u8.concat(m);
               out.urls = out.urls.concat(interesantes(h));
@@ -114,6 +119,8 @@ internal object SoloLatinoWebView {
               if (w && w._t && !out.t) out.t = String(w._t);
               var vids = d.querySelectorAll('video[src]');
               for (var j = 0; j < vids.length; j++) out.m3u8.push(vids[j].src);
+              var v2 = d.querySelectorAll('video source[src]');
+              for (var k = 0; k < v2.length; k++) out.m3u8.push(v2[k].src);
             }catch(e){}
           }
           collect(document, 0);
@@ -121,6 +128,29 @@ internal object SoloLatinoWebView {
           out.ifr = out.ifr.slice(0, 5);
           out.urls = out.urls.slice(0, 12);
           return JSON.stringify(out);
+        })()
+    """
+
+    /** Pulsa "play" (y el botón grande de los reproductores) en todos los documentos accesibles. */
+    private const val JS_CLICK = """
+        (function(){
+          var n = 0;
+          function clickDeep(d, depth){
+            try{
+              var sels = ['video', '.vjs-bigger-play-button', '.vjs-big-play-button', '[class*="play" i]', '[id*="play" i]', 'button'];
+              for (var s = 0; s < sels.length; s++) {
+                var els = d.querySelectorAll(sels[s]);
+                for (var i = 0; i < els.length && i < 3; i++) { try { els[i].click(); n++; } catch(e){} }
+              }
+              var fs = d.querySelectorAll('iframe');
+              for (var j = 0; j < fs.length && depth < 2; j++) {
+                var sd = null; try { sd = fs[j].contentDocument; } catch(e){ sd = null; }
+                if (sd && sd.documentElement) clickDeep(sd, depth + 1);
+              }
+            }catch(e){}
+          }
+          clickDeep(document, 0);
+          return String(n);
         })()
     """
 
@@ -133,22 +163,18 @@ internal object SoloLatinoWebView {
         </body></html>
     """
 
-    /**
-     * @param framed carga la URL dentro de un iframe propio (con el origen del sitio como base).
-     *   Algunos reproductores (`embed69.org`) son *frame-busters*: si se abren como página
-     *   principal machacan el documento, pero dentro de un iframe sirven el player de verdad.
-     */
     suspend fun probe(
         url: String,
         referer: String? = null,
-        timeoutMs: Long = 18_000L,
+        timeoutMs: Long = 20_000L,
         framed: Boolean = false,
+        click: Boolean = true,
     ): SoloWebProbe? {
         val context = SoloLatinoRuntime.context ?: run {
             SoloLatinoLog.log("webview: sin contexto, no se puede renderizar")
             return null
         }
-        return withContext(Dispatchers.Main) { render(context, url, referer, timeoutMs, framed) }
+        return withContext(Dispatchers.Main) { render(context, url, referer, timeoutMs, framed, click) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -158,9 +184,12 @@ internal object SoloLatinoWebView {
         referer: String?,
         timeoutMs: Long,
         framed: Boolean,
+        click: Boolean,
     ): SoloWebProbe? {
         val done = CompletableDeferred<String?>()
         val handler = Handler(Looper.getMainLooper())
+        val vistas = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+        val capturadas = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
         var view: WebView? = null
         try {
             val web = WebView(context)
@@ -176,8 +205,6 @@ internal object SoloLatinoWebView {
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                // UA móvil: es un teléfono de verdad y algunos reproductores sólo sirven el
-                // player a clientes móviles coherentes con la IP.
                 userAgentString = SoloLatinoMarkup.UA_MOBILE
             }
 
@@ -186,17 +213,18 @@ internal object SoloLatinoWebView {
                 if (done.isCompleted) return
                 tries++
                 v.evaluateJavascript(JS) { raw ->
-                    val probe = parse(raw)
+                    val probe = parse(raw, capturadas.toList())
                     SoloLatinoLog.log(
-                        "webview[$tries]: ${probe.url.take(80)} title=\"${probe.title.take(50)}\" " +
-                            "len=${probe.length} token=${probe.token?.take(8)} " +
-                            "iframes=${probe.iframes.size} streams=${probe.streams.size}",
+                        "webview[$tries]: ${probe.url.take(70)} len=${probe.length} " +
+                            "token=${probe.token?.take(8)} iframes=${probe.iframes.size} " +
+                            "streams=${probe.streams.size} red=${probe.capturadas.size}",
                     )
                     if (probe.docs.isNotEmpty()) {
                         SoloLatinoLog.log("webview[$tries] docs=${probe.docs.joinToString(" | ")}")
                     }
-                    if (probe.urls.isNotEmpty()) {
-                        SoloLatinoLog.log("webview[$tries] urls=${probe.urls.joinToString(" | ").take(600)}")
+                    val red = probe.capturadas.filter { INTERESANTE.containsMatchIn(it) }
+                    if (red.isNotEmpty()) {
+                        SoloLatinoLog.log("webview[$tries] red=${red.take(8).joinToString(" | ").take(900)}")
                     }
                     when {
                         !probe.empty -> done.complete(raw)
@@ -207,11 +235,28 @@ internal object SoloLatinoWebView {
             }
 
             web.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    v: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val u = request?.url?.toString()
+                    if (!u.isNullOrBlank() && (vistas.add(u) || u.length < 200)) {
+                        capturadas.add(u)
+                    }
+                    return null
+                }
+
                 override fun onPageFinished(v: WebView?, finishedUrl: String?) {
                     SoloLatinoLog.log("webview: onPageFinished ${finishedUrl?.take(90) ?: "-"}")
                     if (v == null || done.isCompleted) return
-                    // Se deja correr el JS del reproductor antes de mirar (y se reintenta con `leer`).
-                    handler.postDelayed({ leer(v) }, 2_500L)
+                    handler.postDelayed({
+                        if (click && !done.isCompleted) {
+                            v.evaluateJavascript(JS_CLICK) { pulsados ->
+                                SoloLatinoLog.log("webview: clics=$pulsados")
+                            }
+                        }
+                        leer(v)
+                    }, 3_000L)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -220,7 +265,6 @@ internal object SoloLatinoWebView {
                 ): Boolean = false
             }
 
-            // Viewport real: sin esto el DOM de un WebView desacoplado queda a 0x0.
             web.measure(
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
@@ -228,13 +272,10 @@ internal object SoloLatinoWebView {
             web.layout(0, 0, 1080, 1920)
 
             if (framed) {
-                val origin = runCatching { java.net.URI(url) }
-                    .getOrNull()
-                    ?.let { "${it.scheme}://${it.authority}/" }
-                    ?: url
-                val wrapper = FRAME_HTML.trimIndent().format(url)
+                val origin = runCatching { java.net.URI(url) }.getOrNull()
+                    ?.let { "${it.scheme}://${it.authority}/" } ?: url
                 SoloLatinoLog.log("webview: enmarcado en $origin")
-                web.loadDataWithBaseURL(origin, wrapper, "text/html", "UTF-8", origin)
+                web.loadDataWithBaseURL(origin, FRAME_HTML.trimIndent().format(url), "text/html", "UTF-8", origin)
             } else {
                 web.loadUrl(url, referer?.let { mapOf("Referer" to it) } ?: emptyMap())
             }
@@ -244,7 +285,7 @@ internal object SoloLatinoWebView {
                 SoloLatinoLog.log("webview: sin respuesta del DOM en ${timeoutMs}ms")
                 return null
             }
-            return parse(raw)
+            return parse(raw, capturadas.toList())
         } catch (t: Throwable) {
             SoloLatinoLog.log("webview: error ${t.javaClass.simpleName}: ${t.message?.take(90)}")
             return null
@@ -258,10 +299,10 @@ internal object SoloLatinoWebView {
         }
     }
 
-    private fun parse(raw: String?): SoloWebProbe {
+    private fun parse(raw: String?, red: List<String>): SoloWebProbe {
         val json = decodeJsString(raw) ?: ""
         val obj = runCatching { JSONObject(json) }.getOrNull()
-            ?: return SoloWebProbe("", "", 0, null, emptyList(), emptyList(), json.take(400))
+            ?: return SoloWebProbe("", "", 0, null, emptyList(), emptyList(), json.take(400), capturadas = red)
         fun list(key: String): List<String> {
             val arr = obj.optJSONArray(key) ?: return emptyList()
             return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
@@ -275,6 +316,7 @@ internal object SoloLatinoWebView {
             streams = list("m3u8"),
             excerpt = obj.optString("html").replace(Regex("\\s+"), " ").take(400),
             raw = obj.optString("html"),
+            body = obj.optString("body"),
             docs = runCatching {
                 val arr = obj.optJSONArray("docs") ?: return@runCatching emptyList<String>()
                 (0 until arr.length()).mapNotNull { i ->
@@ -283,6 +325,7 @@ internal object SoloLatinoWebView {
                 }
             }.getOrDefault(emptyList()),
             urls = list("urls"),
+            capturadas = red,
         )
     }
 
