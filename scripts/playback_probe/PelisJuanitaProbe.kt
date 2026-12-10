@@ -157,8 +157,7 @@ object PlaybackProbe {
                                     )
                                     // Sin catálogo (p. ej. 403 del origen al emulador) la sección
                                     // llega vacía: se informa más abajo en vez de romper el run.
-                                    ?: emptyList<com.lagradost.cloudstream3.SearchResponse>()
-                                    section.name to page.items.flatMap { it.list }
+                                    section.name to (page?.items?.flatMap { it.list } ?: emptyList())
                                 }
                             }.awaitAll()
                         }
