@@ -67,7 +67,15 @@ private const val THROTTLED_HINT =
     "SoloLatino no responde: el sitio está limitando las peticiones (timeout). " +
         "Espera 1-2 minutos o cambia de red (modo avión 10 s) y reintenta."
 
-class SoloLatinoProvider : MainAPI() {
+class SoloLatinoProvider(private val hostContext: android.content.Context? = null) : MainAPI() {
+
+    /**
+     * Contexto para abrir WebViews. CloudStream instancia los providers con un constructor sin
+     * argumentos, así que además se recurre a la Activity actual.
+     */
+    private fun contexto(): android.content.Context? =
+        hostContext ?: runCatching { com.lagradost.cloudstream3.CommonActivity.activity }.getOrNull()
+
     override var mainUrl = SoloLatinoMarkup.DEFAULT_MAIN_URL
     override var name = "SoloLatino"
     override val hasMainPage = true
@@ -253,6 +261,7 @@ class SoloLatinoProvider : MainAPI() {
     // --------------------------------------------------------------- pagina ppal
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        SoloLatinoRuntime.context = contexto()
         if (page > 1 && request.data == SoloLatinoMarkup.SECTION_HOME_EPISODES) {
             return newHomePageResponse(request, emptyList(), hasNext = false)
         }
@@ -580,6 +589,9 @@ class SoloLatinoProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
         val resolvedUrl = SoloLatinoMarkup.resolveUrl(mainUrl, data)
+
+        // Los extractores necesitan un contexto para abrir el reproductor en un WebView real.
+        SoloLatinoRuntime.context = contexto()
 
         ensureSession()
 
