@@ -19,6 +19,13 @@ import java.util.Collections
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Presupuesto de la fase de temporadas del canal de la app: si la red es muy lenta se entrega lo
+ * recolectado hasta entonces (y lo que falte queda cacheado para la próxima apertura) en lugar de
+ * dejar que `load()` venza entero con «Timed out waiting for …».
+ */
+private const val SERIES_SEASONS_BUDGET_MS = 30_000L
+
 class PelisJuanitaProvider internal constructor(
     private val appContext: Context? = null,
     private val sessionStore: PelisJuanitaSessionStore =
@@ -36,7 +43,8 @@ class PelisJuanitaProvider internal constructor(
     override val getMainPageTimeoutMs: Long? = 60_000L
     override val searchTimeoutMs: Long? = 30_000L
     override val quickSearchTimeoutMs: Long? = 25_000L
-    override val loadTimeoutMs: Long? = 45_000L
+    // 90 s: antes 45 s y las series con muchas temporadas (Los Simpson, 38) no llegaban a tiempo.
+    override val loadTimeoutMs: Long? = 90_000L
     override val loadLinksTimeoutMs: Long? = 60_000L
 
     override val mainPage = mainPageOf(
@@ -731,46 +739,54 @@ class PelisJuanitaProvider internal constructor(
         rememberAdultFlag(slug, detail)
         val title = detail.textOr("nombre")
         if (title.isBlank()) return null
-        val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 40) ?: 1
+        // Tope holgado: con temporadas en paralelo + caché una serie de 60 temporadas carga en
+        // pocos segundos. Antes el tope era 40 y además cada temporada iba serializada.
+        val seasonsCount = detail.intOrApp("temporadas")?.coerceIn(1, 60) ?: 1
         val episodes = Collections.synchronizedList(mutableListOf<Episode>())
-        coroutineScope {
-            (1..seasonsCount).map { season ->
-                async(Dispatchers.IO) {
-                    seasonGate.withPermit {
-                        // Una temporada que falle (404, 429, 503) no debe tumbar la serie entera:
-                        // antes, una sola excepción hacía que se perdiera todo y el provider cayera
-                        // al HTML, que responde 403 y mostraba el mensaje de «requiere verificación».
-                        val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
-                            .getOrElse { t ->
-                                PelisJuanitaVidsrcDiag.log(
-                                    "serie $slug T$season sin episodios: ${t.message?.take(70)}",
+        // Presupuesto global para la fase de temporadas: si la red es muy lenta se devuelve lo
+        // recogido hasta entonces en vez de dejar que `load()` venza entero (era la causa del
+        // «Timed out waiting for 45000 ms» en Series Populares). Las temporadas ya cacheadas
+        // permiten que la siguiente apertura complete el resto al instante.
+        withTimeoutOrNull(SERIES_SEASONS_BUDGET_MS) {
+            coroutineScope {
+                (1..seasonsCount).map { season ->
+                    async(Dispatchers.IO) {
+                        seasonGate.withPermit {
+                            // Una temporada que falle (404, 429, 503) no debe tumbar la serie entera:
+                            // antes, una sola excepción hacía que se perdiera todo y el provider cayera
+                            // al HTML, que responde 403 y mostraba el mensaje de «requiere verificación».
+                            val nodes = runCatching { api.fetchSeasonEpisodes(slug, season) }
+                                .getOrElse { t ->
+                                    PelisJuanitaVidsrcDiag.log(
+                                        "serie $slug T$season sin episodios: ${t.message?.take(70)}",
+                                    )
+                                    emptyList()
+                                }
+                            for (node in nodes) {
+                                val epNum = node.textOr("enum").toIntOrNull() ?: continue
+                                val sNum = node.textOr("snum").toIntOrNull() ?: season
+                                val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }
+                                val epUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug/" +
+                                    "${sNum.toString().padStart(2, '0')}x${epNum.toString().padStart(2, '0')}"
+                                val air = node.textOr("air_date").takeIf { it.isNotBlank() }
+                                val epPoster = node.get("img_frente")?.asText()
+                                    ?.let { PelisJuanitaMarkup.resolvePosterUrl(it) }
+                                episodes.add(
+                                    newEpisode(epUrl) {
+                                        this.name = epTitle
+                                        this.season = sNum
+                                        this.episode = epNum
+                                        this.runTime = node.intOrApp("duracion")
+                                        this.description = node.textOr("sinopsis").takeIf { it.isNotBlank() }
+                                        this.posterUrl = epPoster
+                                        air?.let { a -> this.addDate(a, "yyyy-MM-dd") }
+                                    },
                                 )
-                                emptyList()
                             }
-                        for (node in nodes) {
-                            val epNum = node.textOr("enum").toIntOrNull() ?: continue
-                            val sNum = node.textOr("snum").toIntOrNull() ?: season
-                            val epTitle = node.textOr("titulo").ifBlank { "Episodio $epNum" }
-                            val epUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug/" +
-                                "${sNum.toString().padStart(2, '0')}x${epNum.toString().padStart(2, '0')}"
-                            val air = node.textOr("air_date").takeIf { it.isNotBlank() }
-                            val epPoster = node.get("img_frente")?.asText()
-                                ?.let { PelisJuanitaMarkup.resolvePosterUrl(it) }
-                            episodes.add(
-                                newEpisode(epUrl) {
-                                    this.name = epTitle
-                                    this.season = sNum
-                                    this.episode = epNum
-                                    this.runTime = node.intOrApp("duracion")
-                                    this.description = node.textOr("sinopsis").takeIf { it.isNotBlank() }
-                                    this.posterUrl = epPoster
-                                    air?.let { a -> this.addDate(a, "yyyy-MM-dd") }
-                                },
-                            )
                         }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
         if (episodes.isEmpty()) return null
         val parentUrl = "${PelisJuanitaMarkup.MAIN_URL}/series/ver-serie/$slug"

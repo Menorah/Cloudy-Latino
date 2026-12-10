@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.app
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -93,6 +95,62 @@ internal class PelisJuanitaAppApiStore(context: Context) {
         const val KEY_RULE = "rule_override"
         const val KEY_AES_KEY = "aes_key"
         const val KEY_AES_IV = "aes_iv"
+    }
+}
+
+/**
+ * Almacén persistente opcional para el caché de fichas de serie y temporadas de episodios
+ * (lo que en la app oficial hace que reabrir un título sea instantáneo y no repita peticiones).
+ */
+internal interface PelisJuanitaAppCacheStore {
+    fun read(key: String): String?
+    fun write(key: String, payload: String)
+    fun clear()
+}
+
+internal class AndroidPelisJuanitaAppCacheStore(context: Context) : PelisJuanitaAppCacheStore {
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Volatile
+    private var lastPruneAtMs = 0L
+
+    override fun read(key: String): String? = prefs.getString(key, null)
+
+    override fun write(key: String, payload: String) {
+        prefs.edit().putString(key, payload).apply()
+        maybePrune()
+    }
+
+    override fun clear() {
+        prefs.edit().clear().apply()
+    }
+
+    /** Suelta las entradas más antiguas para que el caché no crezca sin límite. */
+    private fun maybePrune() {
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAtMs < PRUNE_INTERVAL_MS) return
+        lastPruneAtMs = now
+        val all = prefs.all
+        if (all.size <= MAX_ENTRIES) return
+        val byAge = all.entries.mapNotNull { (key, value) ->
+            if (key !is String || value !is String) return@mapNotNull null
+            val ts = runCatching {
+                PelisJuanitaMarkup.jsonMapper.readTree(value).get("ts")?.asLong(0L)
+            }.getOrNull() ?: return@mapNotNull null
+            key to ts
+        }.sortedBy { it.second }
+        val editor = prefs.edit()
+        for ((key, _) in byAge.take(all.size - MAX_ENTRIES)) {
+            editor.remove(key)
+        }
+        editor.apply()
+    }
+
+    private companion object {
+        const val PREFS_NAME = "pelisjuanita_appapi_cache_v1"
+        const val PRUNE_INTERVAL_MS = 10 * 60_000L
+        const val MAX_ENTRIES = 600
     }
 }
 
@@ -195,9 +253,33 @@ internal object PelisJuanitaAppApiCore {
             else -> raw.trim().replaceFirstChar { it.uppercase() }
         }
     }
+
+    /**
+     * Empaqueta un nodo JSON (detalle de serie o temporada de episodios) para el caché en disco:
+     * `{"ts": <epoch ms>, "v": <nodo>}`. La app oficial persiste su catálogo de la misma manera:
+     * al reabrir una ficha no repite ninguna petición.
+     */
+    fun encodeCacheNode(node: JsonNode, storedAtMs: Long): String {
+        val wrapper = PelisJuanitaMarkup.jsonMapper.createObjectNode()
+        wrapper.put("ts", storedAtMs)
+        wrapper.set<JsonNode>("v", node)
+        return wrapper.toString()
+    }
+
+    /** Devuelve `nodo a timestamp` del payload cacheado si es legible y no ha expirado según `ttlMs`. */
+    fun decodeCacheNode(raw: String, nowMs: Long, ttlMs: Long): Pair<JsonNode, Long>? {
+        val parsed = runCatching { PelisJuanitaMarkup.jsonMapper.readTree(raw) }.getOrNull() ?: return null
+        val storedAt = parsed.get("ts")?.asLong(0L) ?: 0L
+        if (nowMs - storedAt >= ttlMs) return null
+        val node = parsed.get("v") ?: return null
+        return node to storedAt
+    }
 }
 
-internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
+internal class PelisJuanitaAppApi(
+    private val store: PelisJuanitaAppApiStore,
+    private val cacheStore: PelisJuanitaAppCacheStore? = null,
+) {
 
     private data class SeedInfo(
         val seed: String,
@@ -206,10 +288,13 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
         val fetchedAtMs: Long,
     )
 
+    private data class CachedNode(val node: JsonNode, val storedAtMs: Long)
+
     private var cachedSeed: SeedInfo? = null
     private val catalogCache = java.util.concurrent.ConcurrentHashMap<String, Pair<JsonNode, Long>>()
+    private val nodeCache = java.util.concurrent.ConcurrentHashMap<String, CachedNode>()
     private val seedMutex = Mutex()
-    private val pace = Mutex()
+    private val inflight = Semaphore(MAX_INFLIGHT_REQUESTS)
 
     fun snapshotConfig(): PelisJuanitaAppApiConfig = store.read()
 
@@ -223,6 +308,8 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
     fun clearCaches() {
         cachedSeed = null
         synchronized(catalogCache) { catalogCache.clear() }
+        nodeCache.clear()
+        cacheStore?.clear()
     }
 
     /** Obtiene (y cachea 4 min) el seed y la regla vigentes de /tv/app/version.php. */
@@ -304,13 +391,13 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     /**
      * GET JSON firmado; lanza PelisJuanitaAppApiException ante challenge de CF o error del origen.
-     * El backend limita ráfagas (HTTP 429): la portada pide varias filas a la vez, así que se
-     * espacian las llamadas y se reintenta con espera creciente.
+     * Si el backend cortara por ráfaga (HTTP 429) se reintenta con espera creciente: la portada
+     * pide varias filas a la vez y las series largas piden muchas temporadas.
      */
     private suspend fun fetchJsonText(url: String): String {
         var attempt = 0
         var res = requestOnce(url)
-        // El backend limita por ráfaga (≈5/s): con series de 38 temporadas hay que ser paciente.
+        // Por si el backend volviera a cortar por ráfaga: se reintenta con espera creciente.
         while (res.code == 429 && attempt < 5) {
             attempt++
             delay(1_200L * attempt)
@@ -337,19 +424,17 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
         return body
     }
 
-    /** Una petición con el ritmo máximo permitido (≈5/s) para no provocar 429. */
-    private suspend fun requestOnce(url: String) = pace.withLock {
-        val gap = System.currentTimeMillis() - lastRequestAtMs
-        if (gap < MIN_GAP_MS) delay(MIN_GAP_MS - gap)
-        try {
-            app.get(url, headers = buildHeaders(), timeout = 20L)
-        } finally {
-            lastRequestAtMs = System.currentTimeMillis()
-        }
+    /**
+     * Una petición con límite de peticiones en vuelo. La app oficial dispara sus consultas en
+     * paralelo (portada y temporadas) y el canal `/tv/app` lo tolera: verificado en vivo, ráfagas
+     * de 32 GET simultáneos devuelven 200. Antes todas las peticiones se serializaban con ~120 ms
+     * de separación y una serie de 38 temporadas tardaba 25-40 s en cargar (timeout de `load()`).
+     * Se mantiene el reintento con espera creciente de `fetchJsonText` por si el operador
+     * reactivara el corte de ráfagas (HTTP 429).
+     */
+    private suspend fun requestOnce(url: String) = inflight.withPermit {
+        app.get(url, headers = buildHeaders(), timeout = 20L)
     }
-
-    @Volatile
-    private var lastRequestAtMs: Long = 0L
 
     private suspend fun fetchJsonTree(endpoint: String, payload: String = ""): JsonNode =
         PelisJuanitaMarkup.jsonMapper.readTree(fetchJsonText(signedUrl(endpoint, payload)))
@@ -439,26 +524,41 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
             ?.takeIf { it.isObject }
 
     suspend fun fetchSeriesDetail(slug: String): JsonNode? {
+        val key = "serie|$slug"
+        cachedNode(key)?.let { return it.takeIf { it.isObject } }
         val root = fetchJsonTree("series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
-        return root.get("serie")?.takeIf { it.isObject }
+        val node = root.get("serie")?.takeIf { it.isObject }
             ?: root.get("datos")?.takeIf { it.isObject }
             ?: root.get("episodio")?.takeIf { it.isObject }
+            ?: return null
+        storeNode(key, node)
+        return node
     }
 
-    /** Episodios de una temporada (series.php?slug=..&t=N). */
     /** Volcado del árbol crudo de `series.php?slug=…` para diagnosticar fichas sin detalle. */
     suspend fun debugSeriesJson(slug: String): String = runCatching {
         val root = fetchJsonTree("series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
         "campos=${root.fieldNames().asSequence().toList()} cuerpo=${root.toString().take(300)}"
     }.getOrElse { "error: ${it.message}" }
 
+    /**
+     * Episodios de una temporada (`series.php?slug=..&t=N`). Cada temporada se cachea en memoria y
+     * en disco (TTL `NODE_CACHE_TTL_MS`): así, reabrir una serie con muchas temporadas no repite
+     * ninguna petición y las temporadas restantes se piden en paralelo, igual que hace la app.
+     */
     suspend fun fetchSeasonEpisodes(slug: String, season: Int): List<JsonNode> {
+        val safeSeason = season.coerceAtLeast(1)
+        val key = "eps|$slug|$safeSeason"
+        cachedNode(key)?.takeIf { it.isArray }?.let { return it.toList() }
         val root = fetchJsonTree(
-            "series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}&t=${season.coerceAtLeast(1)}",
+            "series.php?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}&t=$safeSeason",
         )
         val list = root.get("episodios")?.takeIf { it.isArray }
             ?: root.get("datos")?.takeIf { it.isArray }
             ?: return emptyList()
+        // Los vacíos explícitos (temporada aún sin episodios) también se cachean; los errores HTTP
+        // (404 de la temporada última sin publicar) nunca llegan aquí: no se cachean.
+        storeNode(key, list)
         return list.toList()
     }
 
@@ -557,6 +657,27 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
 
     // ------------------------------------------------------------------ helpers JSON
 
+    /** Lee un nodo cacheado (memoria → disco) si existe y no ha expirado. */
+    private fun cachedNode(key: String): JsonNode? {
+        val now = System.currentTimeMillis()
+        nodeCache[key]?.let { cached ->
+            if (now - cached.storedAtMs < NODE_CACHE_TTL_MS) return cached.node
+            nodeCache.remove(key)
+        }
+        val raw = cacheStore?.read(key) ?: return null
+        val (node, storedAt) = PelisJuanitaAppApiCore.decodeCacheNode(raw, now, NODE_CACHE_TTL_MS)
+            ?: return null
+        nodeCache[key] = CachedNode(node, storedAt)
+        return node
+    }
+
+    /** Guarda un nodo en el caché de memoria y, si hay almacén, también en disco. */
+    private fun storeNode(key: String, node: JsonNode) {
+        val now = System.currentTimeMillis()
+        nodeCache[key] = CachedNode(node, now)
+        cacheStore?.write(key, PelisJuanitaAppApiCore.encodeCacheNode(node, now))
+    }
+
     private fun JsonNode.arrayOrEmpty(field: String): List<JsonNode> =
         get(field)?.takeIf { it.isArray }?.toList().orEmpty()
 
@@ -633,7 +754,12 @@ internal class PelisJuanitaAppApi(private val store: PelisJuanitaAppApiStore) {
         private const val APP_BASE = "${PelisJuanitaMarkup.MAIN_URL}/tv/app"
         private const val VERSION_URL = "$APP_BASE/version.php"
         private const val SEED_TTL_MS = 4 * 60_000L
-        private const val MIN_GAP_MS = 120L
         private const val CATALOG_TTL_MS = 60_000L
+
+        /** Peticiones simultáneas máximas contra /tv/app (la app oficial también dispara en paralelo). */
+        private const val MAX_INFLIGHT_REQUESTS = 6
+
+        /** Vigencia del caché de fichas de serie y temporadas (memoria y disco). */
+        private const val NODE_CACHE_TTL_MS = 6 * 60 * 60_000L
     }
 }

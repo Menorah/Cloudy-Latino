@@ -160,4 +160,57 @@ class PelisJuanitaApiLiveTest {
         assertEquals("token inválido debería ser 403", 403, badCode)
         println("PJAPI negative badToken=$badCode")
     }
+
+    /**
+     * Series Populares con muchas temporadas (Los Simpson, 38): reproducción en vivo del flujo del
+     * provider (`buildSeriesLoadResponseFromApp`): detalle + todas las temporadas en paralelo
+     * (4 simultáneas, como `seasonGate`). Antes cada temporada iba serializada y `load()` vencía a
+     * los 45 s; ahora el conjunto debe quedar muy por debajo del presupuesto de 30 s.
+     */
+    @Test
+    fun livePopularSeriesWithManySeasonsLoadWithinBudget() {
+        assumeTrue(
+            "Pass -e live true to run live network tests",
+            InstrumentationRegistry.getArguments().getString("live") == "true",
+        )
+        loadSeed()
+
+        val detail = appGet("series.php?slug=los-simpson").get("datos")
+        assertNotNull("detalle de los-simpson vacío", detail)
+        val seasons = detail?.get("temporadas")?.asText("")?.trim()?.toIntOrNull() ?: 1
+        assertTrue("Se esperaba una serie larga (>= 20 temporadas), hay $seasons", seasons >= 20)
+        println("PJAPI los-simpson temporadas=$seasons")
+
+        val startedAt = System.currentTimeMillis()
+        val ok = java.util.concurrent.atomic.AtomicInteger(0)
+        val totalEpisodes = java.util.concurrent.atomic.AtomicInteger(0)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val futures = (1..seasons).map { season ->
+                pool.submit<Int> {
+                    runCatching {
+                        val root = appGet("series.php?slug=los-simpson&t=$season")
+                        root.get("episodios")?.size() ?: 0
+                    }.getOrElse { -1 }
+                }
+            }
+            for (future in futures) {
+                val count = future.get()
+                if (count >= 0) ok.incrementAndGet()
+                if (count > 0) totalEpisodes.addAndGet(count)
+            }
+        } finally {
+            pool.shutdown()
+        }
+        val elapsedMs = System.currentTimeMillis() - startedAt
+        println("PJAPI los-simpson seasonsOk=${ok.get()}/${seasons} episodios=${totalEpisodes.get()} elapsed=${elapsedMs}ms")
+
+        // La temporada aún por estrenarse responde 404: se tolera una, como hace el provider.
+        assertTrue("Demasiadas temporadas fallidas (${seasons - ok.get()})", ok.get() >= seasons - 1)
+        assertTrue("La serie debería traer cientos de episodios, trajo ${totalEpisodes.get()}", totalEpisodes.get() >= 300)
+        assertTrue(
+            "Carga de $seasons temporadas tardó ${elapsedMs}ms (presupuesto 20 s)",
+            elapsedMs < 20_000,
+        )
+    }
 }
