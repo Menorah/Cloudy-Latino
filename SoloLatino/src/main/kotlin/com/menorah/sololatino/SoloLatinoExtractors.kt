@@ -603,6 +603,27 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                 framed = true,
             ) ?: SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
             if (probe != null) {
+                // Lo primero: ¿el reproductor pidió el stream por red? Es la respuesta más directa.
+                val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) }
+                if (medios.isNotEmpty()) {
+                    SoloLatinoLog.log("embed69: medios en la red=${medios.size}")
+                    for ((index, medio) in medios.distinct().take(3).withIndex()) {
+                        val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                        val etiqueta = if (index == 0) name else "$name ${index + 1}"
+                        if (medio.contains(".m3u8", ignoreCase = true)) {
+                            SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
+                        } else {
+                            callback(
+                                newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
+                                    this.referer = "$base/"
+                                    this.headers = headers
+                                },
+                            )
+                        }
+                    }
+                    return
+                }
+
                 if (probe.streams.isNotEmpty()) {
                     val headers = mapOf("Referer" to "$base/", "Origin" to base)
                     for ((index, stream) in probe.streams.withIndex()) {
@@ -631,10 +652,23 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                     )
                 }
                 if (ajenos.isEmpty()) {
-                    SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
-                    // Sin iframe ni stream en el DOM: se vuelca el HTML del reproductor para
-                    // adaptar el lector a lo que sirva ahora.
-                    SoloLatinoDump.log(probe.raw, "embed69")
+                    // Último recurso: los hosts que pidió el reproductor (su API, su CDN…).
+                    val candidatos = candidatosDeRed(probe.capturadas)
+                    SoloLatinoLog.log("embed69: candidatos=${candidatos.joinToString(" | ").take(500)}")
+                    for (candidato in candidatos.take(2)) {
+                        SoloLatinoExtractorDispatcher.extract(
+                            url = candidato,
+                            refererPageUrl = url,
+                            serverLabel = name,
+                            lang = "mx",
+                            subtitleCallback = subtitleCallback,
+                            callback = callback,
+                        )
+                    }
+                    if (candidatos.isEmpty()) {
+                        SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+                        SoloLatinoDump.log(probe.body, "embed69 body")
+                    }
                 }
             }
             return
@@ -652,6 +686,24 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
         )
     }
 }
+
+/** Un `.m3u8`/`.mp4` visto en la red del WebView. */
+private val MEDIA_REGEX = Regex("""\.(m3u8|mp4)(\?|$)""", RegexOption.IGNORE_CASE)
+
+/** Hosts que nunca son el reproductor (anuncios, fuentes, imágenes, librerías). */
+private val HOSTS_RUIDO = listOf(
+    "embed69.org", "franecki", "google", "gstatic", "googleapis", "tmdb", "cloudflare",
+    "jsdelivr", "jquery", "fontawesome", "bootstrap", "facebook", "doubleclick", "adsterra",
+    "histats", "cloudfront.net/cf-fonts", "schema.org", "w3.org",
+)
+
+/** URLs de la red que podrían ser la API o el CDN del reproductor. */
+private fun candidatosDeRed(urls: List<String>): List<String> = urls.filter { u ->
+    val host = SoloLatinoMarkup.hostOf(u)
+    host.isNotEmpty() && HOSTS_RUIDO.none { host.contains(it, ignoreCase = true) } &&
+        Regex("""/api/|/ajax|/embed|/player|/e/|/v/|/f/|get|token|source""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(u)
+}.distinct().take(3)
 
 /**
  * Emite los enlaces de una configuración descifrada (`source`, `file`, `direct_access_url`…).
