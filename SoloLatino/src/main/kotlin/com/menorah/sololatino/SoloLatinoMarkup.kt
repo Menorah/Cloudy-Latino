@@ -202,12 +202,13 @@ internal object SoloLatinoMarkup {
      */
     fun bodyHint(html: String): String {
         val title = TITLE_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()?.take(70)
+        // Ojo: Cloudflare inyecta `challenge-platform` en páginas normales cacheadas, así que el
+        // reto se reconoce por el título o por un cuerpo diminuto, no por ese script.
         val reto = when {
-            html.contains("Just a moment", ignoreCase = true) -> " reto=cloudflare"
-            html.contains("cf_chl", ignoreCase = true) -> " reto=cf-chl"
-            html.contains("Attention Required", ignoreCase = true) -> " reto=cf-bloqueo"
-            html.contains("challenge-platform", ignoreCase = true) -> " reto=cf-js"
-            html.contains("SoloLatino", ignoreCase = true).not() && html.length < 2000 -> " cuerpo-corto"
+            title != null && listOf("Just a moment", "Attention Required", "Access denied", "Error 10")
+                .any { title.contains(it, ignoreCase = true) } -> " reto=cloudflare"
+            html.length < 5_000 && html.contains("cf_chl", ignoreCase = true) -> " reto=cf-chl"
+            html.length < 2_000 -> " cuerpo-corto"
             else -> ""
         }
         return "title=\"${title.orEmpty()}\"$reto"
@@ -554,30 +555,69 @@ internal object SoloLatinoMarkup {
 
     // ------------------------------------------------- player pelisserieshoy
 
-    private val PELIS_TOKEN_REGEX = Regex("""const\s+_t\s*=\s*['"]([A-Za-z0-9]+)['"]""")
+    /**
+     * El reproductor publica su token de varias formas según la versión del JS
+     * (`const _t = '…'`, `window._t`, `data-tok`…). Se prueban todas antes de darse por vencido.
+     */
+    private val PELIS_TOKEN_REGEXES = listOf(
+        Regex("""(?:const|let|var)\s+_t\s*=\s*['"]([^'"]{6,200})['"]"""),
+        Regex("""window\._t\s*=\s*['"]([^'"]{6,200})['"]"""),
+        Regex("""_t\s*=\s*['"]([^'"]{6,200})['"]"""),
+        Regex("""data-tok(?:en)?\s*=\s*['"]([^'"]{6,200})['"]""", RegexOption.IGNORE_CASE),
+        Regex("""['"]tok['"]\s*:\s*['"]([^'"]{6,200})['"]"""),
+    )
 
-    /** Extrae `const _t = '<token>'` del reproductor de player.pelisserieshoy.com. */
-    fun extractPelisToken(html: String): String? =
-        PELIS_TOKEN_REGEX.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+    /** Extrae el token del reproductor de player.pelisserieshoy.com. */
+    fun extractPelisToken(html: String): String? {
+        for (regex in PELIS_TOKEN_REGEXES) {
+            val value = regex.find(html)?.groupValues?.getOrNull(1)?.trim()
+            if (!value.isNullOrBlank()) return value
+        }
+        return null
+    }
 
     /** Parsea la respuesta de `POST /s.php` con `a=1`: `{"s": [["Etiqueta", "url"], ...]}`. */
     fun parsePelisScanServers(jsonText: String): List<Pair<String, String>> = runCatching {
         val node = JSON.readTree(jsonText)
-        if (node.has("error")) return emptyList()
-        node.path("s").mapNotNull { entry ->
-            val label = entry.get(0)?.asText() ?: return@mapNotNull null
-            val serverUrl = entry.get(1)?.asText() ?: return@mapNotNull null
-            if (serverUrl.startsWith("http")) label to serverUrl else null
+        if (node.path("error").asText("").isNotBlank()) return emptyList()
+        val list = when {
+            node.path("s").isArray -> node.path("s")
+            node.path("servers").isArray -> node.path("servers")
+            node.isArray -> node
+            else -> return emptyList()
+        }
+        list.mapNotNull { entry ->
+            when {
+                entry.isArray && entry.size() >= 2 -> {
+                    val label = entry.get(0)?.asText("").orEmpty()
+                    val serverUrl = entry.get(1)?.asText("").orEmpty()
+                    serverUrl.takeIf { it.startsWith("http") }?.let { label to it }
+                }
+                entry.isObject -> {
+                    val serverUrl = listOf("url", "u", "link", "src")
+                        .firstNotNullOfOrNull { key -> entry.path(key).asText("").takeIf { it.startsWith("http") } }
+                    val label = listOf("name", "label", "n")
+                        .firstNotNullOfOrNull { key -> entry.path(key).asText("").takeIf { it.isNotBlank() } }
+                        .orEmpty()
+                    serverUrl?.let { label to it }
+                }
+                entry.isTextual -> entry.asText("").takeIf { it.startsWith("http") }?.let { "" to it }
+                else -> null
+            }
         }
     }.getOrDefault(emptyList())
 
     /** Parsea la respuesta de `POST /s.php` con `a=2`: `{"u": "<stream>", "sig": "..."}`. */
     fun parsePelisResolveResponse(jsonText: String): Pair<String, String>? = runCatching {
         val node = JSON.readTree(jsonText)
-        if (node.has("error")) return null
-        val streamUrl = node.path("u").asText("").trim()
-        if (!streamUrl.startsWith("http")) return null
-        streamUrl to node.path("sig").asText("").trim()
+        if (node.path("error").asText("").isNotBlank()) return null
+        val streamUrl = listOf("u", "url", "src", "stream")
+            .firstNotNullOfOrNull { key -> node.path(key).asText("").trim().takeIf { it.startsWith("http") } }
+            ?: return null
+        val sig = listOf("sig", "signature", "s")
+            .firstNotNullOfOrNull { key -> node.path(key).asText("").trim().takeIf { it.isNotBlank() } }
+            .orEmpty()
+        streamUrl to sig
     }.getOrNull()
 
     /** Construye la URL del proxy del player, tal como hace `playStream` en su JS. */

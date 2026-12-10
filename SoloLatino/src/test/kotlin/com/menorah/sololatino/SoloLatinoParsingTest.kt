@@ -579,6 +579,46 @@ class SoloLatinoParsingTest {
         assertNull(SoloLatinoMarkup.decodeXsrfCookie("  "))
     }
 
+    // ------------------------------------------------------- reproductor pelisserieshoy
+
+    @Test
+    fun `el token del reproductor se lee en sus variantes`() {
+        assertEquals("AbC123xyz", SoloLatinoMarkup.extractPelisToken("const _t = 'AbC123xyz';"))
+        assertEquals("Tok_9-a", SoloLatinoMarkup.extractPelisToken("window._t=\"Tok_9-a\";"))
+        assertEquals("zzz111", SoloLatinoMarkup.extractPelisToken("<div data-tok=\"zzz111\">"))
+        assertNull(SoloLatinoMarkup.extractPelisToken("<html>sin token</html>"))
+    }
+
+    @Test
+    fun `el escaneo de servidores acepta listas y objetos`() {
+        val lista = SoloLatinoMarkup.parsePelisScanServers(
+            """{"s":[["Principal","https://a.example/f/1"],["Servidor 2","https://b.example/f/1"]]}""",
+        )
+        assertEquals(2, lista.size)
+        assertEquals("Principal" to "https://a.example/f/1", lista[0])
+
+        val objetos = SoloLatinoMarkup.parsePelisScanServers(
+            """{"servers":[{"name":"Latino","url":"https://c.example/f/1"},{"u":"https://d.example/f/1"}]}""",
+        )
+        assertEquals(2, objetos.size)
+        assertEquals("Latino" to "https://c.example/f/1", objetos[0])
+
+        assertTrue(SoloLatinoMarkup.parsePelisScanServers("""{"error":"token"}""").isEmpty())
+    }
+
+    @Test
+    fun `la resolución acepta u o url y varias firmas`() {
+        assertEquals(
+            "https://cdn.example/x.m3u8" to "abc",
+            SoloLatinoMarkup.parsePelisResolveResponse("""{"u":"https://cdn.example/x.m3u8","sig":"abc"}"""),
+        )
+        assertEquals(
+            "https://cdn.example/x.mp4" to "f7",
+            SoloLatinoMarkup.parsePelisResolveResponse("""{"url":"https://cdn.example/x.mp4","signature":"f7"}"""),
+        )
+        assertNull(SoloLatinoMarkup.parsePelisResolveResponse("""{"error":"expirado"}"""))
+    }
+
     // ------------------------------------------------- escudo X-SL-Render (app.js)
 
     @Test
@@ -617,8 +657,11 @@ class SoloLatinoParsingTest {
         assertTrue(reto.contains("reto=cloudflare"))
         assertTrue(reto.contains("Just a moment"))
 
+        // Cloudflare mete `challenge-platform` en páginas normales: no debe parecer un reto.
         val ficha = SoloLatinoMarkup.bodyHint(
-            "<html><head><title>Clayface - SoloLatino</title></head><body>" + "x".repeat(3000) + "</body></html>",
+            "<html><head><title>Clayface - SoloLatino</title>" +
+                "<script src=\"/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1\"></script>" +
+                "</head><body>" + "x".repeat(3000) + "</body></html>",
         )
         assertTrue(ficha.contains("title=\"Clayface - SoloLatino\""))
         assertFalse(ficha.contains("reto="))
