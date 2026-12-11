@@ -19,6 +19,10 @@ import com.lagradost.cloudstream3.plugins.Plugin
 @CloudstreamPlugin
 class SoloLatinoProviderPlugin : Plugin() {
     override fun load(context: Context) {
+        // El registro en fichero se arranca aquí: es lo primero que hay
+        // disponible y así cualquier fallo posterior queda anotado.
+        SoloLatinoLog.start(context)
         registerMainAPI(SoloLatinoProvider())
+        SoloLatinoLog.i("plugin cargado: proveedor '${SoloLatinoProvider().name}' registrado")
     }
 }

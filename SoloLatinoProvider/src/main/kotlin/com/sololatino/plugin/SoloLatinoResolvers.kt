@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import okhttp3.FormBody
+import org.jsoup.Jsoup
 import java.net.URI
 
 /**
@@ -20,7 +21,6 @@ import java.net.URI
  */
 object SoloLatinoResolvers {
 
-    private const val TAG = "SoloLatino"
     const val PLAYER_HOST = "https://player.pelisserieshoy.com"
 
     private val VIDEHIDE_HOSTS = listOf(
@@ -113,10 +113,17 @@ object SoloLatinoResolvers {
                 ),
                 interceptor = interceptor,
             ).text
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: run {
+            SoloLatinoLog.w("pelisserieshoy: no se pudo descargar el reproductor")
+            return emptyList()
+        }
+        SoloLatinoLog.d("pelisserieshoy: HTML del reproductor ${playerHtml.length} B")
 
         val plan = PlayerPlanSolver.parsePlan(playerHtml)
-            ?: return emptyList()
+            ?: run {
+                SoloLatinoLog.w("pelisserieshoy: no se encontró el plan (_t/_qc/_qk) en el HTML")
+                return emptyList()
+            }
         val common = plan.params("https://sololatino.net")
         val postHeaders = PlayerPlanSolver.postHeaders(playerUrl)
 
@@ -130,6 +137,7 @@ object SoloLatinoResolvers {
             ).text
         }.getOrNull() ?: return emptyList()
         val servers = PlayerPlanSolver.parseServerList(listJson)
+        SoloLatinoLog.d("pelisserieshoy: /s.php a=1 -> ${servers.size} servidores (${listJson.take(120)})")
         if (servers.isEmpty()) return emptyList()
 
         // 2) Marca de reproducción (opcional: un fallo aquí no es grave).
@@ -154,7 +162,11 @@ object SoloLatinoResolvers {
                     interceptor = interceptor,
                 ).text
             }.getOrNull() ?: continue
-            val resolved = PlayerPlanSolver.parseResolved(resolvedJson) ?: continue
+            val resolved = PlayerPlanSolver.parseResolved(resolvedJson)
+            if (resolved == null) {
+                SoloLatinoLog.w("pelisserieshoy: servidor ${server.id} sin resolver (${resolvedJson.take(100)})")
+                continue
+            }
 
             val lang = SoloLatinoParser.prettyLang(server.lang)
             val name = "$lang [${server.label}]"
@@ -182,9 +194,7 @@ object SoloLatinoResolvers {
                 }
             }
         }
-        if (links.isEmpty()) {
-            android.util.Log.w(TAG, "pelisserieshoy sin enlaces (contentId=${plan.contentId})")
-        }
+        SoloLatinoLog.d("pelisserieshoy: ${links.size} enlaces (contentId=${plan.contentId})")
         return links.values.toList()
     }
 
@@ -276,10 +286,18 @@ object SoloLatinoResolvers {
         }.getOrNull() ?: return null
 
         // 1) Cadena propia de VidHide (hls2/hls3/hls4).
-        VidHideUnpacker.extractStreamUrl(html, embedUrl)?.let { return it }
+        SoloLatinoLog.d("packed-js: HTML de $embedUrl = ${html.length} B")
+        VidHideUnpacker.extractStreamUrl(html, embedUrl)?.let { stream ->
+            SoloLatinoLog.d("packed-js: stream propio -> ${stream.take(120)}")
+            return stream
+        }
 
         // 2) Patrón genérico en el JS descomprimido (Streamwish/Filemoon).
-        val unpacked = VidHideUnpacker.unpack(html) ?: return null
+        val unpacked = VidHideUnpacker.unpack(html)
+        if (unpacked == null) {
+            SoloLatinoLog.w("packed-js: no se pudo desempaquetar el JS de $embedUrl")
+            return null
+        }
         Regex("""(?:file|src)\s*:\s*["']((?:https?:)?//[^"'\s]+\.(?:m3u8|mp4)[^"'\s]*)["']""")
             .find(unpacked)?.groupValues?.get(1)?.let { raw ->
                 val absolute = when {
@@ -292,7 +310,70 @@ object SoloLatinoResolvers {
                 }
                 return absolute
             }
+        SoloLatinoLog.w("packed-js: JS desempaquetado sin m3u8/mp4 en $embedUrl")
         return null
+    }
+
+    // ------------------------------------------------------------------- respaldo
+
+    private val MEDIA_URL = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
+
+    /**
+     * Pasada de respaldo cuando el flujo previsto no publicó ningún enlace:
+     * rastrea el HTML de la página (iframes, `<video>`/`<source>` y URLs sueltas
+     * en el JS) y publica lo que encuentre, dejando que los extractores de la
+     * app prueben con los embeds desconocidos.
+     */
+    suspend fun respaldoGenerico(
+        pageHtml: String,
+        pageUrl: String,
+        name: String,
+        interceptor: CloudflareKiller,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val candidatos = LinkedHashSet<String>()
+        val doc = runCatching { Jsoup.parse(pageHtml, pageUrl) }.getOrNull()
+        doc?.select("iframe[src], iframe[data-src]")?.forEach { frame ->
+            val src = frame.attr("abs:src").ifBlank { frame.attr("abs:data-src") }
+            if (src.startsWith("http")) candidatos.add(src)
+        }
+        doc?.select("video[src], source[src]")?.forEach { media ->
+            val src = media.attr("abs:src")
+            if (src.startsWith("http")) candidatos.add(src)
+        }
+        MEDIA_URL.findAll(pageHtml).forEach { candidatos.add(it.value) }
+        SoloLatinoLog.i("respaldo: ${candidatos.size} candidatos (iframes, video/source y URLs sueltas)")
+
+        for (candidato in candidatos) {
+            val ruta = candidato.substringBefore('?')
+            runCatching {
+                when {
+                    ruta.endsWith(".m3u8") -> {
+                        SoloLatinoLog.d("respaldo: m3u8 $candidato")
+                        submitLink(
+                            ResolvedVideoLink("$name [respaldo]", candidato, "m3u8", referer = pageUrl),
+                            callback,
+                        )
+                    }
+
+                    ruta.endsWith(".mp4") -> {
+                        SoloLatinoLog.d("respaldo: mp4 $candidato")
+                        submitLink(
+                            ResolvedVideoLink("$name [respaldo]", candidato, "mp4", referer = pageUrl),
+                            callback,
+                        )
+                    }
+
+                    else -> {
+                        val extraido = submitWithAppExtractors(
+                            candidato, pageUrl, "$name [respaldo]", subtitleCallback, callback,
+                        )
+                        SoloLatinoLog.d("respaldo: ${if (extraido) "OK" else "sin extractor"} para $candidato")
+                    }
+                }
+            }.onFailure { SoloLatinoLog.e("respaldo: fallo con $candidato", it) }
+        }
     }
 
     // ------------------------------------------------------------------ helpers

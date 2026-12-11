@@ -68,3 +68,33 @@ Contra los servidores reales, desde la IP del entorno de desarrollo:
 4. **Detalle de serie**: abrir *Stick: El swing perfecto* → T1 (10 eps) y T2 (7 eps) con títulos y miniaturas; reproducir S01E01 y S02E05.
 5. **Idiomas**: comprobar que los enlaces están etiquetados "Latino"/"Subtitulado" según el grupo del sitio.
 6. **Descarga**: CloudStream permite descargar los enlaces M3U8/MP4 que expone la extensión.
+
+## Registro en el móvil (sin `logcat`)
+
+En Android 10+ una app normal **no puede leer el búfer de `logcat` de otra app**
+(sólo `adb` desde un PC, o `root`). Por eso un `logcat -d -s SoloLatino2:I`
+lanzado en Termux o en un terminal del propio móvil sale **en blanco** aunque la
+extensión esté escribiendo.
+
+Desde la versión 3 el plugin escribe su propio registro y lo deja en un fichero
+que se puede abrir y compartir sin permisos especiales, en el primer sitio donde
+pueda escribir:
+
+1. `/sdcard/Download/sololatino2.log`
+2. `/sdcard/Android/data/com.lagradost.cloudstream3/files/sololatino2.log`
+3. almacenamiento privado de la app
+
+La primera línea del fichero dice la ruta que se está usando y la versión del
+plugin. Se reinicia en cada arranque de la app, así que siempre contiene la
+última sesión.
+
+### Con `adb` desde un PC (si hace falta `logcat`)
+
+```bash
+adb logcat -c
+# …reproducir el título en la app…
+adb logcat -d -v time -s SoloLatino2:V CloudStream:V AndroidRuntime:E '*:S' > sololatino2.txt
+```
+
+El tag de esta extensión es **`SoloLatino2`** (el del plugin original es
+`SoloLatino`), así que el filtro correcto *no* es `SoloLatino`.

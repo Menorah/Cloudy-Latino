@@ -24,6 +24,7 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import org.jsoup.Jsoup
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Proveedor de sololatino.net para CloudStream.
@@ -89,6 +90,7 @@ class SoloLatinoProvider : MainAPI() {
                     "https://sololatino.net/ en el navegador integrado de la app y reintenta.",
             )
         val home = SoloLatinoParser.parseCards(html).map { it.toSearchResponse() }
+        SoloLatinoLog.d("home «${request.name}» página $page: ${home.size} tarjetas")
         return newHomePageResponse(request.name, home, SoloLatinoParser.parseHasNext(html))
     }
 
@@ -131,6 +133,7 @@ class SoloLatinoProvider : MainAPI() {
         val html = runCatching { app.get(url, interceptor = cfKiller).text }.getOrNull()
             ?: throw ErrorLoadingException("No se pudo cargar la página de $url")
         val details = SoloLatinoParser.parseDetails(html, url)
+        SoloLatinoLog.d("detalle «${details.title}» (${url.take(90)}) HTML ${html.length} B")
 
         if (url.contains("/pelicula/")) {
             return newMovieLoadResponse(
@@ -152,6 +155,7 @@ class SoloLatinoProvider : MainAPI() {
         }
 
         val episodes = SoloLatinoParser.parseEpisodes(html)
+        SoloLatinoLog.d("detalle: ${episodes.size} episodios")
         if (episodes.isEmpty()) {
             throw ErrorLoadingException("No se encontraron episodios en la serie")
         }
@@ -189,16 +193,37 @@ class SoloLatinoProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
+        SoloLatinoLog.i("loadLinks INICIO $data")
         val html = runCatching { app.get(data, interceptor = cfKiller).text }.getOrNull()
-            ?: throw ErrorLoadingException("No se pudo cargar la página de $data")
+        if (html == null) {
+            SoloLatinoLog.e("loadLinks: no se pudo descargar la página")
+            throw ErrorLoadingException("No se pudo cargar la página de $data")
+        }
+        SoloLatinoLog.d("loadLinks: HTML de ${html.length} B")
         val csrf = Jsoup.parse(html).selectFirst("meta[name='csrf-token']")?.attr("content")?.trim().orEmpty()
+        SoloLatinoLog.d("loadLinks: csrf ${if (csrf.isBlank()) "AUSENTE" else "presente"}")
         val buttons = SoloLatinoParser.parseServerButtons(html)
+        SoloLatinoLog.i("loadLinks: ${buttons.size} botones button.server-btn")
         if (buttons.isEmpty()) {
+            SoloLatinoLog.e("loadLinks: la página no trae botones de servidor")
             throw ErrorLoadingException("La página no ofrece servidores (¿contenido no estrenado?)")
+        }
+
+        // Contador + traza de cada enlace publicado, para que el registro diga
+        // exactamente cuántos salieron y de dónde.
+        val publicados = AtomicInteger(0)
+        val publicar: (ExtractorLink) -> Unit = { link ->
+            publicados.incrementAndGet()
+            SoloLatinoLog.i("enlace #${publicados.get()} «${link.name}» ${link.url.take(160)}")
+            callback(link)
         }
 
         buttons.amap { button ->
             val lang = SoloLatinoParser.prettyLang(button.lang)
+            SoloLatinoLog.d(
+                "botón «${button.label}» lang=${button.lang} tipo=${button.resolvedType.ifBlank { "-" }} " +
+                    "url=${button.resolvedUrl.take(100).ifBlank { "-" }} token=${if (button.token.isBlank()) "no" else "sí"}",
+            )
             // 1) URL del servidor: resuelta en el HTML o canjeando el token.
             var serverUrl = button.resolvedUrl
             var serverType = button.resolvedType
@@ -208,47 +233,69 @@ class SoloLatinoProvider : MainAPI() {
                 }.getOrNull()?.let { (u, t) ->
                     serverUrl = u
                     serverType = t
-                }
+                    SoloLatinoLog.d("token canjeado -> ${u.take(100)} (tipo=$t)")
+                } ?: SoloLatinoLog.w("botón «${button.label}»: /api/player-url no devolvió URL")
             }
-            if (serverUrl.isBlank()) return@amap
+            if (serverUrl.isBlank()) {
+                SoloLatinoLog.w("botón «${button.label}»: sin URL ni token utilizable, se omite")
+                return@amap
+            }
 
             when {
                 // Reproductor propio del sitio: m3u8 vía su proxy firmado.
                 serverUrl.contains("pelisserieshoy.com") -> {
-                    runCatching {
+                    val resueltos = runCatching {
                         SoloLatinoResolvers.resolvePelisSeriesHoy(serverUrl, data, cfKiller)
-                    }.getOrDefault(emptyList()).forEach { link ->
-                        SoloLatinoResolvers.submitLink(link, callback)
-                    }
+                    }.getOrDefault(emptyList())
+                    SoloLatinoLog.i("pelisserieshoy «${button.label}»: ${resueltos.size} enlaces")
+                    resueltos.forEach { link -> SoloLatinoResolvers.submitLink(link, publicar) }
                 }
 
                 // EMBED69: AES + Anubis, con Voe/VidHide/Streamwish dentro.
-                serverUrl.contains("embed69.org") ->
-                    resolveEmbed69Servers(serverUrl, data, lang, subtitleCallback, callback)
+                serverUrl.contains("embed69.org") -> {
+                    SoloLatinoLog.i("embed69 «${button.label}»: se descifra la lista")
+                    resolveEmbed69Servers(serverUrl, data, lang, subtitleCallback, publicar)
+                }
 
                 // Enlaces directos que publica el propio sitio.
                 serverType.equals("mp4", true) || serverUrl.endsWith(".mp4", true) ->
                     SoloLatinoResolvers.submitLink(
                         ResolvedVideoLink("$lang [${button.label}]", serverUrl, "mp4", referer = data),
-                        callback,
+                        publicar,
                     )
 
                 serverType.equals("hls", true) || serverType.equals("m3u8", true) ||
                     serverUrl.endsWith(".m3u8", true) ->
                     SoloLatinoResolvers.submitLink(
                         ResolvedVideoLink("$lang [${button.label}]", serverUrl, "m3u8", referer = data),
-                        callback,
+                        publicar,
                     )
 
                 // Embeds externos desconocidos: extractores de la app como red de seguridad.
-                else ->
+                else -> {
+                    SoloLatinoLog.d("«${button.label}»: embed externo, se prueban los extractores de la app")
                     SoloLatinoResolvers.submitWithAppExtractors(
                         serverUrl, data, "$lang [${button.label}]",
-                        subtitleCallback, callback,
+                        subtitleCallback, publicar,
                     )
+                }
             }
         }
-        return true
+
+        // 2) Respaldo: si el recorrido previsto no publicó nada (markup nuevo,
+        //    token caducado, reproductor caído…), se rastrea la página y cada
+        //    reproductor en busca de m3u8/mp4 o de embeds reconocibles.
+        if (publicados.get() == 0) {
+            SoloLatinoLog.w("loadLinks: sin enlaces tras el recorrido principal, pasada de respaldo")
+            runCatching {
+                SoloLatinoResolvers.respaldoGenerico(
+                    html, data, "SoloLatino 2", cfKiller, subtitleCallback, publicar,
+                )
+            }.onFailure { SoloLatinoLog.e("respaldo falló", it) }
+        }
+
+        SoloLatinoLog.i("loadLinks FIN: ${publicados.get()} enlaces publicados")
+        return publicados.get() > 0
     }
 
     /**
