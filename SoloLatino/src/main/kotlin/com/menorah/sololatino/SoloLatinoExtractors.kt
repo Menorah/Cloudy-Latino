@@ -610,7 +610,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                         repartidos++
                         SoloLatinoLog.log("embed69: ${srv.label} stream=${stream.take(90)}")
                         val cabeceras = mapOf("Referer" to "$base/", "Origin" to base)
-                        if (stream.contains(".m3u8", ignoreCase = true)) {
+                        if (esHls(stream)) {
                             SoloLatinoHls.emitHlsSafely(name, etiqueta, stream, "$base/", cabeceras, callback = callback)
                         } else {
                             callback(
@@ -621,6 +621,9 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                             )
                         }
                     }
+                    // Si este mirror ya soltó su stream, no se gasta medio minuto en volver a
+                    // pedírselo a su extractor (VOE/morencius responde sin payload y da 0).
+                    if (srv.streams.isNotEmpty()) continue
                     for (frame in srv.frames) {
                         if (!vistos.add(frame)) continue
                         repartidos++
@@ -647,13 +650,13 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             ) ?: SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
             if (probe != null) {
                 // Lo primero: ¿el reproductor pidió el stream por red? Es la respuesta más directa.
-                val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) }
+                val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, probe.iframes) }
                 if (medios.isNotEmpty()) {
                     SoloLatinoLog.log("embed69: medios en la red=${medios.size}")
                     for ((index, medio) in medios.distinct().take(3).withIndex()) {
                         val headers = mapOf("Referer" to "$base/", "Origin" to base)
                         val etiqueta = if (index == 0) name else "$name ${index + 1}"
-                        if (medio.contains(".m3u8", ignoreCase = true)) {
+                        if (esHls(medio)) {
                             SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
                         } else {
                             callback(
@@ -684,6 +687,39 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                 // El iframe exterior es el propio embed69 (lo pusimos nosotros): se ignora.
                 val ajenos = probe.iframes.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
                 SoloLatinoLog.log("embed69: frames ajenos=${ajenos.size} ${ajenos.take(2)}")
+                // Red de seguridad: si el reproductor no dejó el stream en el DOM, se carga cada
+                // iframe ajeno por separado y se le escucha la red (así salió morencius en v16).
+                if (ajenos.isNotEmpty()) {
+                    val sueltos = mutableListOf<String>()
+                    for (frame in ajenos.take(2)) {
+                        val destino = SoloLatinoHttpDefaults.absolutize(base, frame)
+                        val sub = SoloLatinoWebView.probe(destino, url, framed = true) ?: continue
+                        val hallados = sub.capturadas.filter {
+                            MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, listOf(destino))
+                        }
+                        SoloLatinoLog.log("embed69: sonda ${destino.take(70)} red=${sub.capturadas.size} medios=${hallados.size}")
+                        sueltos += hallados
+                    }
+                    val limpios = sueltos.distinct().filter { it.isNotBlank() }
+                    if (limpios.isNotEmpty()) {
+                        val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                        for ((index, medio) in limpios.take(3).withIndex()) {
+                            val etiqueta = if (index == 0) name else "$name ${index + 1}"
+                            SoloLatinoLog.log("embed69: sonda stream=${medio.take(90)}")
+                            if (esHls(medio)) {
+                                SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
+                            } else {
+                                callback(
+                                    newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
+                                        this.referer = "$base/"
+                                        this.headers = headers
+                                    },
+                                )
+                            }
+                        }
+                        return
+                    }
+                }
                 for (frame in ajenos) {
                     SoloLatinoExtractorDispatcher.extract(
                         url = SoloLatinoHttpDefaults.absolutize(base, frame),
@@ -735,6 +771,13 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
  * (`v.quickcore.fun/media/....mp4`) además del HLS real. Se acepta HLS y las rutas de stream; un
  * `.mp4` sólo vale si lo sirve el mismo host del iframe del reproductor.
  */
+/** ¿La URL es un HLS? No siempre acaba en `.m3u8` (`/stream/…/master`). */
+private fun esHls(url: String): Boolean {
+    val bajo = url.substringBefore('?').lowercase()
+    return bajo.contains(".m3u8") || bajo.contains("/stream/") || bajo.endsWith("/master") ||
+        bajo.contains("/hls/")
+}
+
 private fun streamUtil(url: String, frames: List<String>): Boolean {
     val host = SoloLatinoMarkup.hostOf(url).lowercase()
     if (host.isBlank()) return false
@@ -753,8 +796,11 @@ private fun streamUtil(url: String, frames: List<String>): Boolean {
     return false
 }
 
-/** Un `.m3u8`/`.mp4` visto en la red del WebView. */
-private val MEDIA_REGEX = Regex("""\.(m3u8|mp4)(\?|$)""", RegexOption.IGNORE_CASE)
+/** Un stream visto en la red del WebView (con o sin extensión: `/stream/…/master`). */
+private val MEDIA_REGEX = Regex(
+    """\.m3u8|/stream/|/master|/hls/|/index\.m3u8|\.mp4(\?|$)""",
+    RegexOption.IGNORE_CASE,
+)
 
 /** Hosts que nunca son el reproductor (anuncios, fuentes, imágenes, librerías). */
 private val HOSTS_RUIDO = listOf(
