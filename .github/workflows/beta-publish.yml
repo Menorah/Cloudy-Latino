@@ -38,7 +38,7 @@ jobs:
             :CinecalidadAM:testDebugUnitTest :CinecalidadMY:testDebugUnitTest :RePelisHD:testDebugUnitTest \
             :PoseidonHD2:testDebugUnitTest :RePelis24Shop:testDebugUnitTest :PeliCineHD:testDebugUnitTest \
             :CinecalidadOrg:testDebugUnitTest :Cuevana3v:testDebugUnitTest :PelisJuanita:testDebugUnitTest \
-            :AllCalidad:testDebugUnitTest :GnulaHD:testDebugUnitTest :Pelis182:testDebugUnitTest :CineHDPlus:testDebugUnitTest :HDFull:testDebugUnitTest :PelishaxPro:testDebugUnitTest :CloudyHub:testDebugUnitTest :SoloLatino:testDebugUnitTest make makePluginsJson --continue --stacktrace > build-log.txt 2>&1
+            :AllCalidad:testDebugUnitTest :GnulaHD:testDebugUnitTest :Pelis182:testDebugUnitTest :CineHDPlus:testDebugUnitTest :HDFull:testDebugUnitTest :PelishaxPro:testDebugUnitTest :CloudyHub:testDebugUnitTest :SoloLatino:testDebugUnitTest :SoloLatinoProvider:testDebugUnitTest make makePluginsJson --continue --stacktrace > build-log.txt 2>&1
           status=$?
           tail -40 build-log.txt
           # El canal beta publica aunque un sitio externo tenga su prueba en vivo caída:
