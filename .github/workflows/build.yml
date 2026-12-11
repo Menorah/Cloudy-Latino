@@ -68,6 +68,7 @@ jobs:
           cp PelishaxPro/build/PelishaxPro.cs3 output/
           cp CloudyHub/build/CloudyHub.cs3 output/
           cp SoloLatino/build/SoloLatino.cs3 output/
+          cp SoloLatinoProvider/build/SoloLatinoProvider.cs3 output/
           cp AllCalidad/build/AllCalidad.cs3 output/
           cp build/plugins.json output/
           cp repo.json output/
