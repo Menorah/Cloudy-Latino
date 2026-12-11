@@ -20,7 +20,6 @@ import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.mainPageOf
-import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import org.jsoup.Jsoup
@@ -46,7 +45,6 @@ import java.net.URLEncoder
  *     `/p.php?url=...&sig=...`). Servidor 2: embed69.org (AES + Anubis)
  *     con los reproductores externos VidHide/Voe/Streamwish/Filemoon.
  */
-@CloudstreamPlugin
 class SoloLatinoProvider : MainAPI() {
 
     override var mainUrl = "https://sololatino.net"
