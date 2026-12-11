@@ -1,5 +1,12 @@
 # Arquitectura: cómo funciona el sitio y la extensión
 
+> **Nota de integración en Cloudy-Latino.** Este documento viene de la carpeta original de la
+> extensión. En este repositorio el módulo vive en la raíz (`SoloLatinoProvider/`) y hereda la
+> configuración de `build.gradle.kts`; no hace falta `gradlew` propio ni `scripts/libs`. Los comandos
+> equivalentes son `./gradlew :SoloLatinoProvider:testDebugUnitTest`, `./gradlew make` y
+> `./gradlew makePluginsJson`. El proveedor se llama **SoloLatino 2** para convivir con
+> **SoloLatino**, que se mantiene sin cambios.
+
 Este documento describe los mecanismos de sololatino.net tal y como se verificaron en diciembre de 2026 a partir del HTML real del sitio (el `sololatino.zip` aportado, más pruebas en vivo), y cómo la extensión los reproduce.
 
 ## 1. Estructura del sitio

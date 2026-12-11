@@ -24,6 +24,8 @@ Repositorio de extensiones no oficiales en **español latino (`mx`)** para Cloud
 - **Repelis24CZ** (películas y series)
 - **RePelis24Shop** (películas y series)
 - **RePelisHD** (películas y series)
+- **SoloLatino** (películas, series, animes y doramas)
+- **SoloLatino 2** (películas, series, animes y doramas; reimplementación independiente que resuelve el escudo X-SL-Render, el proxy firmado de PelisSeriesHoy y el AES + Anubis de Embed69)
 
 ## Instalación
 

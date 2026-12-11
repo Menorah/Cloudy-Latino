@@ -1,5 +1,12 @@
 # Pruebas realizadas y cómo reproducirlas
 
+> **Nota de integración en Cloudy-Latino.** Este documento viene de la carpeta original de la
+> extensión. En este repositorio el módulo vive en la raíz (`SoloLatinoProvider/`) y hereda la
+> configuración de `build.gradle.kts`; no hace falta `gradlew` propio ni `scripts/libs`. Los comandos
+> equivalentes son `./gradlew :SoloLatinoProvider:testDebugUnitTest`, `./gradlew make` y
+> `./gradlew makePluginsJson`. El proveedor se llama **SoloLatino 2** para convivir con
+> **SoloLatino**, que se mantiene sin cambios.
+
 ## Resumen
 
 | Prueba | Resultado |

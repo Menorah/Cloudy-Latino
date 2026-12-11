@@ -83,6 +83,7 @@ jobs:
               'CinecalidadMY.cs3', 'RePelisHD.cs3', 'PoseidonHD2.cs3', 'RePelis24Shop.cs3',
               'PeliCineHD.cs3', 'CinecalidadOrg.cs3', 'Cuevana3v.cs3', 'PelisJuanita.cs3', 'GnulaHD.cs3', 'Pelis182.cs3',
               'CineHDPlus.cs3', 'HDFull.cs3', 'PelishaxPro.cs3', 'CloudyHub.cs3', 'AllCalidad.cs3', 'SoloLatino.cs3',
+              'SoloLatinoProvider.cs3',
           }
           assert names == expected, (sorted(names), sorted(expected))
           for name in expected:
