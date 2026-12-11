@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v24: los reproductores (cierre de la fase 2)
+## v12→v25: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -166,6 +166,20 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 17. **HLS disfrazado**: algunos mirrors sirven el master como `…/master.txt` o bajo `/hls2/`,
     `/hls3/`. `esHls()` y `streamUtil()` ahora los aceptan (antes se descartaban y el episodio
     quedaba con cero enlaces).
+
+18. **Los mirrors estaban cifrados en la página, no en el DOM** (v25). Con las páginas
+    completas del sitio se vio que `embed69.org/f/<id>` trae
+    `let dataLink = [{video_language:"LAT", sortedEmbeds:[{servername,link,type}…]}, …SUB…]`;
+    cada `link` es `base64(iv + AES-CBC)` y la clave es `SHA-256(LINK_CHALLENGE + LINK_SALT)`,
+    constantes ambas de la misma página. Con eso salen **todos** los servidores y su idioma real
+    (LAT/SUB) sin pulsar nada: `[Latino] Vidhide`, `[Subtitulada] VOE`,…
+19. **Cada mirror publica su `master.m3u8` en un JS empaquetado** (*packer* de Dean Edwards,
+    `eval(function(p,a,c,k,e,d)…`). `SoloLatinoCifrado.desempaquetar()` lo resuelve por sustitución
+    de diccionario, sin ejecutar el script, y de ahí sale el `.m3u8` de morencius (Earnvids) y de
+    hglink/streamwish. Los enlaces directos de morencius terminan en `master.m3u8`/`master.txt`.
+20. El DOM de embed69 (`#serverDropdown .dropdown-option` con `./vidhide.ico`) usa **rutas
+    relativas**, por eso los selectores `static/server/...` nunca encontraron nada; la lista vive
+    además en un desplegable que hay que abrir. Todo eso queda sólo como respaldo.
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 

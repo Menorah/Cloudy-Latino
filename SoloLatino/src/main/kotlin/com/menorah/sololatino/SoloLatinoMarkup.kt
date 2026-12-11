@@ -222,6 +222,40 @@ internal object SoloLatinoMarkup {
         else -> lang?.trim()?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: "Latino"
     }
 
+    /** Un mirror de embed69 ya descifrado: idioma real, nombre del servidor y su enlace. */
+    data class Mirror(val idioma: String, val servidor: String, val url: String)
+
+    private val CHALLENGE_REGEX = Regex("""LINK_CHALLENGE\s*=\s*['"]([^'"]{6,120})['"]""")
+    private val SALT_REGEX = Regex("""LINK_SALT\s*=\s*['"]([^'"]{6,120})['"]""")
+    private val DATA_LINK_REGEX = Regex("""dataLink\s*=\s*(\[.*?\])\s*;""", RegexOption.DOT_MATCHES_ALL)
+
+    /**
+     * Los **todos** los mirrors de una página de embed69: la página lleva `dataLink` con un grupo
+     * por idioma (`LAT`, `SUB`) y, dentro, un enlace cifrado por servidor (vidhide/Earnvids, voe,
+     * streamwish…). La clave sale de `LINK_CHALLENGE` + `LINK_SALT`, ambas en la misma página.
+     *
+     * Esto es lo que faltaba: la lista **no** está en el DOM (ni en shadow roots), así que sólo se
+     * podía pulsar el mirror que venía seleccionado.
+     */
+    fun mirrorsDeEmbed69(html: String): List<Mirror> {
+        val challenge = CHALLENGE_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val salt = SALT_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val crudo = DATA_LINK_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val clave = SoloLatinoCifrado.claveEmbed69(challenge, salt)
+        val raiz = runCatching { JSON.readTree(crudo) }.getOrNull() ?: return emptyList()
+        val mirrors = mutableListOf<Mirror>()
+        for (grupo in raiz) {
+            val idioma = nombreIdioma(grupo.path("video_language").asText(""))
+            for (entrada in grupo.path("sortedEmbeds")) {
+                if (!entrada.path("type").asText("").equals("video", ignoreCase = true)) continue
+                val url = SoloLatinoCifrado.aesCbc(entrada.path("link").asText(""), clave) ?: continue
+                if (!url.startsWith("http")) continue
+                mirrors += Mirror(idioma, nombreServidor(entrada.path("servername").asText("")), url.trim())
+            }
+        }
+        return mirrors
+    }
+
     /**
      * Clave para reconocer el **mismo vídeo** aunque cambie la URL. Los mirrors dan una dirección
      * nueva en cada intento (token distinto) pero el identificador del archivo no cambia:
