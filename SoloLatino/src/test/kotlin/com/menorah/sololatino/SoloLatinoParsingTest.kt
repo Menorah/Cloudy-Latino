@@ -3,6 +3,7 @@ package com.menorah.sololatino
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -688,5 +689,24 @@ class SoloLatinoParsingTest {
         assertEquals("Filemoon", SoloLatinoMarkup.nombreServidor("filemoon"))
         assertEquals("Servidor 2", SoloLatinoMarkup.nombreServidor("servidor-2"))
         assertEquals("Servidor", SoloLatinoMarkup.nombreServidor("   "))
+    }
+
+    @Test
+    fun `la clave del stream no cambia aunque cambie el token`() {
+        val a = SoloLatinoMarkup.claveStream(
+            "https://morencius.com/stream/wyTmOdTPc1SRyvu2JtLesQ/hjkrhuihghfvu/1796996540/44076115/master.m3u8",
+        )
+        val b = SoloLatinoMarkup.claveStream(
+            "https://morencius.com/stream/bclQ_Q__co4oK8Y9EOiS-Q/hjkrhuihghfvu/1796996542/44076115/index-v1-a1.m3u8",
+        )
+        assertEquals("morencius.com/44076115", a)
+        assertEquals(a, b)
+        assertNotEquals(
+            a,
+            SoloLatinoMarkup.claveStream(
+                "https://morencius.com/stream/x/y/1796996540/99999999/master.m3u8",
+            ),
+        )
+        assertEquals("", SoloLatinoMarkup.claveStream(null))
     }
 }

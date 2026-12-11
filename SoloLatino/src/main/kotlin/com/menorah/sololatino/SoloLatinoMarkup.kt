@@ -223,6 +223,23 @@ internal object SoloLatinoMarkup {
     }
 
     /**
+     * Clave para reconocer el **mismo vídeo** aunque cambie la URL. Los mirrors dan una dirección
+     * nueva en cada intento (token distinto) pero el identificador del archivo no cambia:
+     * `…/stream/<token>/<x>/<ts>/<id>/master.m3u8` → `morencius.com/<id>`.
+     */
+    fun claveStream(url: String?): String {
+        val limpia = url?.trim()?.substringBefore('?')?.takeIf { it.isNotBlank() } ?: return ""
+        val host = hostOf(limpia).lowercase()
+        val partes = limpia.split('/').filter { it.isNotEmpty() }
+        val i = partes.indexOfFirst { it.equals("stream", ignoreCase = true) }
+        if (i >= 0 && partes.size > i + 4) {
+            val id = partes[partes.size - 2]
+            if (id.length >= 4 && id.any { it.isDigit() }) return "$host/$id"
+        }
+        return "$host|${limpia.substringBeforeLast('/')}"
+    }
+
+    /**
      * Nombre presentable de un mirror a partir del icono del reproductor (`vidhide`, `voe`,
      * `earnvids`…). Se corrige la caja para que la lista no muestre «vidhide» en minúsculas.
      */

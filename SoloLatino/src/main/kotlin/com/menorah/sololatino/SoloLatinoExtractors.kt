@@ -634,7 +634,8 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             var repartidos = 0
             for (srv in servidores) {
                 val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
-                val etiqueta = "$name · ${srv.label.take(16)} · $idioma"
+                // El nombre del enlace es el del mirror, no el del agregador: «[Latino] Earnvids».
+                val etiqueta = "${srv.label.take(16)} · $idioma"
                 for (stream in sinVariantes(srv.streams)) {
                     if (!streamUtil(stream, srv.frames)) continue
                     if (!vistos.add(stream.substringBefore('?'))) continue
@@ -993,7 +994,10 @@ internal object SoloLatinoExtractorDispatcher {
         val idioma = SoloLatinoMarkup.nombreIdioma(lang)
         var emitidos = 0
         for (link in acumulados.toList()) {
-            if (!yaEmitidos.add(link.url.substringBefore('?'))) continue
+            // La misma película con token nuevo es el mismo enlace: se compara la clave del vídeo
+            // más la calidad, para no repetir seis veces el mismo mirror.
+            val clave = "${SoloLatinoMarkup.claveStream(link.url)}#${link.quality}"
+            if (!yaEmitidos.add(clave)) continue
             emitidos++
             callback(etiquetar(link, idioma))
         }
@@ -1005,17 +1009,10 @@ internal object SoloLatinoExtractorDispatcher {
      * Reconstruye el enlace porque `ExtractorLink.name` es de sólo lectura.
      */
     private suspend fun etiquetar(link: ExtractorLink, idioma: String): ExtractorLink {
-        val nombre = link.name.ifBlank { link.source }
-        val calidad = if (link.quality > 0 && link.quality != Qualities.Unknown.value) {
-            "${link.quality}p"
-        } else {
-            null
-        }
-        var base = if (calidad != null && !nombre.contains(calidad, ignoreCase = true)) {
-            "$nombre · $calidad"
-        } else {
-            nombre
-        }
+        var base = link.name.ifBlank { link.source }.trim()
+        // La calidad ya la muestra CloudStream en su propia columna: meterla aquí la duplicaba
+        // («… · 720p 720p»).
+        base = base.replace(Regex("""\s*[·\-]?\s*\d{3,4}p\s*$""", RegexOption.IGNORE_CASE), "").trim()
         if (!base.contains(idioma, ignoreCase = true)) base = "$base · $idioma"
         val final = if (base.startsWith("[")) base else "[$idioma] $base"
         return newExtractorLink(link.source, final, link.url, link.type) {
