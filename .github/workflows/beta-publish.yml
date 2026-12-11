@@ -38,7 +38,7 @@ jobs:
             :CinecalidadAM:testDebugUnitTest :CinecalidadMY:testDebugUnitTest :RePelisHD:testDebugUnitTest \
             :PoseidonHD2:testDebugUnitTest :RePelis24Shop:testDebugUnitTest :PeliCineHD:testDebugUnitTest \
             :CinecalidadOrg:testDebugUnitTest :Cuevana3v:testDebugUnitTest :PelisJuanita:testDebugUnitTest \
-            :AllCalidad:testDebugUnitTest :GnulaHD:testDebugUnitTest :Pelis182:testDebugUnitTest :CineHDPlus:testDebugUnitTest :HDFull:testDebugUnitTest :PelishaxPro:testDebugUnitTest :CloudyHub:testDebugUnitTest :SoloLatino:testDebugUnitTest make makePluginsJson --continue --stacktrace > build-log.txt 2>&1
+            :AllCalidad:testDebugUnitTest :GnulaHD:testDebugUnitTest :Pelis182:testDebugUnitTest :CineHDPlus:testDebugUnitTest :HDFull:testDebugUnitTest :PelishaxPro:testDebugUnitTest :CloudyHub:testDebugUnitTest :SoloLatino:testDebugUnitTest :SoloLatinoProvider:testDebugUnitTest make makePluginsJson --continue --stacktrace > build-log.txt 2>&1
           status=$?
           tail -40 build-log.txt
           # El canal beta publica aunque un sitio externo tenga su prueba en vivo caída:
@@ -98,7 +98,7 @@ jobs:
         run: |
           mkdir -p output
           missing=""
-          for m in AnimeOnlineNinja VerAni Latanime Repelis24CZ CinecalidadAM CinecalidadMY RePelisHD PoseidonHD2 RePelis24Shop PeliCineHD CinecalidadOrg Cuevana3v PelisJuanita GnulaHD Pelis182 CineHDPlus HDFull PelishaxPro CloudyHub AllCalidad SoloLatino; do
+          for m in AnimeOnlineNinja VerAni Latanime Repelis24CZ CinecalidadAM CinecalidadMY RePelisHD PoseidonHD2 RePelis24Shop PeliCineHD CinecalidadOrg Cuevana3v PelisJuanita GnulaHD Pelis182 CineHDPlus HDFull PelishaxPro CloudyHub AllCalidad SoloLatino SoloLatinoProvider; do
             if [ -s "$m/build/$m.cs3" ]; then cp "$m/build/$m.cs3" output/; else missing="$missing $m"; fi
           done
           if [ -n "$missing" ]; then echo "::error::Sin .cs3:$missing"; ls -1 */build/*.cs3 2>/dev/null | head -20; exit 1; fi
@@ -165,6 +165,7 @@ jobs:
               'CinecalidadMY.cs3', 'RePelisHD.cs3', 'PoseidonHD2.cs3', 'RePelis24Shop.cs3',
               'PeliCineHD.cs3', 'CinecalidadOrg.cs3', 'Cuevana3v.cs3', 'PelisJuanita.cs3', 'GnulaHD.cs3', 'Pelis182.cs3',
               'CineHDPlus.cs3', 'HDFull.cs3', 'PelishaxPro.cs3', 'CloudyHub.cs3', 'AllCalidad.cs3', 'SoloLatino.cs3',
+              'SoloLatinoProvider.cs3',
           }
           assert names == expected, (sorted(names), sorted(expected))
           for name in expected:
