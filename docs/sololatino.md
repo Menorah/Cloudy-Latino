@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v18: los reproductores (cierre de la fase 2)
+## v12→v19: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -115,6 +115,11 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
    ficha (`mx` → Latino, `sub` → Subtitulada…) y la calidad del `M3u8Helper`. Los enlaces se
    acumulan y se emiten al final porque `ExtractorLink.name` es de sólo lectura y
    `newExtractorLink` es `suspend`.
+
+7. **La lista se relee antes de cada botón** (v19): al pulsar un servidor el reproductor se
+   re-renderiza y las referencias guardadas mueren; por eso `JS_LISTAR` se evalúa otra vez en cada
+   vuelta. El tope sube a **6 mirrors** para no dejar fuera ninguno, y el nombre del icono pasa a
+   `nombreServidor()` (`voe` → VOE, `morencius` → Earnvids, `servidor-2` → Servidor 2).
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide y voe.
 
