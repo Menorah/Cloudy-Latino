@@ -147,12 +147,31 @@ internal object SoloLatinoWebView {
     private const val JS_CLICK = """
         (function(){
           var n = 0;
+          function esServidor(el){
+            var attrs = ['data-server', 'data-server-btn', 'data-id', 'data-player-token'];
+            for (var a = 0; a < attrs.length; a++) {
+              if (el.hasAttribute && el.hasAttribute(attrs[a])) return true;
+            }
+            var cls = (el.className && el.className.baseVal !== undefined) ? el.className.baseVal : (el.className || '');
+            var txt = (cls + ' ' + (el.id || '')).toLowerCase();
+            return txt.indexOf('server') >= 0;
+          }
           function clickDeep(d, depth){
             try{
-              var sels = ['video', '.vjs-bigger-play-button', '.vjs-big-play-button', '[class*="play" i]', '[id*="play" i]', 'button'];
+              // El vídeo primero: `play()` silenciado es lo que dispara la petición del HLS.
+              var vs = d.querySelectorAll('video');
+              for (var v = 0; v < vs.length; v++) {
+                try { vs[v].muted = true; vs[v].play(); n++; } catch(e){}
+              }
+              var sels = ['.vjs-big-play-button', '.vjs-bigger-play-button', '[class*="play" i]', '[id*="play" i]'];
+              if (depth > 0) sels.push('button');
               for (var s = 0; s < sels.length; s++) {
                 var els = d.querySelectorAll(sels[s]);
-                for (var i = 0; i < els.length && i < 3; i++) { try { els[i].click(); n++; } catch(e){} }
+                for (var i = 0; i < els.length && i < 3; i++) {
+                  // Nunca los botones de la lista de mirrors: cambiarían el servidor elegido.
+                  if (esServidor(els[i])) continue;
+                  try { els[i].click(); n++; } catch(e){}
+                }
               }
               var fs = d.querySelectorAll('iframe');
               for (var j = 0; j < fs.length && depth < 2; j++) {
@@ -166,7 +185,6 @@ internal object SoloLatinoWebView {
         })()
     """
 
-    /** Lista los botones de servidor del documento interior (mismo origen) y los deja en `window`. */
     /**
      * Lista los botones de servidor. La pista buena son los iconos
      * `static/server/<nombre>.ico` que pinta embed69: su elemento contenedor es el botón y el
@@ -174,37 +192,95 @@ internal object SoloLatinoWebView {
      */
     private const val JS_LISTAR = """
         (function(){
+          function tam(d){
+            try {
+              var h = d.documentElement ? d.documentElement.outerHTML : '';
+              return h ? h.length : 0;
+            } catch(e){ return 0; }
+          }
           function innerDoc(){
+            var mejor = null, mejorTam = 0;
             var fs = document.querySelectorAll('iframe');
             for (var i = 0; i < fs.length; i++) {
               var d = null; try { d = fs[i].contentDocument; } catch(e){ d = null; }
-              if (d && d.documentElement) return d;
+              if (!d || !d.documentElement) continue;
+              var t = tam(d);
+              if (t > mejorTam) { mejor = d; mejorTam = t; }
             }
-            return document;
+            return mejor || document;
           }
           var d = innerDoc();
-          var els = [], nombres = [], vistos = {};
-          var imgs = d.querySelectorAll('img[src*="/static/server/"], img[src*="server/"]');
-          for (var i = 0; i < imgs.length; i++) {
-            var src = imgs[i].getAttribute('src') || '';
-            var nombre = src.split('/').pop().split('?')[0].replace(/\.[a-z0-9]+$/i, '');
-            if (!nombre || vistos[nombre]) continue;
-            var el = null;
-            try { el = imgs[i].closest('button,a,li,[role="button"],[onclick],[data-server],[data-id]'); } catch(e){}
-            if (!el) el = imgs[i].parentElement;
-            if (!el) continue;
-            vistos[nombre] = 1;
-            els.push(el); nombres.push(nombre);
+          var CLAVE = 'static/server/';
+          function esNombre(ch){
+            var c = ch.charCodeAt(0);
+            return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95 || c === 45;
           }
+          // Saca el nombre del mirror de una pista («.../static/server/vidhide.ico» -> «vidhide»).
+          function nombreDe(t){
+            if (!t) return '';
+            var i = t.indexOf(CLAVE);
+            if (i < 0) return '';
+            var resto = t.substring(i + CLAVE.length);
+            var fin = 0;
+            while (fin < resto.length && esNombre(resto.charAt(fin))) fin++;
+            if (fin < 2) return '';
+            if (resto.charAt(fin) !== '.') return '';   // tiene que ser el archivo del icono
+            return resto.substring(0, fin).toLowerCase();
+          }
+          var ATTRS = ['src', 'href', 'data-src', 'srcset', 'poster', 'style', 'data-bg', 'data-lazy'];
+          function pistas(el){
+            var t = '';
+            for (var k = 0; k < ATTRS.length; k++) {
+              var v = null; try { v = el.getAttribute(ATTRS[k]); } catch(e){ v = null; }
+              if (v) t += ' ' + v;
+            }
+            return t;
+          }
+          function clicable(el){
+            var c = null;
+            try {
+              c = el.closest('button,a,li,label,[role="button"],[onclick],[data-server],[data-id],[data-server-btn]');
+            } catch(e){ c = null; }
+            if (c) return c;
+            var p = el;
+            for (var k = 0; k < 4 && p; k++) {
+              var tg = (p.tagName || '').toUpperCase();
+              if (tg === 'BUTTON' || tg === 'A' || tg === 'LI') return p;
+              p = p.parentElement;
+            }
+            return el;
+          }
+          var els = [], nombres = [], vistos = {};
+          // 1) Cualquier elemento cuya src/href/srcset/style apunte al icono del mirror.
+          var todos = d.querySelectorAll('*');
+          for (var i = 0; i < todos.length; i++) {
+            var nombre = nombreDe(pistas(todos[i]));
+            if (!nombre || vistos[nombre]) continue;
+            vistos[nombre] = 1; els.push(clicable(todos[i])); nombres.push(nombre);
+          }
+          // 2) Respaldo: el HTML completo, por si el icono viene de un CSS o de un JS aparte.
           if (!els.length) {
-            var cand = d.querySelectorAll('[data-server],[data-id]');
-            for (var j = 0; j < cand.length && els.length < 8; j++) {
-              var lb = cand[j].getAttribute('data-server') || cand[j].getAttribute('data-id') || '';
-              lb = lb.trim().slice(0, 20);
-              if (!lb || vistos[lb]) continue;
-              vistos[lb] = 1; els.push(cand[j]); nombres.push(lb);
+            var html = ''; try { html = d.documentElement.outerHTML; } catch(e){ html = ''; }
+            var desde = 0;
+            while (html && desde < html.length) {
+              var pos = html.indexOf(CLAVE, desde);
+              if (pos < 0) break;
+              desde = pos + CLAVE.length;
+              var n2 = nombreDe(html.substring(pos));
+              if (!n2 || vistos[n2]) continue;
+              var el2 = null;
+              try {
+                el2 = d.querySelector('[data-server="' + n2 + '"],[data-id="' + n2 + '"],[onclick*="' + n2 + '"]');
+              } catch(e){ el2 = null; }
+              if (!el2) { try { el2 = d.querySelector('[data-server],[data-server-btn]'); } catch(e){ el2 = null; } }
+              if (!el2) continue;
+              vistos[n2] = 1; els.push(el2); nombres.push(n2);
             }
           }
+          var htmlFinal = ''; try { htmlFinal = d.documentElement.outerHTML; } catch(e){ htmlFinal = ''; }
+          var cuantos = 0, pos = 0;
+          while (htmlFinal && (pos = htmlFinal.indexOf(CLAVE, pos)) >= 0) { cuantos++; pos += CLAVE.length; }
+          window.__slDiag = String(todos.length) + ' el/' + String(cuantos) + ' iconos';
           window.__slEls = els;
           return JSON.stringify(nombres);
         })()
@@ -313,30 +389,36 @@ internal object SoloLatinoWebView {
 
             val letras = parseLista(evaluar(web, JS_LISTAR)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             SoloLatinoLog.log("webview: botones de servidor=${letras.size} ${letras.joinToString(",").take(160)}")
-            if (letras.isEmpty()) return emptyList()
+            if (letras.isEmpty()) {
+                SoloLatinoLog.log("webview: sin botones, ${evaluar(web, "String(window.__slDiag || '-')")}")
+                return emptyList()
+            }
 
             val servidores = mutableListOf<SoloWebServer>()
+            val yaServidos = mutableSetOf<String>()
             for (index in 0 until minOf(letras.size, maxServers)) {
                 // La lista se vuelve a leer en cada vuelta: al pulsar un servidor el reproductor se
                 // re-renderiza y las referencias guardadas en `window.__slEls` quedan muertas.
                 evaluar(web, JS_LISTAR)
+                val previas = capturadas.toSet()
                 evaluar(web, "(function(){try{window.__slEls[$index].click();return '1'}catch(e){return '0'}})()")
-                delay(1_500L)
+                delay(1_600L)
                 // Auto-play por si el mirror necesita un gesto.
                 evaluar(web, JS_CLICK)
-                delay(600L)
+                delay(1_100L)
                 val estado = parseEstado(evaluar(web, JS_ESTADO))
                 val frames = estado.first.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
+                // Cada mirror pide su stream por red (a veces sin que el DOM lo muestre): se anota
+                // sólo lo que apareció al pulsar *este* botón.
+                val deRed = capturadas.filter { it !in previas && MEDIA_WEB.containsMatchIn(it) }
+                val streams = (estado.second + deRed).distinct().filter { yaServidos.add(it.substringBefore('?')) }
                 val nombre = SoloLatinoMarkup.nombreServidor(letras[index])
                 SoloLatinoLog.log(
-                    "webview: servidor[$index]=$nombre frames=${frames.size} streams=${estado.second.size}",
+                    "webview: servidor[$index]=$nombre frames=${frames.size} " +
+                        "dom=${estado.second.size} red=${deRed.size}",
                 )
-                servidores += SoloWebServer(nombre, frames, estado.second)
-            }
-            // Se arrastra también lo que se capturó por red (por si el stream no quedó en el DOM).
-            val medios = capturadas.filter { MEDIA_WEB.containsMatchIn(it) }
-            if (medios.isNotEmpty()) {
-                servidores += SoloWebServer("directo", emptyList(), medios)
+                if (deRed.isNotEmpty()) SoloLatinoLog.log("webview: $nombre red=${deRed.take(3)}")
+                servidores += SoloWebServer(nombre, frames, streams)
             }
             servidores
         } catch (t: Throwable) {
@@ -350,7 +432,10 @@ internal object SoloLatinoWebView {
         }
     }
 
-    private val MEDIA_WEB = Regex("""\.(m3u8|mp4)(\?|$)""", RegexOption.IGNORE_CASE)
+    private val MEDIA_WEB = Regex(
+        """\.m3u8|/stream/|/master|/hls/|/index\.m3u8|\.mp4(\?|$)""",
+        RegexOption.IGNORE_CASE,
+    )
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun preparar(web: WebView) {

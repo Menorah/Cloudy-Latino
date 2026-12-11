@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v19: los reproductores (cierre de la fase 2)
+## v12→v20: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -121,7 +121,21 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
    vuelta. El tope sube a **6 mirrors** para no dejar fuera ninguno, y el nombre del icono pasa a
    `nombreServidor()` (`voe` → VOE, `morencius` → Earnvids, `servidor-2` → Servidor 2).
 
-Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide y voe.
+8. **El listado de mirrors no puede depender de un selector concreto** (v20): en el log v19
+   `webview: botones de servidor=0` aunque los iconos se habían descargado. Ahora la lista se arma
+   recorriendo **todos** los elementos y buscando `static/server/<nombre>.` en `src`, `href`,
+   `data-src`, `srcset`, `style`…, con respaldo sobre el HTML completo (`<style>` con
+   `background:url(...)`), y el recolector deja `window.__slDiag` con el número de elementos e
+   iconos vistos para diagnosticar.
+9. **El auto-play no debe pulsar los botones de mirror**: `JS_CLICK` los excluye por
+   `data-server`/`data-server-btn`/clase; si no, cada vuelta cambiaba el servidor elegido y todo
+   salía como el mismo mirror.
+10. **La captura de red se anota por servidor** (lo que aparece al pulsar *ese* botón) y admite
+    rutas sin extensión (`/stream/…/master`). Si un mirror ya dio su stream no se le vuelve a
+    pedir a su extractor, y si el DOM no lo soltó se hace una **sonda** al iframe ajeno cargado
+    aparte para escucharle la red.
+
+Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 
 ## Cortesía con el sitio
 
