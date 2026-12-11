@@ -192,30 +192,102 @@ object SoloLatinoParser {
      * token cifrado (que hay que canjear en `POST /api/player-url`).
      */
     fun parseServerButtons(html: String): List<ServerButton> {
+        return parseServerButtons(html, baseUrl = null)
+    }
+
+    /**
+     * Botones de servidor de una ficha o episodio.
+     *
+     * Se aceptan tres formas, porque el sitio las alterna:
+     *
+     *  1. `[data-lang-group] > [data-server-btn]` con `data-player-token` (se canjea en
+     *     `POST /api/player-url`) o ya con `data-resolved-url`.
+     *  2. Reproductor perezoso `[data-lazy-embed]`: su valor es el token de `POST /api/player-embed`.
+     *  3. Un `iframe` de un reproductor conocido ya montado en la página (red de seguridad para
+     *     que el usuario tenga algo aunque la API falle).
+     */
+    fun parseServerButtons(html: String, baseUrl: String?): List<ServerButton> {
         val doc = Jsoup.parse(html)
         val result = ArrayList<ServerButton>()
-        val groups = doc.select("div[data-lang-group]")
-        if (groups.isNotEmpty()) {
-            for (group in groups) {
-                val lang = group.attr("data-lang-group").ifBlank { "mx" }
-                for (btn in group.select("button.server-btn")) {
-                    result.add(btn.toServerButton(lang))
-                }
+
+        fun add(btn: org.jsoup.nodes.Element, lang: String) {
+            val label = btn.text().trim().ifBlank { "Principal" }
+            if (TRAILER_REGEX.containsMatchIn(label)) return
+            val token = btn.attr("data-player-token").trim()
+            val resolvedUrl = btn.attr("data-resolved-url").trim()
+            if (token.isBlank() && resolvedUrl.isBlank()) return
+            result.add(
+                ServerButton(
+                    label = label,
+                    lang = lang,
+                    token = token,
+                    resolvedUrl = resolvedUrl,
+                    resolvedType = btn.attr("data-resolved-type").trim(),
+                ),
+            )
+        }
+
+        val grupos = doc.select("div[data-lang-group], [data-lang-group]")
+        if (grupos.isNotEmpty()) {
+            for (grupo in grupos) {
+                val lang = grupo.attr("data-lang-group").ifBlank { "mx" }
+                grupo.select("[data-server-btn], button.server-btn").forEach { add(it, lang) }
             }
-        } else {
-            for (btn in doc.select("button.server-btn")) {
-                result.add(btn.toServerButton("mx"))
+        }
+        // Sin grupos, o con botones sueltos fuera de ellos.
+        if (result.isEmpty()) {
+            doc.select("[data-server-btn], button.server-btn").forEach { add(it, "mx") }
+        }
+
+        // Reproductor perezoso: su token se canjea en /api/player-embed.
+        for (el in doc.select("[data-lazy-embed]")) {
+            val token = el.attr("data-lazy-embed").trim()
+            if (token.isBlank()) continue
+            result.add(
+                ServerButton(
+                    label = "Principal",
+                    lang = "mx",
+                    token = token,
+                    resolvedUrl = "",
+                    resolvedType = "",
+                    endpoint = ServerButton.ENDPOINT_EMBED,
+                ),
+            )
+        }
+
+        // iframe de reproductor conocido ya presente en la página.
+        if (result.isEmpty()) {
+            for (frame in doc.select("iframe[src]")) {
+                val src = frame.attr("abs:src").ifBlank { frame.attr("src") }
+                if (!src.startsWith("http")) continue
+                val host = runCatching { java.net.URI(src).host?.lowercase() }.getOrNull() ?: continue
+                if (PLAYER_HOSTS.none { host.contains(it) }) continue
+                result.add(
+                    ServerButton(
+                        label = "Principal",
+                        lang = "mx",
+                        token = "",
+                        resolvedUrl = src,
+                        resolvedType = "iframe",
+                        endpoint = ServerButton.ENDPOINT_EMBED,
+                    ),
+                )
+                break
             }
+        }
+
+        if (baseUrl != null) {
+            // Nada que absolutizar: los botones no traen href, pero se deja el
+            // parámetro para no romper llamadas con base.
         }
         return result
     }
 
-    private fun Element.toServerButton(lang: String): ServerButton = ServerButton(
-        label = text().trim().ifBlank { "Principal" },
-        lang = lang,
-        token = attr("data-player-token").trim(),
-        resolvedUrl = attr("data-resolved-url").trim(),
-        resolvedType = attr("data-resolved-type").trim(),
+    private val TRAILER_REGEX = Regex("""(?i)trailer|preview|pr[óo]xim|coming""")
+
+    private val PLAYER_HOSTS = listOf(
+        "player.pelisserieshoy.com", "embed69.org", "voe", "caseysee", "avoid", "streamwish",
+        "filemoon", "vidhide",
     )
 
     // ------------------------------------------------------------- sugerencias

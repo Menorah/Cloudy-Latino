@@ -79,12 +79,62 @@ class SoloLatinoProvider : MainAPI() {
         "red/amazon-prime-video" to "Amazon Prime Video",
     )
 
+
+    // ------------------------------------------------------------------------ red
+
+    /**
+     * Descarga una página con las cabeceras de un navegador real y reutiliza la
+     * sesión (cookies + desfase de reloj del servidor).
+     *
+     * Si el WAF devuelve el intersticio «Navegador no compatible detectado»
+     * (página de ~8 KB sin tarjetas), se reintenta una vez con UA de Chrome en
+     * Android. Ese intersticio era la causa de las secciones del home con 0
+     * tarjetas y de las fichas con el título equivocado.
+     */
+    private suspend fun fetchPagina(url: String): String? {
+        val primera = runCatching {
+            app.get(
+                url,
+                headers = SoloLatinoHttp.pageHeaders(),
+                interceptor = cfKiller,
+                timeout = 30L,
+            )
+        }.getOrNull() ?: run {
+            SoloLatinoLog.w("GET $url: sin respuesta")
+            return null
+        }
+        SoloLatinoSesion.absorb(primera.cookies)
+        SoloLatinoSesion.notaFecha(primera.headers["Date"])
+        var html = primera.text
+        if (!SoloLatinoHttp.esIntersticio(html)) {
+            SoloLatinoLog.d("GET $url -> ${primera.code}, ${html.length} B")
+            return html
+        }
+
+        SoloLatinoLog.w("GET $url: intersticio anti-bot (${html.length} B), reintento con UA de Android")
+        val segunda = runCatching {
+            app.get(
+                url,
+                headers = SoloLatinoHttp.pageHeaders(SoloLatinoHttp.UA_ANDROID),
+                interceptor = cfKiller,
+                timeout = 30L,
+            )
+        }.getOrNull()
+        if (segunda != null) {
+            SoloLatinoSesion.absorb(segunda.cookies)
+            SoloLatinoSesion.notaFecha(segunda.headers["Date"])
+            if (!SoloLatinoHttp.esIntersticio(segunda.text)) html = segunda.text
+            else SoloLatinoLog.w("GET $url: el intersticio persiste (${segunda.text.length} B)")
+        }
+        return html
+    }
+
     // --------------------------------------------------------------- página principal
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
         val separator = if (request.data.contains('?')) "&" else "?"
         val url = "$mainUrl/${request.data}${separator}page=$page"
-        val html = runCatching { app.get(url, interceptor = cfKiller).text }.getOrNull()
+        val html = fetchPagina(url)
             ?: throw ErrorLoadingException(
                 "No se pudo conectar con sololatino.net (Cloudflare). Si persiste, abre " +
                     "https://sololatino.net/ en el navegador integrado de la app y reintenta.",
@@ -100,9 +150,7 @@ class SoloLatinoProvider : MainAPI() {
         val encoded = URLEncoder.encode(query, "UTF-8")
 
         // Ruta 1: página de resultados completa.
-        val html = runCatching {
-            app.get("$mainUrl/buscar?q=$encoded", interceptor = cfKiller).text
-        }.getOrNull()
+        val html = fetchPagina("$mainUrl/buscar?q=$encoded")
         val results = html?.let { SoloLatinoParser.parseCards(it) }.orEmpty()
         if (results.isNotEmpty()) return results.map { it.toSearchResponse() }
 
@@ -130,7 +178,7 @@ class SoloLatinoProvider : MainAPI() {
     // -------------------------------------------------------------------------- detalle
 
     override suspend fun load(url: String): LoadResponse? {
-        val html = runCatching { app.get(url, interceptor = cfKiller).text }.getOrNull()
+        val html = fetchPagina(url)
             ?: throw ErrorLoadingException("No se pudo cargar la página de $url")
         val details = SoloLatinoParser.parseDetails(html, url)
         SoloLatinoLog.d("detalle «${details.title}» (${url.take(90)}) HTML ${html.length} B")
@@ -194,7 +242,7 @@ class SoloLatinoProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
         SoloLatinoLog.i("loadLinks INICIO $data")
-        val html = runCatching { app.get(data, interceptor = cfKiller).text }.getOrNull()
+        val html = fetchPagina(data)
         if (html == null) {
             SoloLatinoLog.e("loadLinks: no se pudo descargar la página")
             throw ErrorLoadingException("No se pudo cargar la página de $data")
@@ -202,7 +250,7 @@ class SoloLatinoProvider : MainAPI() {
         SoloLatinoLog.d("loadLinks: HTML de ${html.length} B")
         val csrf = Jsoup.parse(html).selectFirst("meta[name='csrf-token']")?.attr("content")?.trim().orEmpty()
         SoloLatinoLog.d("loadLinks: csrf ${if (csrf.isBlank()) "AUSENTE" else "presente"}")
-        val buttons = SoloLatinoParser.parseServerButtons(html)
+        val buttons = SoloLatinoParser.parseServerButtons(html, data)
         SoloLatinoLog.i("loadLinks: ${buttons.size} botones button.server-btn")
         if (buttons.isEmpty()) {
             SoloLatinoLog.e("loadLinks: la página no trae botones de servidor")
@@ -229,7 +277,9 @@ class SoloLatinoProvider : MainAPI() {
             var serverType = button.resolvedType
             if (serverUrl.isBlank() && button.token.isNotBlank()) {
                 runCatching {
-                    SoloLatinoResolvers.resolvePlayerToken(button.token, data, csrf, cfKiller)
+                    SoloLatinoResolvers.resolvePlayerToken(
+                        button.token, data, csrf, cfKiller, button.endpoint,
+                    )
                 }.getOrNull()?.let { (u, t) ->
                     serverUrl = u
                     serverType = t

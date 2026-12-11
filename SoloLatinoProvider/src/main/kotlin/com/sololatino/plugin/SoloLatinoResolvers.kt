@@ -51,43 +51,104 @@ object SoloLatinoResolvers {
 
     // -------------------------------------------------------------- /api/player-url
 
+    /** Respuesta de la API de reproductores del sitio. */
+    private data class RespuestaApi(
+        val url: String?,
+        val tipo: String,
+        val codigo: Int,
+        val cuerpo: String,
+    )
+
     /**
-     * Canjea el token de un botón sin URL resuelta contra `POST /api/player-url`.
+     * Canjea el token de un botón sin URL resuelta contra `POST /api/player-url`
+     * (o `/api/player-embed` para el reproductor perezoso).
      *
-     * La API exige: JSON en el cuerpo (`{"t": ...}`), cabecera `Origin`, el
-     * CSRF de la página (`meta[name=csrf-token]`) y el "render shield"
-     * `X-SL-Render` (SHA-256 truncado con el minuto actual, ver
-     * [SoloLatinoShield]). Devuelve (url, tipo) o null si falla.
+     * La API exige JSON en el cuerpo (`{"t": ...}`), las cabeceras de un `fetch`
+     * del navegador (`Origin`, `Referer`, `X-Requested-With`, `Sec-Fetch-*`), el
+     * CSRF de la página (`meta[name=csrf-token]`) **y las cookies de la sesión**
+     * (es una ruta de Sanctum), además del escudo `X-SL-Render`
+     * (`SHA-256(token + ":" + minuto + ":" + sal)`, 16 hex, ver [SoloLatinoShield]).
+     *
+     * El minuto del escudo es el del **servidor**: si el móvil va desfasado o el
+     * minuto cambia entre la ficha y el POST, la API contesta 404 con
+     * `{"message":""}`. Por eso, ante 404 se reintenta con el minuto anterior y
+     * el siguiente, y ante 419/401 se olvida el CSRF y se prueba el otro endpoint.
      */
     suspend fun resolvePlayerToken(
         token: String,
         pageUrl: String,
         csrf: String,
         interceptor: CloudflareKiller,
+        endpoint: String = ServerButton.ENDPOINT_TOKEN,
     ): Pair<String, String>? {
-        val headers = mapOf(
-            "Content-Type" to "application/json",
-            "Accept" to "application/json",
-            "X-Requested-With" to "XMLHttpRequest",
-            "X-SL-Render" to SoloLatinoShield.render(token),
-            "Origin" to "https://sololatino.net",
-        ) + if (csrf.isNotBlank()) mapOf("X-CSRF-TOKEN" to csrf) else emptyMap()
-        val response = runCatching {
+        val base = SoloLatinoSesion.minutoActual()
+        val endpoints = listOf(endpoint, ServerButton.ENDPOINT_EMBED).distinct()
+        for (actual in endpoints) {
+            for (minuto in longArrayOf(base - 1, base, base + 1)) {
+                val respuesta = postPlayerApi(actual, token, pageUrl, csrf, minuto, interceptor)
+                    ?: continue
+                val url = respuesta.url
+                if (url != null) {
+                    SoloLatinoLog.i("api $actual -> ${respuesta.codigo} url=${url.take(120)}")
+                    return url to respuesta.tipo
+                }
+                if (respuesta.codigo == 419 || respuesta.codigo == 401) {
+                    SoloLatinoLog.w("api $actual -> ${respuesta.codigo} (CSRF/sesión); se olvida el CSRF y se prueba otro endpoint")
+                    SoloLatinoSesion.olvidaCsrf()
+                    break
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun postPlayerApi(
+        endpoint: String,
+        token: String,
+        pageUrl: String,
+        csrf: String,
+        minuto: Long,
+        interceptor: CloudflareKiller,
+    ): RespuestaApi? {
+        val cabeceras = SoloLatinoHttp.apiHeaders + buildMap {
+            put("Origin", "https://sololatino.net")
+            put("Referer", pageUrl)
+            put("X-SL-Render", SoloLatinoShield.render(token, minuto * 60_000L))
+            if (csrf.isNotBlank()) put("X-CSRF-TOKEN", csrf)
+        }
+        val sesion = SoloLatinoSesion.cookies()
+        val respuesta = runCatching {
             app.post(
-                "https://sololatino.net/api/player-url",
-                headers = headers,
+                "https://sololatino.net$endpoint",
+                headers = cabeceras,
+                cookies = sesion,
                 referer = pageUrl,
-                // JSON y no form-data: los tokens base64 llevan '+' y '=' y
-                // la codificación de formulario los corrompería.
+                // JSON y no form-data: los tokens base64 llevan '+' y '=' y la
+                // codificación de formulario los corrompería.
                 json = mapOf("t" to token),
                 interceptor = interceptor,
+                timeout = 20L,
             )
-        }.getOrNull() ?: return null
-        if (!response.isSuccessful) return null
-        val json = runCatching { org.json.JSONObject(response.text) }.getOrNull() ?: return null
-        val url = json.optString("url")
-        if (url.isBlank()) return null
-        return url to json.optString("type")
+        }.getOrNull() ?: run {
+            SoloLatinoLog.w("api $endpoint minuto=$minuto: sin respuesta (red)")
+            return null
+        }
+
+        SoloLatinoSesion.notaFecha(respuesta.headers["Date"])
+        SoloLatinoSesion.absorb(respuesta.cookies)
+        val cuerpo = respuesta.text
+        SoloLatinoLog.d(
+            "api $endpoint minuto=$minuto -> ${respuesta.code} cookies=${sesion.size} " +
+                "body=${cuerpo.take(160).replace("\n", " ")}",
+        )
+        if (!respuesta.isSuccessful) return RespuestaApi(null, "", respuesta.code, cuerpo)
+
+        val json = runCatching { org.json.JSONObject(cuerpo) }.getOrNull()
+            ?: return RespuestaApi(null, "", respuesta.code, cuerpo)
+        val url = listOf("url", "player_url", "embed_url", "src")
+            .map { json.optString(it) }
+            .firstOrNull { it.startsWith("http") }
+        return RespuestaApi(url, json.optString("type"), respuesta.code, cuerpo)
     }
 
     // --------------------------------------------------------------- pelisserieshoy

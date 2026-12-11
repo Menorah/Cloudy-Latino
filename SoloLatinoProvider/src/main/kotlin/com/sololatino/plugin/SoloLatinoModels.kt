@@ -41,7 +41,14 @@ data class ServerButton(
     val resolvedUrl: String,
     /** Tipo de recurso resuelto ("iframe", "mp4", "hls"...). */
     val resolvedType: String,
-)
+    /** Endpoint con el que se canjea el token: `/api/player-url` o `/api/player-embed`. */
+    val endpoint: String = ENDPOINT_TOKEN,
+) {
+    companion object {
+        const val ENDPOINT_TOKEN = "/api/player-url"
+        const val ENDPOINT_EMBED = "/api/player-embed"
+    }
+}
 
 /** Metadatos comunes de una película o serie. */
 data class MediaDetails(
