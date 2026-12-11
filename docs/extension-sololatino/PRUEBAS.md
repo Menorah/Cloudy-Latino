@@ -80,9 +80,11 @@ Desde la versión 3 el plugin escribe su propio registro y lo deja en un fichero
 que se puede abrir y compartir sin permisos especiales, en el primer sitio donde
 pueda escribir:
 
-1. `/sdcard/Download/sololatino2.log`
-2. `/sdcard/Android/data/com.lagradost.cloudstream3/files/sololatino2.log`
-3. almacenamiento privado de la app
+1. **`Descargas/sololatino2.log`** (MediaStore, Android 10+, visible en cualquier
+   gestor de archivos)
+2. `/sdcard/Download/sololatino2.log` (fichero directo, Android ≤ 9)
+3. `/sdcard/Android/data/com.lagradost.cloudstream3/files/sololatino2.log`
+4. almacenamiento privado de la app
 
 La primera línea del fichero dice la ruta que se está usando y la versión del
 plugin. Se reinicia en cada arranque de la app, así que siempre contiene la
