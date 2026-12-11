@@ -33,7 +33,7 @@ jobs:
           file "$DESTINO" || true
           if ! unzip -tq "$DESTINO" >/dev/null 2>&1; then
             echo "::warning::no parece un zip, se intenta la ruta /dl/"
-            DIRECTO=$(printf '%s' "$URL" | sed -E 's#^(https?://[^/]+)/(.*)$#\1/dl/\2#')
+            DIRECTO=$(grep -oE 'https://tmpfiles\.org/dl/[^"]+' "$DESTINO" | head -1)
             echo "probando $DIRECTO"
             curl -fL --max-time 600 -A 'Mozilla/5.0' -o "$DESTINO" "$DIRECTO" || true
             ls -l "$DESTINO" || true
