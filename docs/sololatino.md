@@ -93,6 +93,31 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
+## v12→v18: los reproductores (cierre de la fase 2)
+
+La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
+
+1. **`player.pelisserieshoy.com` está caído**: su raíz responde `302 → https://www.google.com`.
+   Con detectar ese redirect se descarta en un segundo.
+2. **`embed69.org` es un *frame-buster***: como página principal ejecuta
+   `if (window.self === window.top) { document.documentElement.innerHTML = '' }`. Hay que cargarlo
+   dentro de un `<iframe>` propio, con `loadDataWithBaseURL` y el origen del sitio como base, para
+   que el DOM del reproductor quede en **mismo origen** y se pueda leer con JS.
+3. **El WebView necesita viewport real**: sin `measure(1080x1920)`/`layout` su
+   `evaluateJavascript` no devuelve nunca (lección de `BrowserSiteTransport` de PeliCineHD).
+4. **Los servidores son botones**: embed69 pinta `static/server/<nombre>.ico` (vidhide, voe…);
+   el botón es el elemento clicable que contiene el icono. Se pulsa **cada uno** y se anota el
+   iframe que monta. Así salen todos los mirrors, no sólo el preseleccionado.
+5. **Escuchar la red** (`shouldInterceptRequest`) da el stream aunque el DOM no lo muestre, pero
+   también los **anuncios** (`v.quickcore.fun/media/*.mp4`): sólo se aceptan `.m3u8`, rutas
+   `/stream/`, `/master`, `/index`, y `.mp4` del mismo host del iframe.
+6. **Nombres normalizados**: `[Latino] Earnvids · Vidhide · 720p`. El idioma sale del grupo de la
+   ficha (`mx` → Latino, `sub` → Subtitulada…) y la calidad del `M3u8Helper`. Los enlaces se
+   acumulan y se emiten al final porque `ExtractorLink.name` es de sólo lectura y
+   `newExtractorLink` es `suspend`.
+
+Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide y voe.
+
 ## Cortesía con el sitio
 
 Todas las peticiones pasan por `SoloLatinoPoliteness` (una a la vez, 650 ms de separación) y la

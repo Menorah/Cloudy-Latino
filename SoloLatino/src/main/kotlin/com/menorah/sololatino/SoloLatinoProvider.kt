@@ -592,6 +592,7 @@ class SoloLatinoProvider(private val hostContext: android.content.Context? = nul
 
         // Los extractores necesitan un contexto para abrir el reproductor en un WebView real.
         SoloLatinoRuntime.context = contexto()
+        SoloLatinoExtractorDispatcher.resetEmision()
 
         ensureSession()
 

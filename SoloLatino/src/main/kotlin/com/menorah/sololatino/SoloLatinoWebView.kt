@@ -24,6 +24,10 @@ import java.util.concurrent.ConcurrentHashMap
 internal object SoloLatinoRuntime {
     @Volatile
     var context: Context? = null
+
+    /** Idioma del servidor que se está resolviendo (`mx`, `sub`…), para etiquetar los enlaces. */
+    @Volatile
+    var langActual: String? = null
 }
 
 /** Vuelca un HTML largo en trozos, porque cada línea de logcat se corta sobre los 4 KB. */
@@ -163,6 +167,11 @@ internal object SoloLatinoWebView {
     """
 
     /** Lista los botones de servidor del documento interior (mismo origen) y los deja en `window`. */
+    /**
+     * Lista los botones de servidor. La pista buena son los iconos
+     * `static/server/<nombre>.ico` que pinta embed69: su elemento contenedor es el botón y el
+     * nombre del archivo es el nombre del servidor (vidhide, voe, earnvids…).
+     */
     private const val JS_LISTAR = """
         (function(){
           function innerDoc(){
@@ -174,23 +183,30 @@ internal object SoloLatinoWebView {
             return document;
           }
           var d = innerDoc();
-          var els = d.querySelectorAll('[data-server],[data-src],[data-id],[data-href],[class*="server" i],button,a[onclick]');
-          var out = [];
-          for (var i = 0; i < els.length && out.length < 12; i++) {
-            var el = els[i];
-            var lb = null;
-            try { lb = el.getAttribute('data-server') || el.getAttribute('data-id') || el.getAttribute('title'); } catch(e){}
-            if (!lb) { try { lb = (el.textContent || '').trim(); } catch(e){} }
-            if (!lb) {
-              var img = null; try { img = el.querySelector('img'); } catch(e){}
-              if (img) lb = (img.getAttribute('src') || '').split('/').pop().split('.')[0];
+          var els = [], nombres = [], vistos = {};
+          var imgs = d.querySelectorAll('img[src*="/static/server/"], img[src*="server/"]');
+          for (var i = 0; i < imgs.length; i++) {
+            var src = imgs[i].getAttribute('src') || '';
+            var nombre = src.split('/').pop().split('?')[0].replace(/\.[a-z0-9]+$/i, '');
+            if (!nombre || vistos[nombre]) continue;
+            var el = null;
+            try { el = imgs[i].closest('button,a,li,[role="button"],[onclick],[data-server],[data-id]'); } catch(e){}
+            if (!el) el = imgs[i].parentElement;
+            if (!el) continue;
+            vistos[nombre] = 1;
+            els.push(el); nombres.push(nombre);
+          }
+          if (!els.length) {
+            var cand = d.querySelectorAll('[data-server],[data-id]');
+            for (var j = 0; j < cand.length && els.length < 8; j++) {
+              var lb = cand[j].getAttribute('data-server') || cand[j].getAttribute('data-id') || '';
+              lb = lb.trim().slice(0, 20);
+              if (!lb || vistos[lb]) continue;
+              vistos[lb] = 1; els.push(cand[j]); nombres.push(lb);
             }
-            lb = (lb || '').slice(0, 28);
-            if (!lb) continue;
-            out.push(lb);
           }
           window.__slEls = els;
-          return JSON.stringify(out);
+          return JSON.stringify(nombres);
         })()
     """
 
@@ -316,7 +332,7 @@ internal object SoloLatinoWebView {
             // Se arrastra también lo que se capturó por red (por si el stream no quedó en el DOM).
             val medios = capturadas.filter { MEDIA_WEB.containsMatchIn(it) }
             if (medios.isNotEmpty()) {
-                servidores += SoloWebServer("red", emptyList(), medios)
+                servidores += SoloWebServer("directo", emptyList(), medios)
             }
             servidores
         } catch (t: Throwable) {

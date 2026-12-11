@@ -210,6 +210,19 @@ internal object SoloLatinoMarkup {
     }
 
     /**
+     * Nombre legible del idioma a partir de los grupos del sitio (`mx`, `es`, `sub`, `en`…).
+     * Se usa para que la lista de enlaces diga «Latino», «Subtitulada», etc. y no sólo el mirror.
+     */
+    fun nombreIdioma(lang: String?): String = when (lang?.trim()?.lowercase()) {
+        "mx", "lat", "latino", "latinoamerica" -> "Latino"
+        "es", "esp", "castellano", "espanol", "español" -> "Español"
+        "sub", "subtitulado", "subtitulada", "vose" -> "Subtitulada"
+        "en", "eng", "ingles", "inglés" -> "Inglés"
+        "sub-es", "subtitulado-es" -> "Subtitulada"
+        else -> lang?.trim()?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: "Latino"
+    }
+
+    /**
      * Resume una respuesta HTML para las trazas: longitud, `<title>` y si es un reto de Cloudflare.
      * Sirve para distinguir «la página llegó» de «llegó un reto o una página de error».
      */

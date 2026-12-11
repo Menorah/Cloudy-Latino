@@ -602,9 +602,11 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                 val vistos = mutableSetOf<String>()
                 var repartidos = 0
                 for (srv in servidores) {
-                    val etiqueta = "${name} · ${srv.label.take(18)}"
+                    val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
+                    val etiqueta = "$name · ${srv.label.take(16)} · $idioma"
                     for (stream in srv.streams) {
-                        if (!vistos.add(stream)) continue
+                        if (!streamUtil(stream, srv.frames)) continue
+                        if (!vistos.add(stream.substringBefore('?'))) continue
                         repartidos++
                         SoloLatinoLog.log("embed69: ${srv.label} stream=${stream.take(90)}")
                         val cabeceras = mapOf("Referer" to "$base/", "Origin" to base)
@@ -728,6 +730,29 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
     }
 }
 
+/**
+ * Descarta lo que no es el stream de la película: los reproductores cargan anuncios en vídeo
+ * (`v.quickcore.fun/media/....mp4`) además del HLS real. Se acepta HLS y las rutas de stream; un
+ * `.mp4` sólo vale si lo sirve el mismo host del iframe del reproductor.
+ */
+private fun streamUtil(url: String, frames: List<String>): Boolean {
+    val host = SoloLatinoMarkup.hostOf(url).lowercase()
+    if (host.isBlank()) return false
+    val ruido = listOf(
+        "quickcore", "doubleclick", "googlesyndication", "adservice", "popads",
+        "propeller", "onclickads", "adsterra", "exoclick", "juicyads",
+    )
+    if (ruido.any { host.contains(it) }) return false
+    val path = url.substringBefore('?').lowercase()
+    if (path.endsWith(".m3u8") || path.contains("/stream/") || path.endsWith("/master") ||
+        path.contains("/hls/") || path.endsWith("/index.m3u8")
+    ) return true
+    if (path.endsWith(".mp4") || path.endsWith(".webm")) {
+        return frames.any { SoloLatinoMarkup.hostOf(it).equals(host, ignoreCase = true) }
+    }
+    return false
+}
+
 /** Un `.m3u8`/`.mp4` visto en la red del WebView. */
 private val MEDIA_REGEX = Regex("""\.(m3u8|mp4)(\?|$)""", RegexOption.IGNORE_CASE)
 
@@ -788,6 +813,13 @@ internal object SoloLatinoExtractorDispatcher {
     private val embed69Extractor = SoloLatinoEmbed69Extractor()
     private val voeExtractor = SoloLatinoVoeExtractor()
 
+    /** URLs ya entregadas en esta sesión, para no repetir el mismo enlace con nombres distintos. */
+    private val yaEmitidos = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun resetEmision() {
+        yaEmitidos.clear()
+    }
+
     /** URLs que ya se están procesando: evita bucles cuando un player se contiene a sí mismo. */
     private val enCurso = java.util.Collections.newSetFromMap(
         java.util.concurrent.ConcurrentHashMap<String, Boolean>(),
@@ -823,11 +855,10 @@ internal object SoloLatinoExtractorDispatcher {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-
         val extractor: ExtractorApi? = when {
             host == "player.pelisserieshoy.com" -> pelisPlayerExtractor
             host == "embed69.org" -> embed69Extractor
-            host.contains("voe") || host.contains("avoid") -> voeExtractor
+            host.contains("voe") || host.contains("avoid") || host.contains("morencius") -> voeExtractor
             else -> null
         }
 
@@ -835,24 +866,61 @@ internal object SoloLatinoExtractorDispatcher {
             "extractor host=$host tipo=${extractor?.javaClass?.simpleName ?: "loadExtractor"} " +
                 "url=${cleanUrl.take(110)}",
         )
-        val emitidos = java.util.concurrent.atomic.AtomicInteger(0)
+        SoloLatinoRuntime.langActual = lang
+
+        // Los enlaces se acumulan y se emiten al final: renombrarlos exige `newExtractorLink`, que
+        // es suspend, y el callback de los extractores no lo es.
+        val acumulados = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val contar: (ExtractorLink) -> Unit = { link -> acumulados.add(link) }
+
         withTimeoutOrNull(45_000L) {
             try {
-                val contar: (ExtractorLink) -> Unit = { link ->
-                    emitidos.incrementAndGet()
-                    callback(link)
-                }
                 when (extractor) {
                     null -> loadExtractor(cleanUrl, refererPageUrl, subtitleCallback, contar)
                     else -> extractor.getUrl(cleanUrl, refererPageUrl, subtitleCallback, contar)
                 }
-                SoloLatinoLog.log("extractor host=$host terminado enlaces=${emitidos.get()}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Un servidor caído no debe tumbar el resto de opciones.
                 SoloLatinoLog.log("extractor host=$host error=${e::class.java.simpleName}: ${e.message?.take(120)}")
             }
-        } ?: SoloLatinoLog.log("extractor host=$host agotó 25s")
+        } ?: SoloLatinoLog.log("extractor host=$host agotó el tiempo")
+
+        val idioma = SoloLatinoMarkup.nombreIdioma(lang)
+        var emitidos = 0
+        for (link in acumulados.toList()) {
+            if (!yaEmitidos.add(link.url.substringBefore('?'))) continue
+            emitidos++
+            callback(etiquetar(link, idioma))
+        }
+        SoloLatinoLog.log("extractor host=$host terminado enlaces=$emitidos")
+    }
+
+    /**
+     * Nombre normalizado para la lista: `[Latino] Earnvids · Vidhide · 720p`.
+     * Reconstruye el enlace porque `ExtractorLink.name` es de sólo lectura.
+     */
+    private suspend fun etiquetar(link: ExtractorLink, idioma: String): ExtractorLink {
+        val nombre = link.name.ifBlank { link.source }
+        val calidad = if (link.quality > 0 && link.quality != Qualities.Unknown.value) {
+            "${link.quality}p"
+        } else {
+            null
+        }
+        var base = if (calidad != null && !nombre.contains(calidad, ignoreCase = true)) {
+            "$nombre · $calidad"
+        } else {
+            nombre
+        }
+        if (!base.contains(idioma, ignoreCase = true)) base = "$base · $idioma"
+        val final = if (base.startsWith("[")) base else "[$idioma] $base"
+        return newExtractorLink(link.source, final, link.url, link.type) {
+            referer = link.referer
+            quality = link.quality
+            headers = link.headers
+            extractorData = link.extractorData
+            audioTracks = link.audioTracks
+        }
     }
 }
