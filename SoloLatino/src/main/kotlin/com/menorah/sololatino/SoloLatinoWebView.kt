@@ -265,7 +265,7 @@ internal object SoloLatinoWebView {
      */
     suspend fun probeServers(
         url: String,
-        maxServers: Int = 4,
+        maxServers: Int = 6,
         timeoutMs: Long = 40_000L,
     ): List<SoloWebServer> {
         val context = SoloLatinoRuntime.context ?: run {
@@ -311,23 +311,27 @@ internal object SoloLatinoWebView {
             withTimeoutOrNull(15_000L) { cargada.await() }
             delay(2_500L)
 
-            val etiquetas = parseLista(evaluar(web, JS_LISTAR))
-            SoloLatinoLog.log("webview: botones de servidor=${etiquetas.size} ${etiquetas.joinToString(",").take(160)}")
-            if (etiquetas.isEmpty()) return emptyList()
+            val letras = parseLista(evaluar(web, JS_LISTAR)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            SoloLatinoLog.log("webview: botones de servidor=${letras.size} ${letras.joinToString(",").take(160)}")
+            if (letras.isEmpty()) return emptyList()
 
             val servidores = mutableListOf<SoloWebServer>()
-            for (index in 0 until minOf(etiquetas.size, maxServers)) {
+            for (index in 0 until minOf(letras.size, maxServers)) {
+                // La lista se vuelve a leer en cada vuelta: al pulsar un servidor el reproductor se
+                // re-renderiza y las referencias guardadas en `window.__slEls` quedan muertas.
+                evaluar(web, JS_LISTAR)
                 evaluar(web, "(function(){try{window.__slEls[$index].click();return '1'}catch(e){return '0'}})()")
-                delay(1_800L)
+                delay(1_500L)
                 // Auto-play por si el mirror necesita un gesto.
                 evaluar(web, JS_CLICK)
                 delay(600L)
                 val estado = parseEstado(evaluar(web, JS_ESTADO))
                 val frames = estado.first.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
+                val nombre = SoloLatinoMarkup.nombreServidor(letras[index])
                 SoloLatinoLog.log(
-                    "webview: servidor[$index]=${etiquetas[index]} frames=${frames.size} streams=${estado.second.size}",
+                    "webview: servidor[$index]=$nombre frames=${frames.size} streams=${estado.second.size}",
                 )
-                servidores += SoloWebServer(etiquetas[index], frames, estado.second)
+                servidores += SoloWebServer(nombre, frames, estado.second)
             }
             // Se arrastra también lo que se capturó por red (por si el stream no quedó en el DOM).
             val medios = capturadas.filter { MEDIA_WEB.containsMatchIn(it) }

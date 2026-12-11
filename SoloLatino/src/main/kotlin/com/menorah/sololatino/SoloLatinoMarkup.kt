@@ -223,6 +223,26 @@ internal object SoloLatinoMarkup {
     }
 
     /**
+     * Nombre presentable de un mirror a partir del icono del reproductor (`vidhide`, `voe`,
+     * `earnvids`…). Se corrige la caja para que la lista no muestre «vidhide» en minúsculas.
+     */
+    fun nombreServidor(bruto: String?): String {
+        val limpio = bruto?.trim()?.takeIf { it.isNotBlank() } ?: return "Servidor"
+        when (limpio.lowercase()) {
+            "voe" -> return "VOE"
+            "vidhide" -> return "Vidhide"
+            "earnvids", "morencius" -> return "Earnvids"
+            "streamtape" -> return "Streamtape"
+            "filemoon" -> return "Filemoon"
+            "doodstream", "dood" -> return "Doodstream"
+            "okru", "ok" -> return "OK.ru"
+        }
+        return limpio.split('-', '_', ' ').joinToString(" ") { parte ->
+            parte.replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    /**
      * Resume una respuesta HTML para las trazas: longitud, `<title>` y si es un reto de Cloudflare.
      * Sirve para distinguir «la página llegó» de «llegó un reto o una página de error».
      */

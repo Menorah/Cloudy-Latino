@@ -673,4 +673,20 @@ class SoloLatinoParsingTest {
         assertEquals("embed69.org", SoloLatinoMarkup.hostOf("https://embed69.org/f/tt45368240"))
         assertEquals("", SoloLatinoMarkup.hostOf("no-es-url"))
     }
+
+    @Test
+    fun `los idiomas y los mirrors se muestran con nombre legible`() {
+        assertEquals("Latino", SoloLatinoMarkup.nombreIdioma("mx"))
+        assertEquals("Español", SoloLatinoMarkup.nombreIdioma("castellano"))
+        assertEquals("Subtitulada", SoloLatinoMarkup.nombreIdioma("vose"))
+        assertEquals("Inglés", SoloLatinoMarkup.nombreIdioma("en"))
+        assertEquals("Latino", SoloLatinoMarkup.nombreIdioma(null))
+
+        assertEquals("VOE", SoloLatinoMarkup.nombreServidor("voe"))
+        assertEquals("Vidhide", SoloLatinoMarkup.nombreServidor(" vidhide "))
+        assertEquals("Earnvids", SoloLatinoMarkup.nombreServidor("morencius"))
+        assertEquals("Filemoon", SoloLatinoMarkup.nombreServidor("filemoon"))
+        assertEquals("Servidor 2", SoloLatinoMarkup.nombreServidor("servidor-2"))
+        assertEquals("Servidor", SoloLatinoMarkup.nombreServidor("   "))
+    }
 }
