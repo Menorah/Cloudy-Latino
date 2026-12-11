@@ -37,7 +37,7 @@ object SoloLatinoLog {
     const val TAG = "SoloLatino2"
 
     /** Versión del plugin: se escribe en la cabecera para saber qué build generó el registro. */
-    const val PLUGIN_VERSION = 4
+    const val PLUGIN_VERSION = 5
 
     private const val NOMBRE = "sololatino2.log"
 
