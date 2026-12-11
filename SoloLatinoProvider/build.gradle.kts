@@ -2,6 +2,9 @@ version = 1
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // jsoup 1.18 anota sus tipos con @Nullable de jspecify; sin esto el compilador de Kotlin
+    // se queja de que la anotación del tipo inferido (Element?) es inaccesible.
+    compileOnly("org.jspecify:jspecify:1.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
     // org.json viene de serie en Android; en la JVM hay que añadirlo.
