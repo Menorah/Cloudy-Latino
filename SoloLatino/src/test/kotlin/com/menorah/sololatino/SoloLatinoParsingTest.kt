@@ -709,4 +709,39 @@ class SoloLatinoParsingTest {
         )
         assertEquals("", SoloLatinoMarkup.claveStream(null))
     }
+
+    @Test
+    fun `los mirrors de embed69 se descifran todos`() {
+        // Fragmento real de embed69.org/f/tt22084616-1 (Spider-Man), grupo LAT.
+        val html = """
+            <script>
+            let dataLink = [{"file_id":131760,"video_language":"LAT","sortedEmbeds":[
+              {"servername":"vidhide","link":"gG0WbHEXgectRSPmi/odIsH4f+zFmKKWGIp24i3wspTnX775P9HnNfg42oJLsbM30aMsJ6E4sHHaHg2HQis5Ew==","type":"video"},
+              {"servername":"voe","link":"50n6GhLgP8FjnCl9ckCteXVODOjR+dGpFGMPeH5EsV7qAor2/ly1EQydPzPvl3vk","type":"video"},
+              {"servername":"streamwish","link":"62sPykfiRUX6P/iUVDhva2krGlfOL4W9JELpXyyJVpXBz5CSQgWkHLfEQxHOgmw1emAcj5l80JBw3buPMotQzg==","type":"video"}],
+              "downloadEmbeds":[{"servername":"vidhide","link":"jSO2YV7wZjX78C5RDbYtvITjjzO2Yac7Z5Lo47/R1JYtIB3oQS+ocCvpTRHQbTaLCN4iizfWzeHBGg1DiPK/MQ==","type":"download"}]}];
+            const LINK_CHALLENGE = '665c8276026f255aca9fd9c1876a23b0';
+            const LINK_SALT = '6d07665b9850a0db';
+            </script>
+        """.trimIndent()
+
+        val mirrors = SoloLatinoMarkup.mirrorsDeEmbed69(html)
+        assertEquals(3, mirrors.size)
+        assertEquals(listOf("Vidhide", "VOE", "Streamwish"), mirrors.map { it.servidor })
+        assertTrue(mirrors.all { it.idioma == "Latino" })
+        assertEquals("https://morencius.com/embed/a0o75os10bqe", mirrors[0].url)
+        assertEquals("https://voe.sx/e/pglplq7kvwoh", mirrors[1].url)
+        assertEquals("https://hglink.to/e/1z75n5yk14df", mirrors[2].url)
+        // El grupo de descargas no debe entrar como fuente de vídeo.
+        assertTrue(mirrors.none { it.url.contains("/download/") })
+    }
+
+    @Test
+    fun `el js empaquetado de los players se desempaqueta`() {
+        val empaquetado =
+            "eval(function(p,a,c,k,e,d){while(c--)if(k[c])p=p.replace(new RegExp('\\b'" +
+                "+c.toString(a)+'\\b','g'),k[c]);return p}('0 1 2',10,3,'cero|uno|dos'.split('|'))"
+        assertEquals("cero uno dos", SoloLatinoCifrado.desempaquetar(empaquetado))
+        assertNull(SoloLatinoCifrado.desempaquetar("var a = 1;"))
+    }
 }
