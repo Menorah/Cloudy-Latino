@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v22: los reproductores (cierre de la fase 2)
+## v12→v23: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -150,6 +150,15 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 13. **Nombres y duplicados**: el nombre sale del host del stream (`morencius` → Earnvids) y se
     deja **un master por carpeta** (`…/master.m3u8` gana a `…/index-v1-a1.m3u8`), así no salen
     dos filas «Embed69» del mismo vídeo.
+
+14. **«6 Servidores» es el botón que abre la lista** (v23): en el log v22 los candidatos eran
+    `boton 0…3`, `6 Servidores`, `Servidor`… y cada clic recargaba el mismo player con un token
+    nuevo. Ahora, si entre los candidatos aparece algo con «servidor», se pulsa **primero** y se
+    vuelve a buscar iconos con la lista desplegada.
+15. **Sin repetidos**: la clave de un stream es el identificador del vídeo
+    (`…/stream/<token>/<x>/<ts>/<id>/master.m3u8` → `host/<id>`), no la URL, y se corta la
+    ronda tras tres clics seguidos sin nada nuevo. La calidad no va en el nombre
+    (CloudStream la pinta aparte): `[Latino] Earnvids`, no `… · 720p 720p`.
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 

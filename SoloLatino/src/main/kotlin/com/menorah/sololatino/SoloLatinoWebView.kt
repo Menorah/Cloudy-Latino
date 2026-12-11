@@ -485,11 +485,33 @@ internal object SoloLatinoWebView {
                 letras = parseLista(evaluar(web, JS_CANDIDATOS)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 SoloLatinoLog.log("webview: botones por texto=${letras.size} ${letras.joinToString(",").take(160)}")
                 if (letras.isEmpty()) return emptyList()
+                // «6 Servidores» no es un mirror: es el botón que **despliega** la lista. Se pulsa
+                // y se vuelve a buscar los iconos con la lista ya abierta.
+                val abreLista = letras.indexOfFirst { it.contains("servidor", ignoreCase = true) }
+                if (abreLista >= 0) {
+                    evaluar(
+                        web,
+                        "(function(){try{window.__slEls[$abreLista].click();return '1'}catch(e){return '0'}})()",
+                    )
+                    delay(1_800L)
+                    val iconos = parseLista(evaluar(web, JS_LISTAR))
+                        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    SoloLatinoLog.log(
+                        "webview: tras abrir la lista iconos=${iconos.size} ${iconos.joinToString(",").take(140)}",
+                    )
+                    if (iconos.isNotEmpty()) {
+                        jsLista = JS_LISTAR
+                        letras = iconos
+                    }
+                }
             }
 
             val servidores = mutableListOf<SoloWebServer>()
             val yaServidos = mutableSetOf<String>()
+            var sinNovedad = 0
             for (index in 0 until minOf(letras.size, maxServers)) {
+                // Varios clics seguidos sin nada nuevo = son botones de recarga: se corta.
+                if (sinNovedad >= 3) break
                 // La lista se vuelve a leer en cada vuelta: al pulsar un servidor el reproductor se
                 // re-renderiza y las referencias guardadas en `window.__slEls` quedan muertas.
                 evaluar(web, jsLista)
@@ -506,13 +528,17 @@ internal object SoloLatinoWebView {
                 // Cada mirror pide su stream por red (a veces sin que el DOM lo muestre): se anota
                 // sólo lo que apareció al pulsar *este* botón.
                 val deRed = capturadas.filter { it !in previas && MEDIA_WEB.containsMatchIn(it) }
-                val streams = (estado.second + deRed).distinct().filter { yaServidos.add(it.substringBefore('?')) }
+                // Se compara el identificador del vídeo, no la URL: cada clic pide un token nuevo
+                // para el mismo archivo y así se evita repetir el mirror.
+                val streams = (estado.second + deRed).distinct()
+                    .filter { yaServidos.add(SoloLatinoMarkup.claveStream(it)) }
                 val nombre = nombreMirror(frames, letras[index])
                 SoloLatinoLog.log(
                     "webview: servidor[$index]=$nombre frames=${frames.size} " +
                         "dom=${estado.second.size} red=${deRed.size}",
                 )
                 if (deRed.isNotEmpty()) SoloLatinoLog.log("webview: $nombre red=${deRed.take(3)}")
+                sinNovedad = if (streams.isEmpty()) sinNovedad + 1 else 0
                 servidores += SoloWebServer(nombre, frames, streams)
             }
             servidores
