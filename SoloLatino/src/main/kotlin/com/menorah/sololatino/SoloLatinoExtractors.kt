@@ -635,7 +635,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             for (srv in servidores) {
                 val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
                 val etiqueta = "$name · ${srv.label.take(16)} · $idioma"
-                for (stream in srv.streams) {
+                for (stream in sinVariantes(srv.streams)) {
                     if (!streamUtil(stream, srv.frames)) continue
                     if (!vistos.add(stream.substringBefore('?'))) continue
                     repartidos++
@@ -684,9 +684,10 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, probe.iframes) }
             if (medios.isNotEmpty()) {
                 SoloLatinoLog.log("embed69: medios en la red=${medios.size}")
-                for ((index, medio) in medios.distinct().take(3).withIndex()) {
+                for ((index, medio) in sinVariantes(medios.distinct()).take(3).withIndex()) {
                     val headers = mapOf("Referer" to "$base/", "Origin" to base)
-                    val etiqueta = if (index == 0) name else "$name ${index + 1}"
+                    val fuente = nombreDeHost(medio) ?: name
+                    val etiqueta = if (index == 0) fuente else "$fuente ${index + 1}"
                     if (esHls(medio)) {
                         SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
                     } else {
@@ -703,10 +704,11 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
 
             if (probe.streams.isNotEmpty()) {
                 val headers = mapOf("Referer" to "$base/", "Origin" to base)
-                for ((index, stream) in probe.streams.withIndex()) {
+                for ((index, stream) in sinVariantes(probe.streams).withIndex()) {
+                    val fuente = nombreDeHost(stream) ?: name
                     SoloLatinoHls.emitHlsSafely(
                         name,
-                        if (index == 0) name else "$name ${index + 1}",
+                        if (index == 0) fuente else "$fuente ${index + 1}",
                         stream,
                         "$base/",
                         headers,
@@ -731,11 +733,12 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
                     SoloLatinoLog.log("embed69: sonda ${destino.take(70)} red=${sub.capturadas.size} medios=${hallados.size}")
                     sueltos += hallados
                 }
-                val limpios = sueltos.distinct().filter { it.isNotBlank() }
+                val limpios = sinVariantes(sueltos.distinct().filter { it.isNotBlank() })
                 if (limpios.isNotEmpty()) {
                     val headers = mapOf("Referer" to "$base/", "Origin" to base)
                     for ((index, medio) in limpios.take(3).withIndex()) {
-                        val etiqueta = if (index == 0) name else "$name ${index + 1}"
+                        val fuente = nombreDeHost(medio) ?: name
+                        val etiqueta = if (index == 0) fuente else "$fuente ${index + 1}"
                         SoloLatinoLog.log("embed69: sonda stream=${medio.take(90)}")
                         if (esHls(medio)) {
                             SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
@@ -789,6 +792,42 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
  * (`v.quickcore.fun/media/....mp4`) además del HLS real. Se acepta HLS y las rutas de stream; un
  * `.mp4` sólo vale si lo sirve el mismo host del iframe del reproductor.
  */
+/** Mirrors conocidos por su host, para nombrar el enlace con la fuente real. */
+private val HOSTS_MIRROR = listOf(
+    "morencius", "earnvids", "vidhide", "voe", "streamwish", "filemoon", "doodstream",
+    "streamtape", "okru", "ok.ru", "mixdrop", "vidsrc",
+)
+
+/** Nombre presentable a partir del host del stream (`morencius.com` → «Earnvids»). */
+private fun nombreDeHost(url: String): String? {
+    val host = SoloLatinoMarkup.hostOf(url).lowercase()
+    for (clave in HOSTS_MIRROR) if (host.contains(clave)) return SoloLatinoMarkup.nombreServidor(clave)
+    return null
+}
+
+/**
+ * Un master y sus variantes (`…/master.m3u8` y `…/index-v1-a1.m3u8`) son el mismo vídeo: se deja
+ * uno por carpeta y gana el `master`.
+ */
+private fun sinVariantes(urls: List<String>): List<String> {
+    val porCarpeta = LinkedHashMap<String, String>()
+    for (url in urls) {
+        val clave = url.substringBefore('?').substringBeforeLast('/')
+        val previa = porCarpeta[clave]
+        if (previa == null) {
+            porCarpeta[clave] = url
+        } else if (!esMaster(previa) && esMaster(url)) {
+            porCarpeta[clave] = url
+        }
+    }
+    return porCarpeta.values.toList()
+}
+
+private fun esMaster(url: String): Boolean {
+    val bajo = url.substringBefore('?').lowercase()
+    return bajo.endsWith("/master.m3u8") || bajo.endsWith("/master")
+}
+
 /** ¿La URL es un HLS? No siempre acaba en `.m3u8` (`/stream/…/master`). */
 private fun esHls(url: String): Boolean {
     val bajo = url.substringBefore('?').lowercase()

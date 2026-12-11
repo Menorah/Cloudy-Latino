@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v21: los reproductores (cierre de la fase 2)
+## v12→v22: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -140,6 +140,16 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
     análisis estático y se va **directo al WebView**, que es el camino que reproduce. Si el fallo
     fue de cabeceras (444/403) se reintenta una vez con UA de navegador; si fue de red, no se
     pierde el tiempo.
+
+12. **La lista de mirrors puede vivir en un shadow root** (v22): el log v21 dio
+    `sin botones, "97 el/2 iconos"` — la página tenía 97 elementos y sólo 2 referencias a los
+    iconos, aunque el navegador los descargaba. `JS_LISTAR` ahora recorre también los
+    `shadowRoot` abiertos y, si aun así no hay nombres, entra `JS_CANDIDATOS`: pulsar por turno
+    los botones con aspecto de servidor (clase/id/`data-*`) y luego los botones corrientes, con
+    el nombre sacado del host del iframe que monte cada uno (`vidhide` → Vidhide).
+13. **Nombres y duplicados**: el nombre sale del host del stream (`morencius` → Earnvids) y se
+    deja **un master por carpeta** (`…/master.m3u8` gana a `…/index-v1-a1.m3u8`), así no salen
+    dos filas «Embed69» del mismo vídeo.
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 
