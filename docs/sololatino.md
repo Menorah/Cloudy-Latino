@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v23: los reproductores (cierre de la fase 2)
+## v12→v24: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -159,6 +159,13 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
     (`…/stream/<token>/<x>/<ts>/<id>/master.m3u8` → `host/<id>`), no la URL, y se corta la
     ronda tras tres clics seguidos sin nada nuevo. La calidad no va en el nombre
     (CloudStream la pinta aparte): `[Latino] Earnvids`, no `… · 720p 720p`.
+
+16. **`player.pelisserieshoy.com` («⭐ Principal») no está muerto** (v24): su `302` a
+    google.com es *anti-bot* para clientes que no parecen un navegador. Al detectarlo se abre en
+    el WebView y se emiten los streams que pida por red, con el nombre `Principal`.
+17. **HLS disfrazado**: algunos mirrors sirven el master como `…/master.txt` o bajo `/hls2/`,
+    `/hls3/`. `esHls()` y `streamUtil()` ahora los aceptan (antes se descartaban y el episodio
+    quedaba con cero enlaces).
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 

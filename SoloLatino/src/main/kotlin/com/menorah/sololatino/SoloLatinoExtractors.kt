@@ -391,15 +391,16 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         )
         if (!pageRes.isSuccessful) return
 
-        if (pageRes.url.contains("google.", ignoreCase = true)) {
-            // El host entero manda a google.com (302 también en la raíz): el reproductor está caído
-            // y no hay nada que leer; no se gasta el WebView ni el respaldo genérico.
-            SoloLatinoLog.log("pelis: el host redirige a google.com, servidor descartado")
-            return
+        // El player identifica a quien no es un navegador y responde con un 302 a google.com. NO
+        // significa que esté caído: en un WebView real (mismo motor que Chrome) reproduce, así que
+        // en ese caso se va directo a la sonda del WebView.
+        val antiBot = pageRes.url.contains("google.", ignoreCase = true)
+        if (antiBot) {
+            SoloLatinoLog.log("pelis: HTTP redirige a google.com (bloqueo anti-bot), se abre el WebView")
         }
 
-        var token = SoloLatinoMarkup.extractPelisToken(pageRes.text)
-        if (token == null && pageRes.cookies.isNotEmpty()) {
+        var token = if (antiBot) null else SoloLatinoMarkup.extractPelisToken(pageRes.text)
+        if (token == null && !antiBot && pageRes.cookies.isNotEmpty()) {
             // Algunos players sólo pintan el reproductor cuando vuelven las cookies de la primera
             // visita (sesión de Cloudflare incluida): segundo intento con ellas.
             SoloLatinoLog.log("pelis: sin token, reintento con cookies=${pageRes.cookies.keys}")
@@ -428,7 +429,10 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
             SoloLatinoLog.log("pelis: sin token por HTTP; se abre el player en un WebView")
             val probe = SoloLatinoWebView.probe(url, referer)
             token = probe?.token
-            streams = probe?.streams.orEmpty()
+            // Lo que el player pide por red vale tanto como lo que deje en el DOM.
+            val deRed = probe?.capturadas.orEmpty().filter { MEDIA_REGEX.containsMatchIn(it) }
+            streams = (probe?.streams.orEmpty() + deRed).distinct()
+            SoloLatinoLog.log("pelis: webview dom=${probe?.streams?.size ?: 0} red=${deRed.size}")
             if (probe != null && token == null && streams.isEmpty()) {
                 SoloLatinoLog.log("pelis: webview excerpt=${probe.excerpt}")
             }
@@ -436,7 +440,7 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
         if (streams.isNotEmpty()) {
             SoloLatinoLog.log("pelis: streams del webview=${streams.size}")
             for ((index, stream) in streams.withIndex()) {
-                val displayName = if (index == 0) name else "$name ${index + 1}"
+                val displayName = if (index == 0) "Principal" else "Principal ${index + 1}"
                 SoloLatinoHls.emitHlsSafely(
                     name,
                     displayName,
@@ -514,8 +518,7 @@ open class SoloLatinoPelisPlayerExtractor : ExtractorApi() {
             val playable = SoloLatinoMarkup.buildPelisProxyUrl(base, resolved.first, resolved.second)
 
             val displayName = if (label.isBlank()) name else "$name ($label)"
-            val isM3u8 = resolved.first.contains(".m3u8", ignoreCase = true) ||
-                resolved.first.contains("/hls/", ignoreCase = true)
+            val isM3u8 = esHls(resolved.first)
             if (isM3u8) {
                 SoloLatinoHls.emitHlsSafely(name, displayName, playable, "$base/", callback = callback)
             } else {
@@ -634,8 +637,9 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             var repartidos = 0
             for (srv in servidores) {
                 val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
-                // El nombre del enlace es el del mirror, no el del agregador: «[Latino] Earnvids».
-                val etiqueta = "${srv.label.take(16)} · $idioma"
+                // El nombre del enlace es el del mirror, no el del agregador, y el idioma lo pone
+                // `etiquetar` como prefijo: «[Latino] Earnvids».
+                val etiqueta = srv.label.take(16)
                 for (stream in sinVariantes(srv.streams)) {
                     if (!streamUtil(stream, srv.frames)) continue
                     if (!vistos.add(stream.substringBefore('?'))) continue
@@ -832,8 +836,9 @@ private fun esMaster(url: String): Boolean {
 /** ¿La URL es un HLS? No siempre acaba en `.m3u8` (`/stream/…/master`). */
 private fun esHls(url: String): Boolean {
     val bajo = url.substringBefore('?').lowercase()
+    // Algunos mirrors sirven el master como `master.txt` o bajo `/hls2/`, `/hls3/`…
     return bajo.contains(".m3u8") || bajo.contains("/stream/") || bajo.endsWith("/master") ||
-        bajo.contains("/hls/")
+        bajo.contains("/hls") || bajo.endsWith("/master.txt")
 }
 
 private fun streamUtil(url: String, frames: List<String>): Boolean {
@@ -846,7 +851,7 @@ private fun streamUtil(url: String, frames: List<String>): Boolean {
     if (ruido.any { host.contains(it) }) return false
     val path = url.substringBefore('?').lowercase()
     if (path.endsWith(".m3u8") || path.contains("/stream/") || path.endsWith("/master") ||
-        path.contains("/hls/") || path.endsWith("/index.m3u8")
+        path.contains("/hls") || path.endsWith("/master.txt") || path.endsWith("/index.m3u8")
     ) return true
     if (path.endsWith(".mp4") || path.endsWith(".webm")) {
         return frames.any { SoloLatinoMarkup.hostOf(it).equals(host, ignoreCase = true) }
