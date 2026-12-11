@@ -3,14 +3,13 @@ name: Traer archivos del usuario (zip)
 # Se borra en cuanto termina el análisis: no forma parte de ningún complemento.
 on:
   workflow_dispatch:
-    inputs:
-      url:
-        description: 'URL del archivo a descargar'
-        required: true
-      destino:
-        description: 'Ruta dentro del repo'
-        required: true
-        default: 'tools/user-files.zip'
+  push:
+    branches: ['arena/**']
+    paths: ['traer-zip', '.github/workflows/fetch-zip.yml']
+
+env:
+  URL: 'https://tmpfiles.org/wsAoFVXAShId/sololatino.zip'
+  DESTINO: 'tools/sololatino.zip'
 
 permissions:
   contents: write
@@ -23,9 +22,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Descargar
         shell: bash
-        env:
-          URL: ${{ inputs.url }}
-          DESTINO: ${{ inputs.destino }}
         run: |
           set -euo pipefail
           mkdir -p "$(dirname "$DESTINO")"
@@ -54,7 +50,6 @@ PY
       - name: Publicar en la rama
         shell: bash
         env:
-          DESTINO: ${{ inputs.destino }}
           RAMA: ${{ github.ref_name }}
         run: |
           set -euo pipefail
