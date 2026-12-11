@@ -93,7 +93,7 @@ Correcciones de la v8:
   `GET /api/player-url` (405 ⇒ la ruta existe), `POST {}` (422 ⇒ ruta y CSRF bien), `POST` sin
   escudo, `POST /api/player-embed`. El código de cada sonda dice en qué capa está la pared.
 
-## v12→v20: los reproductores (cierre de la fase 2)
+## v12→v21: los reproductores (cierre de la fase 2)
 
 La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
 
@@ -134,6 +134,12 @@ La API funcionaba (v8) pero los reproductores no soltaban enlaces. Recorrido:
     rutas sin extensión (`/stream/…/master`). Si un mirror ya dio su stream no se le vuelve a
     pedir a su extractor, y si el DOM no lo soltó se hace una **sonda** al iframe ajeno cargado
     aparte para escucharle la red.
+
+11. **El `GET` de embed69 no es imprescindible** (v21): Cloudflare a veces devuelve código 0
+    (la petición ni llega) y el extractor se rendía ahí. Ahora, si no hay HTML, se salta el
+    análisis estático y se va **directo al WebView**, que es el camino que reproduce. Si el fallo
+    fue de cabeceras (444/403) se reintenta una vez con UA de navegador; si fue de red, no se
+    pierde el tiempo.
 
 Servidores vistos en `embed69.org`: morencius.com (Earnvids), vidhide, voe y streamwish.
 
