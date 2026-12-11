@@ -1,0 +1,51 @@
+name: Traer archivos del usuario (zip)
+
+# Descarga un archivo externo y lo deja en la rama para poder analizarlo.
+# Es temporal: se borra en cuanto termina el análisis.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['traer-zip', '.github/workflows/fetch-zip.yml']
+
+env:
+  URL: 'https://tmpfiles.org/wPA2FivEJIRy/sololatinoextension.zip'
+  DESTINO: 'tools/sololatino-extension.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  traer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$(dirname "$DESTINO")"
+          curl -fL --retry 3 --retry-delay 2 --max-time 900 -A 'Mozilla/5.0' -o "$DESTINO" "$URL" || true
+          ls -l "$DESTINO" || true
+          unzip -tq "$DESTINO" >/dev/null 2>&1 || {
+            echo "::warning::no parece un zip: se busca el enlace /dl/ en la página"
+            DIRECTO=$(grep -oE 'https://tmpfiles\.org/dl/[^"]+' "$DESTINO" | head -1)
+            echo "probando $DIRECTO"
+            curl -fL --max-time 900 -A 'Mozilla/5.0' -o "$DESTINO" "$DIRECTO" || true
+            ls -l "$DESTINO" || true
+          }
+          echo "--- contenido ---"
+          unzip -l "$DESTINO" | head -80 || true
+
+      - name: Publicar en la rama
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "arenabot"
+          git config user.email "arenabot@users.noreply.github.com"
+          git add -f tools
+          git commit -m "Archivos del usuario para analizar" || echo "sin cambios"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
