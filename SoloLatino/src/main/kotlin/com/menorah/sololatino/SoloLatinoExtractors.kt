@@ -563,20 +563,24 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
         }
 
         val primero = pedir(uaMinimo, "minimas")
-        val res = if (primero != null && primero.isSuccessful && primero.text.length > 500) {
-            primero
-        } else {
-            pedir(uaNavegador, "navegador") ?: primero
+        val res = when {
+            primero != null && primero.isSuccessful && primero.text.length > 500 -> primero
+            // Sólo se reintenta si hubo respuesta HTTP (444/403 por cabeceras). Si la petición ni
+            // llegó (código 0), insistir gasta el tiempo que necesita el WebView.
+            primero != null -> pedir(uaNavegador, "navegador") ?: primero
+            else -> pedir(uaNavegador, "navegador")
         }
-        if (res == null) {
-            SoloLatinoLog.log("embed69: la página no respondió")
+        if (res == null || !res.isSuccessful) {
+            // Sin HTML no se puede leer el iframe, pero embed69 sí se abre en un navegador real:
+            // se va directo al WebView (es el camino que reproduce).
+            SoloLatinoLog.log("embed69: la página no respondió (${res?.code ?: 0}), se usa el WebView")
+            porWebView(url, base, subtitleCallback, callback)
             return
         }
         SoloLatinoLog.log(
             "embed69: page ${res.code} bytes=${res.text.length} final=${res.url.take(90)} " +
                 SoloLatinoMarkup.bodyHint(res.text),
         )
-        if (!res.isSuccessful) return
 
         val doc = Jsoup.parse(res.text, res.url)
         val inner = doc.selectFirst("iframe[src]")?.attr("src")?.trim()
@@ -595,161 +599,7 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             )
             SoloLatinoLog.log("embed69: excerpt=${res.text.replace(Regex("\\s+"), " ").take(300)}")
 
-            // 1) Se pulsan TODOS los botones de servidor del reproductor enmarcado (vidhide, voe,
-            //    mirrors…). Cada uno monta su propio iframe; así no nos quedamos con el primero.
-            val servidores = SoloLatinoWebView.probeServers(url)
-            if (servidores.isNotEmpty()) {
-                val vistos = mutableSetOf<String>()
-                var repartidos = 0
-                for (srv in servidores) {
-                    val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
-                    val etiqueta = "$name · ${srv.label.take(16)} · $idioma"
-                    for (stream in srv.streams) {
-                        if (!streamUtil(stream, srv.frames)) continue
-                        if (!vistos.add(stream.substringBefore('?'))) continue
-                        repartidos++
-                        SoloLatinoLog.log("embed69: ${srv.label} stream=${stream.take(90)}")
-                        val cabeceras = mapOf("Referer" to "$base/", "Origin" to base)
-                        if (esHls(stream)) {
-                            SoloLatinoHls.emitHlsSafely(name, etiqueta, stream, "$base/", cabeceras, callback = callback)
-                        } else {
-                            callback(
-                                newExtractorLink(name, etiqueta, stream, ExtractorLinkType.VIDEO) {
-                                    this.referer = "$base/"
-                                    this.headers = cabeceras
-                                },
-                            )
-                        }
-                    }
-                    // Si este mirror ya soltó su stream, no se gasta medio minuto en volver a
-                    // pedírselo a su extractor (VOE/morencius responde sin payload y da 0).
-                    if (srv.streams.isNotEmpty()) continue
-                    for (frame in srv.frames) {
-                        if (!vistos.add(frame)) continue
-                        repartidos++
-                        SoloLatinoExtractorDispatcher.extract(
-                            url = SoloLatinoHttpDefaults.absolutize(base, frame),
-                            refererPageUrl = url,
-                            serverLabel = srv.label,
-                            lang = "mx",
-                            subtitleCallback = subtitleCallback,
-                            callback = callback,
-                        )
-                    }
-                }
-                if (repartidos > 0) return
-            }
-
-            // 2) Respaldo: sonda simple del documento enmarcado.
-            // embed69 es un *frame-buster*: como página principal machaca el documento
-            // (`window.self === window.top`), así que se carga dentro de un iframe propio.
-            val probe = SoloLatinoWebView.probe(
-                url,
-                SoloLatinoMarkup.DEFAULT_MAIN_URL,
-                framed = true,
-            ) ?: SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
-            if (probe != null) {
-                // Lo primero: ¿el reproductor pidió el stream por red? Es la respuesta más directa.
-                val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, probe.iframes) }
-                if (medios.isNotEmpty()) {
-                    SoloLatinoLog.log("embed69: medios en la red=${medios.size}")
-                    for ((index, medio) in medios.distinct().take(3).withIndex()) {
-                        val headers = mapOf("Referer" to "$base/", "Origin" to base)
-                        val etiqueta = if (index == 0) name else "$name ${index + 1}"
-                        if (esHls(medio)) {
-                            SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
-                        } else {
-                            callback(
-                                newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
-                                    this.referer = "$base/"
-                                    this.headers = headers
-                                },
-                            )
-                        }
-                    }
-                    return
-                }
-
-                if (probe.streams.isNotEmpty()) {
-                    val headers = mapOf("Referer" to "$base/", "Origin" to base)
-                    for ((index, stream) in probe.streams.withIndex()) {
-                        SoloLatinoHls.emitHlsSafely(
-                            name,
-                            if (index == 0) name else "$name ${index + 1}",
-                            stream,
-                            "$base/",
-                            headers,
-                            callback = callback,
-                        )
-                    }
-                    return
-                }
-                // El iframe exterior es el propio embed69 (lo pusimos nosotros): se ignora.
-                val ajenos = probe.iframes.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
-                SoloLatinoLog.log("embed69: frames ajenos=${ajenos.size} ${ajenos.take(2)}")
-                // Red de seguridad: si el reproductor no dejó el stream en el DOM, se carga cada
-                // iframe ajeno por separado y se le escucha la red (así salió morencius en v16).
-                if (ajenos.isNotEmpty()) {
-                    val sueltos = mutableListOf<String>()
-                    for (frame in ajenos.take(2)) {
-                        val destino = SoloLatinoHttpDefaults.absolutize(base, frame)
-                        val sub = SoloLatinoWebView.probe(destino, url, framed = true) ?: continue
-                        val hallados = sub.capturadas.filter {
-                            MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, listOf(destino))
-                        }
-                        SoloLatinoLog.log("embed69: sonda ${destino.take(70)} red=${sub.capturadas.size} medios=${hallados.size}")
-                        sueltos += hallados
-                    }
-                    val limpios = sueltos.distinct().filter { it.isNotBlank() }
-                    if (limpios.isNotEmpty()) {
-                        val headers = mapOf("Referer" to "$base/", "Origin" to base)
-                        for ((index, medio) in limpios.take(3).withIndex()) {
-                            val etiqueta = if (index == 0) name else "$name ${index + 1}"
-                            SoloLatinoLog.log("embed69: sonda stream=${medio.take(90)}")
-                            if (esHls(medio)) {
-                                SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
-                            } else {
-                                callback(
-                                    newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
-                                        this.referer = "$base/"
-                                        this.headers = headers
-                                    },
-                                )
-                            }
-                        }
-                        return
-                    }
-                }
-                for (frame in ajenos) {
-                    SoloLatinoExtractorDispatcher.extract(
-                        url = SoloLatinoHttpDefaults.absolutize(base, frame),
-                        refererPageUrl = url,
-                        serverLabel = name,
-                        lang = "mx",
-                        subtitleCallback = subtitleCallback,
-                        callback = callback,
-                    )
-                }
-                if (ajenos.isEmpty()) {
-                    // Último recurso: los hosts que pidió el reproductor (su API, su CDN…).
-                    val candidatos = candidatosDeRed(probe.capturadas)
-                    SoloLatinoLog.log("embed69: candidatos=${candidatos.joinToString(" | ").take(500)}")
-                    for (candidato in candidatos.take(2)) {
-                        SoloLatinoExtractorDispatcher.extract(
-                            url = candidato,
-                            refererPageUrl = url,
-                            serverLabel = name,
-                            lang = "mx",
-                            subtitleCallback = subtitleCallback,
-                            callback = callback,
-                        )
-                    }
-                    if (candidatos.isEmpty()) {
-                        SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
-                        SoloLatinoDump.log(probe.body, "embed69 body")
-                    }
-                }
-            }
+            porWebView(url, base, subtitleCallback, callback)
             return
         }
         val innerUrl = SoloLatinoHttpDefaults.absolutize(base, inner)
@@ -764,6 +614,177 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
             callback = callback,
         )
     }
+
+    /**
+     * Camino del WebView: el reproductor sólo se deja ver dentro de un iframe propio, así que se
+     * pulsa cada botón de mirror y se escucha la red. Se usa cuando la página no trae iframe y
+     * también cuando el `GET` no devuelve nada (Cloudflare corta la petición directa).
+     */
+    private suspend fun porWebView(
+        url: String,
+        base: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        // 1) Se pulsan TODOS los botones de servidor del reproductor enmarcado (vidhide, voe,
+        //    mirrors…). Cada uno monta su propio iframe; así no nos quedamos con el primero.
+        val servidores = SoloLatinoWebView.probeServers(url)
+        if (servidores.isNotEmpty()) {
+            val vistos = mutableSetOf<String>()
+            var repartidos = 0
+            for (srv in servidores) {
+                val idioma = SoloLatinoMarkup.nombreIdioma(SoloLatinoRuntime.langActual)
+                val etiqueta = "$name · ${srv.label.take(16)} · $idioma"
+                for (stream in sinVariantes(srv.streams)) {
+                    if (!streamUtil(stream, srv.frames)) continue
+                    if (!vistos.add(stream.substringBefore('?'))) continue
+                    repartidos++
+                    SoloLatinoLog.log("embed69: ${srv.label} stream=${stream.take(90)}")
+                    val cabeceras = mapOf("Referer" to "$base/", "Origin" to base)
+                    if (esHls(stream)) {
+                        SoloLatinoHls.emitHlsSafely(name, etiqueta, stream, "$base/", cabeceras, callback = callback)
+                    } else {
+                        callback(
+                            newExtractorLink(name, etiqueta, stream, ExtractorLinkType.VIDEO) {
+                                this.referer = "$base/"
+                                this.headers = cabeceras
+                            },
+                        )
+                    }
+                }
+                // Si este mirror ya soltó su stream, no se gasta medio minuto en volver a
+                // pedírselo a su extractor (VOE/morencius responde sin payload y da 0).
+                if (srv.streams.isNotEmpty()) continue
+                for (frame in srv.frames) {
+                    if (!vistos.add(frame)) continue
+                    repartidos++
+                    SoloLatinoExtractorDispatcher.extract(
+                        url = SoloLatinoHttpDefaults.absolutize(base, frame),
+                        refererPageUrl = url,
+                        serverLabel = srv.label,
+                        lang = "mx",
+                        subtitleCallback = subtitleCallback,
+                        callback = callback,
+                    )
+                }
+            }
+            if (repartidos > 0) return
+        }
+
+        // 2) Respaldo: sonda simple del documento enmarcado.
+        // embed69 es un *frame-buster*: como página principal machaca el documento
+        // (`window.self === window.top`), así que se carga dentro de un iframe propio.
+        val probe = SoloLatinoWebView.probe(
+            url,
+            SoloLatinoMarkup.DEFAULT_MAIN_URL,
+            framed = true,
+        ) ?: SoloLatinoWebView.probe(url, SoloLatinoMarkup.DEFAULT_MAIN_URL)
+        if (probe != null) {
+            // Lo primero: ¿el reproductor pidió el stream por red? Es la respuesta más directa.
+            val medios = probe.capturadas.filter { MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, probe.iframes) }
+            if (medios.isNotEmpty()) {
+                SoloLatinoLog.log("embed69: medios en la red=${medios.size}")
+                for ((index, medio) in sinVariantes(medios.distinct()).take(3).withIndex()) {
+                    val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                    val fuente = nombreDeHost(medio) ?: name
+                    val etiqueta = if (index == 0) fuente else "$fuente ${index + 1}"
+                    if (esHls(medio)) {
+                        SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
+                    } else {
+                        callback(
+                            newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
+                                this.referer = "$base/"
+                                this.headers = headers
+                            },
+                        )
+                    }
+                }
+                return
+            }
+
+            if (probe.streams.isNotEmpty()) {
+                val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                for ((index, stream) in sinVariantes(probe.streams).withIndex()) {
+                    val fuente = nombreDeHost(stream) ?: name
+                    SoloLatinoHls.emitHlsSafely(
+                        name,
+                        if (index == 0) fuente else "$fuente ${index + 1}",
+                        stream,
+                        "$base/",
+                        headers,
+                        callback = callback,
+                    )
+                }
+                return
+            }
+            // El iframe exterior es el propio embed69 (lo pusimos nosotros): se ignora.
+            val ajenos = probe.iframes.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
+            SoloLatinoLog.log("embed69: frames ajenos=${ajenos.size} ${ajenos.take(2)}")
+            // Red de seguridad: si el reproductor no dejó el stream en el DOM, se carga cada
+            // iframe ajeno por separado y se le escucha la red (así salió morencius en v16).
+            if (ajenos.isNotEmpty()) {
+                val sueltos = mutableListOf<String>()
+                for (frame in ajenos.take(2)) {
+                    val destino = SoloLatinoHttpDefaults.absolutize(base, frame)
+                    val sub = SoloLatinoWebView.probe(destino, url, framed = true) ?: continue
+                    val hallados = sub.capturadas.filter {
+                        MEDIA_REGEX.containsMatchIn(it) && streamUtil(it, listOf(destino))
+                    }
+                    SoloLatinoLog.log("embed69: sonda ${destino.take(70)} red=${sub.capturadas.size} medios=${hallados.size}")
+                    sueltos += hallados
+                }
+                val limpios = sinVariantes(sueltos.distinct().filter { it.isNotBlank() })
+                if (limpios.isNotEmpty()) {
+                    val headers = mapOf("Referer" to "$base/", "Origin" to base)
+                    for ((index, medio) in limpios.take(3).withIndex()) {
+                        val fuente = nombreDeHost(medio) ?: name
+                        val etiqueta = if (index == 0) fuente else "$fuente ${index + 1}"
+                        SoloLatinoLog.log("embed69: sonda stream=${medio.take(90)}")
+                        if (esHls(medio)) {
+                            SoloLatinoHls.emitHlsSafely(name, etiqueta, medio, "$base/", headers, callback = callback)
+                        } else {
+                            callback(
+                                newExtractorLink(name, etiqueta, medio, ExtractorLinkType.VIDEO) {
+                                    this.referer = "$base/"
+                                    this.headers = headers
+                                },
+                            )
+                        }
+                    }
+                    return
+                }
+            }
+            for (frame in ajenos) {
+                SoloLatinoExtractorDispatcher.extract(
+                    url = SoloLatinoHttpDefaults.absolutize(base, frame),
+                    refererPageUrl = url,
+                    serverLabel = name,
+                    lang = "mx",
+                    subtitleCallback = subtitleCallback,
+                    callback = callback,
+                )
+            }
+            if (ajenos.isEmpty()) {
+                // Último recurso: los hosts que pidió el reproductor (su API, su CDN…).
+                val candidatos = candidatosDeRed(probe.capturadas)
+                SoloLatinoLog.log("embed69: candidatos=${candidatos.joinToString(" | ").take(500)}")
+                for (candidato in candidatos.take(2)) {
+                    SoloLatinoExtractorDispatcher.extract(
+                        url = candidato,
+                        refererPageUrl = url,
+                        serverLabel = name,
+                        lang = "mx",
+                        subtitleCallback = subtitleCallback,
+                        callback = callback,
+                    )
+                }
+                if (candidatos.isEmpty()) {
+                    SoloLatinoLog.log("embed69: webview excerpt=${probe.excerpt}")
+                    SoloLatinoDump.log(probe.body, "embed69 body")
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -771,6 +792,42 @@ open class SoloLatinoEmbed69Extractor : ExtractorApi() {
  * (`v.quickcore.fun/media/....mp4`) además del HLS real. Se acepta HLS y las rutas de stream; un
  * `.mp4` sólo vale si lo sirve el mismo host del iframe del reproductor.
  */
+/** Mirrors conocidos por su host, para nombrar el enlace con la fuente real. */
+private val HOSTS_MIRROR = listOf(
+    "morencius", "earnvids", "vidhide", "voe", "streamwish", "filemoon", "doodstream",
+    "streamtape", "okru", "ok.ru", "mixdrop", "vidsrc",
+)
+
+/** Nombre presentable a partir del host del stream (`morencius.com` → «Earnvids»). */
+private fun nombreDeHost(url: String): String? {
+    val host = SoloLatinoMarkup.hostOf(url).lowercase()
+    for (clave in HOSTS_MIRROR) if (host.contains(clave)) return SoloLatinoMarkup.nombreServidor(clave)
+    return null
+}
+
+/**
+ * Un master y sus variantes (`…/master.m3u8` y `…/index-v1-a1.m3u8`) son el mismo vídeo: se deja
+ * uno por carpeta y gana el `master`.
+ */
+private fun sinVariantes(urls: List<String>): List<String> {
+    val porCarpeta = LinkedHashMap<String, String>()
+    for (url in urls) {
+        val clave = url.substringBefore('?').substringBeforeLast('/')
+        val previa = porCarpeta[clave]
+        if (previa == null) {
+            porCarpeta[clave] = url
+        } else if (!esMaster(previa) && esMaster(url)) {
+            porCarpeta[clave] = url
+        }
+    }
+    return porCarpeta.values.toList()
+}
+
+private fun esMaster(url: String): Boolean {
+    val bajo = url.substringBefore('?').lowercase()
+    return bajo.endsWith("/master.m3u8") || bajo.endsWith("/master")
+}
+
 /** ¿La URL es un HLS? No siempre acaba en `.m3u8` (`/stream/…/master`). */
 private fun esHls(url: String): Boolean {
     val bajo = url.substringBefore('?').lowercase()

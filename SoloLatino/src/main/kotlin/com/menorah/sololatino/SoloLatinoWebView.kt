@@ -251,8 +251,20 @@ internal object SoloLatinoWebView {
             return el;
           }
           var els = [], nombres = [], vistos = {};
+          // Los reproductores modernos montan la lista de mirrors dentro de shadow roots: esos
+          // elementos no salen en `outerHTML` ni en `querySelectorAll('*')` del documento.
+          var todos = [], sombras = 0;
+          function juntar(raiz, nivel){
+            var lista = null;
+            try { lista = raiz.querySelectorAll('*'); } catch(e){ return; }
+            for (var i = 0; i < lista.length; i++) {
+              todos.push(lista[i]);
+              var sr = null; try { sr = lista[i].shadowRoot; } catch(e){ sr = null; }
+              if (sr && nivel < 4) { sombras++; juntar(sr, nivel + 1); }
+            }
+          }
+          juntar(d, 0);
           // 1) Cualquier elemento cuya src/href/srcset/style apunte al icono del mirror.
-          var todos = d.querySelectorAll('*');
           for (var i = 0; i < todos.length; i++) {
             var nombre = nombreDe(pistas(todos[i]));
             if (!nombre || vistos[nombre]) continue;
@@ -280,9 +292,84 @@ internal object SoloLatinoWebView {
           var htmlFinal = ''; try { htmlFinal = d.documentElement.outerHTML; } catch(e){ htmlFinal = ''; }
           var cuantos = 0, pos = 0;
           while (htmlFinal && (pos = htmlFinal.indexOf(CLAVE, pos)) >= 0) { cuantos++; pos += CLAVE.length; }
-          window.__slDiag = String(todos.length) + ' el/' + String(cuantos) + ' iconos';
+          window.__slDiag = String(todos.length) + ' el/' + String(cuantos) + ' ico/' + String(sombras) + ' sh';
           window.__slEls = els;
           return JSON.stringify(nombres);
+        })()
+    """
+
+    /**
+     * Respaldo cuando no hay iconos legibles: los botones de mirror son elementos clicables con
+     * texto corto. Se devuelven sus etiquetas y se dejan en `window.__slEls` para pulsarlos.
+     */
+    private const val JS_CANDIDATOS = """
+        (function(){
+          function tam(d){
+            try {
+              var h = d.documentElement ? d.documentElement.outerHTML : '';
+              return h ? h.length : 0;
+            } catch(e){ return 0; }
+          }
+          function innerDoc(){
+            var mejor = null, mejorTam = 0;
+            var fs = document.querySelectorAll('iframe');
+            for (var i = 0; i < fs.length; i++) {
+              var d = null; try { d = fs[i].contentDocument; } catch(e){ d = null; }
+              if (!d || !d.documentElement) continue;
+              var t = tam(d);
+              if (t > mejorTam) { mejor = d; mejorTam = t; }
+            }
+            return mejor || document;
+          }
+          var d = innerDoc();
+          var todos = [];
+          function juntar(raiz, nivel){
+            var lista = null;
+            try { lista = raiz.querySelectorAll('*'); } catch(e){ return; }
+            for (var i = 0; i < lista.length; i++) {
+              todos.push(lista[i]);
+              var sr = null; try { sr = lista[i].shadowRoot; } catch(e){ sr = null; }
+              if (sr && nivel < 4) juntar(sr, nivel + 1);
+            }
+          }
+          juntar(d, 0);
+          var PISTA = '[data-server],[data-id],[data-server-btn],[class*="server" i],[id*="server" i]';
+          var CLICABLE = 'button,a,li,[role="button"],[onclick]';
+          var FUERA = ['reproducir', 'descargar', 'compartir', 'expandir', 'pantalla completa', 'facebook', 'whatsapp', 'cerrar'];
+          var out = [], labels = [], vistos = {};
+          function etiqueta(el, i){
+            var txt = ''; try { txt = (el.textContent || '').replace(/\\s+/g, ' ').trim(); } catch(e){ txt = ''; }
+            if (!txt) { txt = el.getAttribute('data-server') || el.getAttribute('data-id') || ''; }
+            return txt.replace(/[^0-9A-Za-zÁÉÍÓÚáéíóúñÑ _\\.-]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 18);
+          }
+          function agregar(el, i){
+            if (out.length >= 8) return;
+            // Un contenedor de botones no es un botón: pulsarlo no cambia de mirror.
+            var dentro = null; try { dentro = el.querySelector(CLICABLE); } catch(e){ dentro = null; }
+            if (dentro) return;
+            var txt = ''; try { txt = (el.textContent || '').trim(); } catch(e){ txt = ''; }
+            if (txt.length > 30) return;
+            var bajo = txt.toLowerCase();
+            for (var f = 0; f < FUERA.length; f++) { if (bajo.indexOf(FUERA[f]) >= 0) return; }
+            var lb = etiqueta(el, i);
+            var clave = lb || ('boton ' + out.length);
+            if (vistos[clave]) return;
+            vistos[clave] = 1;
+            out.push(el); labels.push(clave);
+          }
+          var i, casa;
+          // 1) Lo que huele a lista de servidores.
+          for (i = 0; i < todos.length && out.length < 8; i++) {
+            casa = false; try { casa = todos[i].matches(PISTA); } catch(e){ casa = false; }
+            if (casa) agregar(todos[i], i);
+          }
+          // 2) Botones y enlaces corrientes (los mirrors también son botones sin atributos raros).
+          for (i = 0; i < todos.length && out.length < 8; i++) {
+            casa = false; try { casa = todos[i].matches(CLICABLE); } catch(e){ casa = false; }
+            if (casa) agregar(todos[i], i);
+          }
+          window.__slEls = out;
+          return JSON.stringify(labels);
         })()
     """
 
@@ -387,11 +474,17 @@ internal object SoloLatinoWebView {
             withTimeoutOrNull(15_000L) { cargada.await() }
             delay(2_500L)
 
-            val letras = parseLista(evaluar(web, JS_LISTAR)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            var jsLista = JS_LISTAR
+            var letras = parseLista(evaluar(web, JS_LISTAR)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             SoloLatinoLog.log("webview: botones de servidor=${letras.size} ${letras.joinToString(",").take(160)}")
             if (letras.isEmpty()) {
-                SoloLatinoLog.log("webview: sin botones, ${evaluar(web, "String(window.__slDiag || '-')")}")
-                return emptyList()
+                SoloLatinoLog.log("webview: sin iconos, ${evaluar(web, "String(window.__slDiag || '-')")}")
+                // Respaldo: los mirrors como botones de texto corto (la lista suele montarse en un
+                // shadow root, donde ni `outerHTML` ni los selectores por atributo los ven).
+                jsLista = JS_CANDIDATOS
+                letras = parseLista(evaluar(web, JS_CANDIDATOS)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                SoloLatinoLog.log("webview: botones por texto=${letras.size} ${letras.joinToString(",").take(160)}")
+                if (letras.isEmpty()) return emptyList()
             }
 
             val servidores = mutableListOf<SoloWebServer>()
@@ -399,20 +492,22 @@ internal object SoloLatinoWebView {
             for (index in 0 until minOf(letras.size, maxServers)) {
                 // La lista se vuelve a leer en cada vuelta: al pulsar un servidor el reproductor se
                 // re-renderiza y las referencias guardadas en `window.__slEls` quedan muertas.
-                evaluar(web, JS_LISTAR)
+                evaluar(web, jsLista)
                 val previas = capturadas.toSet()
                 evaluar(web, "(function(){try{window.__slEls[$index].click();return '1'}catch(e){return '0'}})()")
-                delay(1_600L)
+                // En modo «botones por texto» se prueban más candidatos: esperas más cortas.
+                val espera = if (jsLista == JS_CANDIDATOS) 1_200L else 1_600L
+                delay(espera)
                 // Auto-play por si el mirror necesita un gesto.
                 evaluar(web, JS_CLICK)
-                delay(1_100L)
+                delay(900L)
                 val estado = parseEstado(evaluar(web, JS_ESTADO))
                 val frames = estado.first.filterNot { SoloLatinoMarkup.hostOf(it) == "embed69.org" }
                 // Cada mirror pide su stream por red (a veces sin que el DOM lo muestre): se anota
                 // sólo lo que apareció al pulsar *este* botón.
                 val deRed = capturadas.filter { it !in previas && MEDIA_WEB.containsMatchIn(it) }
                 val streams = (estado.second + deRed).distinct().filter { yaServidos.add(it.substringBefore('?')) }
-                val nombre = SoloLatinoMarkup.nombreServidor(letras[index])
+                val nombre = nombreMirror(frames, letras[index])
                 SoloLatinoLog.log(
                     "webview: servidor[$index]=$nombre frames=${frames.size} " +
                         "dom=${estado.second.size} red=${deRed.size}",
@@ -480,6 +575,20 @@ internal object SoloLatinoWebView {
         val json = decodeJsString(raw) ?: return emptyList()
         val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+    }
+
+    /**
+     * Nombre del mirror: manda el host del iframe que montó al pulsarlo (`vidhide`, `voe`…),
+     * porque la etiqueta del botón suele ser un icono o un texto genérico («Servidor 2»).
+     */
+    private fun nombreMirror(frames: List<String>, etiqueta: String): String {
+        for (frame in frames) {
+            val host = SoloLatinoMarkup.hostOf(frame).lowercase()
+            for (clave in CLAVES_MIRROR) {
+                if (host.contains(clave)) return SoloLatinoMarkup.nombreServidor(clave)
+            }
+        }
+        return SoloLatinoMarkup.nombreServidor(etiqueta)
     }
 
     private fun parseEstado(raw: String?): Pair<List<String>, List<String>> {
@@ -650,3 +759,9 @@ internal object SoloLatinoWebView {
         return runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
     }
 }
+
+/** Hosts conocidos de los mirrors que agrega embed69. */
+private val CLAVES_MIRROR = listOf(
+    "vidhide", "voe", "streamwish", "morencius", "earnvids", "filemoon", "doodstream",
+    "streamtape", "okru", "ok.ru", "vidsrc", "mixdrop",
+)
