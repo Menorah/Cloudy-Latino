@@ -8,12 +8,18 @@ import android.webkit.WebViewClient
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.URLEncoder
 
 internal object Repelis24CZSession {
     private val mutex = Mutex()
+
+    /** Topes de tiempo: sin ellos la app aborta con "Timed out waiting for 120000 ms". */
+    private const val TIMEOUT_WEBVIEW_MS = 30_000L
+    private const val TIMEOUT_EVAL_MS = 6_000L
+    private const val TIMEOUT_AJAX_MS = 35_000L
 
     /**
      * Contexto de la app, entregado por [Repelis24CZPlugin.load].
@@ -62,9 +68,14 @@ internal object Repelis24CZSession {
         val first = runCatching {
             app.get(url, headers = buildHeaders(referer), timeout = 20L)
         }.getOrNull()
-        if (first != null && first.isSuccessful && !Repelis24CZMarkup.isChallengePage(first.code, first.text)) {
-            return first.text
+        if (first == null) {
+            Repelis24CZLog.w("GET $url: sin respuesta de red")
+        } else {
+            val reto = Repelis24CZMarkup.isChallengePage(first.code, first.text)
+            Repelis24CZLog.d("GET $url -> ${first.code}, ${first.text.length} B, reto=$reto")
+            if (first.isSuccessful && !reto) return first.text
         }
+        Repelis24CZLog.i("GET $url: se resuelve con WebView")
         return solveWithWebView(url)
     }
 
@@ -106,8 +117,20 @@ internal object Repelis24CZSession {
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun solveWithWebView(targetUrl: String): String? = mutex.withLock {
-        val ctx = contexto() ?: return@withLock null
-        return@withLock runCatching {
+        val ctx = contexto()
+        if (ctx == null) {
+            Repelis24CZLog.e("WebView: sin contexto de la app (¿no se llamó a attach en load?)")
+            return@withLock null
+        }
+        // Tope duro: sin él, un `evaluateJavascript` que no responde deja la
+        // corrutina colgada y la app acaba con "Timed out waiting for 120000 ms".
+        val html = withTimeoutOrNull(TIMEOUT_WEBVIEW_MS) { intentaWebView(ctx, targetUrl) }
+        if (html == null) Repelis24CZLog.w("WebView: sin HTML útil en ${TIMEOUT_WEBVIEW_MS} ms")
+        html
+    }
+
+    private suspend fun intentaWebView(ctx: Context, targetUrl: String): String? =
+        runCatching {
             var resolvedHtml: String? = null
             val webView = mainWork {
                 CookieManager.getInstance().setAcceptCookie(true)
@@ -139,11 +162,11 @@ internal object Repelis24CZSession {
                     }
                 }
             }
+            if (resolvedHtml == null) Repelis24CZLog.w("WebView: el reto no se resolvió para $targetUrl")
             resolvedHtml
-        }.getOrNull()
-    }
+        }.onFailure { Repelis24CZLog.e("WebView: fallo resolviendo $targetUrl", it) }.getOrNull()
 
-    private suspend fun evalHtml(webView: WebView): String =
+    private suspend fun evalHtml(webView: WebView): String = withTimeoutOrNull(TIMEOUT_EVAL_MS) {
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             webView.post {
                 webView.evaluateJavascript(
@@ -158,9 +181,18 @@ internal object Repelis24CZSession {
                 }
             }
         }
+    } ?: ""
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun postAjaxViaWebView(
+        pageUrl: String,
+        ajaxUrl: String,
+        params: Map<String, String>,
+    ): String? = withTimeoutOrNull(TIMEOUT_AJAX_MS) {
+        postAjaxWebViewInterno(pageUrl, ajaxUrl, params)
+    }
+
+    private suspend fun postAjaxWebViewInterno(
         pageUrl: String,
         ajaxUrl: String,
         params: Map<String, String>,
@@ -226,18 +258,20 @@ internal object Repelis24CZSession {
     }
 
     private suspend fun evalJs(webView: WebView, script: String): String =
-        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-            webView.post {
-                webView.evaluateJavascript(script) { res ->
-                    val cleaned = if (res != null && res.startsWith("\"") && res.endsWith("\"")) {
-                        decodeJsString(res.substring(1, res.length - 1))
-                    } else {
-                        res.orEmpty()
+        withTimeoutOrNull(TIMEOUT_EVAL_MS) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                webView.post {
+                    webView.evaluateJavascript(script) { res ->
+                        val cleaned = if (res != null && res.startsWith("\"") && res.endsWith("\"")) {
+                            decodeJsString(res.substring(1, res.length - 1))
+                        } else {
+                            res.orEmpty()
+                        }
+                        if (cont.isActive) cont.resumeWith(Result.success(cleaned))
                     }
-                    if (cont.isActive) cont.resumeWith(Result.success(cleaned))
                 }
             }
-        }
+        } ?: ""
 
     private fun decodeJsString(raw: String): String {
         val sb = StringBuilder(raw.length)
