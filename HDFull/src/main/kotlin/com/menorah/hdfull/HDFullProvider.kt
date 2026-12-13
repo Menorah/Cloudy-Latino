@@ -713,8 +713,8 @@ class HDFullProvider(
         val conCaptcha = setOf("powwideo", "powvideo", "streamplay", "straemplay")
         val esConCaptcha = { url: String -> conCaptcha.any { it in url.lowercase(Locale.ROOT) } }
         val sinCaptcha = mirrors.filterNot { esConCaptcha(it.embedUrl) }
-        val conCaptcha = mirrors.filter { esConCaptcha(it.embedUrl) }
-        val seleccion = sinCaptcha + conCaptcha.take(3)
+        val pendientesCaptcha = mirrors.filter { esConCaptcha(it.embedUrl) }
+        val seleccion = sinCaptcha + pendientesCaptcha.take(3)
         HDFullLog.d("loadLinks: se intentan ${seleccion.size} de ${mirrors.size} espejo(s)")
 
         // PowVideo y Streamplay solo entregan el vídeo si una persona resuelve su
@@ -729,8 +729,8 @@ class HDFullProvider(
             }
         }
 
-        if (sinCaptcha.isEmpty() && conCaptcha.isNotEmpty()) {
-            resolverCaptchaAMano(conCaptcha, targetUrl, emitir)
+        if (sinCaptcha.isEmpty() && pendientesCaptcha.isNotEmpty()) {
+            resolverCaptchaAMano(pendientesCaptcha, targetUrl, emitir)
         }
 
         if (sinCaptcha.isNotEmpty()) {
@@ -745,8 +745,8 @@ class HDFullProvider(
             }
         }
 
-        if (!emitted.get() && conCaptcha.isNotEmpty()) {
-            resolverCaptchaAMano(conCaptcha, targetUrl, emitir)
+        if (!emitted.get() && pendientesCaptcha.isNotEmpty()) {
+            resolverCaptchaAMano(pendientesCaptcha, targetUrl, emitir)
         }
 
         if (!emitted.get()) {
