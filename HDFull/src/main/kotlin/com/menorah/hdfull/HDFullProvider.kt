@@ -708,7 +708,14 @@ class HDFullProvider(
         // Limit to the top 24 prioritized streaming mirrors to avoid slamming 100+ redundant embeds
         // Presupuesto global: los espejos con captcha no pueden encadenarse sin fin.
         val deadlineMs = System.currentTimeMillis() + 34_000L
-        mirrors.take(24).amap { mirror ->
+        // Los reproductores con captcha se resuelven despacio y hay límite por IP:
+        // se atienden los primeros (Latino primero) y el resto se deja para otra pasada.
+        val conCaptcha = setOf("powwideo", "powvideo", "streamplay", "straemplay")
+        val esConCaptcha = { url: String -> conCaptcha.any { it in url.lowercase(Locale.ROOT) } }
+        val seleccion = mirrors.filterNot { esConCaptcha(it.embedUrl) } +
+            mirrors.filter { esConCaptcha(it.embedUrl) }.take(5)
+        HDFullLog.d("loadLinks: se intentan ${seleccion.size} de ${mirrors.size} espejo(s)")
+        seleccion.amap { mirror ->
             HDFullExtractorDispatcher.extractMirror(
                 mirror = mirror,
                 pageReferer = targetUrl,

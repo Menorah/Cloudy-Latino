@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.nicehttp.cookies
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.jsoup.Jsoup
@@ -257,6 +258,30 @@ internal suspend fun emitParsedSources(
     }
 }
 
+internal data class HDFullRespuesta(val code: Int, val texto: String)
+
+/**
+ * PowVideo contesta «Retry later..» cuando se le piden demasiados reproductores
+ * desde la misma IP. Se recuerda el host unos minutos para no insistir.
+ */
+internal object HDFullPowderThrottle {
+    private const val ESPERA_MS = 5 * 60_000L
+    private val limitados = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun estaLimitado(host: String): Boolean {
+        val hasta = limitados[host] ?: return false
+        if (hasta <= System.currentTimeMillis()) {
+            limitados.remove(host)
+            return false
+        }
+        return true
+    }
+
+    fun limitar(host: String) {
+        limitados[host] = System.currentTimeMillis() + ESPERA_MS
+    }
+}
+
 open class HDFullPowVideoExtractor : ExtractorApi() {
     override var name = "PowVideo"
     override var mainUrl = "https://powwideo.org"
@@ -273,6 +298,28 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
+        for (candidata in variantesDeHost(url)) {
+            if (procesar(candidata, referer, subtitleCallback, callback)) return
+        }
+        loadExtractor(url, referer, subtitleCallback, callback)
+    }
+
+    /** PowVideo publica en dos dominios; si uno falla se prueba el otro con el mismo código. */
+    private fun variantesDeHost(url: String): List<String> {
+        val espejo = when {
+            "powwideo" in url -> url.replace("powwideo.org", "powvideo.org")
+            "powvideo" in url -> url.replace("powvideo.org", "powwideo.org")
+            else -> null
+        }
+        return listOfNotNull(url, espejo?.takeIf { it != url }).distinct()
+    }
+
+    private suspend fun procesar(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
         val intentoGet = runCatching {
             app.get(
                 url,
@@ -286,97 +333,85 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
             val detalle = intentoGet.exceptionOrNull()?.let { "${it::class.java.simpleName}: ${it.message}" }
                 ?: "HTTP ${getResp?.code ?: "?"}"
             HDFullLog.w("$name: la página del reproductor no cargó ($url) → $detalle")
-            loadExtractor(url, referer, subtitleCallback, callback)
-            return
+            return false
         }
 
         val resolvedUrl = getResp.url.ifBlank { url }
         val baseHost = HDFullHostParsers.hostBaseUrl(resolvedUrl, mainUrl)
+        if (HDFullPowderThrottle.estaLimitado(baseHost)) {
+            HDFullLog.w("$name: $baseHost está limitando (Retry later); se omite un rato")
+            return false
+        }
+
         val siteKey = HDFullHostParsers.extractRecaptchaSiteKey(getResp.text) ?: fallbackSiteKey
+        val cookiesSitio = getResp.cookies.filterValues { it.isNotBlank() }
+        HDFullLog.d(
+            "$name: página OK (${getResp.text.length} B) · cookies=${cookiesSitio.keys}",
+        )
+
         val token = HDFullCaptcha.token(resolvedUrl, siteKey, "$baseHost/")
-        HDFullLog.d("$name: página OK (${getResp.text.length} B) · token=${token.length} car.")
+        HDFullLog.d("$name: token=${token.length} car.")
+        if (token.isBlank()) {
+            HDFullLog.w("$name: sin token de captcha")
+            return false
+        }
 
         val headers = mapOf(
             "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
             "Referer" to resolvedUrl,
             "Origin" to baseHost,
         )
-        // El reproductor abre sesión al servir la página: hay que devolver sus cookies.
-        val cookiesSitio = getResp.cookies.filterValues { it.isNotBlank() }
 
-        // El sitio publica la siguiente petición como <form>; si no aparece, se usa la heurística clásica.
-        val formulario = HDFullHostParsers.firstPostForm(getResp.text, resolvedUrl)
-        val postUrl = formulario?.action?.takeIf { it.startsWith("http") }
-            ?: HDFullHostParsers.resolvePowVideoPostUrl(resolvedUrl, actionReplacement)
-        val base = formulario?.fields ?: linkedMapOf("op" to "embed", "token" to "")
-        val origenFormulario = if (formulario == null) "heurística" else "$postUrl campos=${base.keys}"
-        HDFullLog.d("$name: formulario $origenFormulario · sitekey=${siteKey.take(12)}…")
-
-        val conToken = LinkedHashMap(base).apply {
-            put("op", base["op"] ?: "embed")
-            put("token", token)
-        }
-        val sinToken = LinkedHashMap(conToken).apply { put("token", "") }
-
-        // Además del formulario, se prueban las rutas clásicas (/video-, /player-) con y sin
-        // dimensiones: el extractor oficial de Streamplay usa /player-<code>-488x286.html.
+        // El JS de la página reescribe la acción del formulario:
+        //   /embed-<code>-920x560.html  ->  /video-<code>-920x560.html
+        // (conserva las dimensiones de la URL, o usa las de la ventana si no las hay).
         val codigo = Regex("""(?:embed|video|player)-([A-Za-z0-9]+)""").find(resolvedUrl)
             ?.groupValues?.getOrNull(1).orEmpty()
-        val rutasAlternativas = if (codigo.isEmpty()) {
-            emptyList()
+        val dimensiones = Regex("""(\d{2,4})x(\d{2,4})""").find(resolvedUrl)
+        val ancho = dimensiones?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 920
+        val alto = dimensiones?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 560
+        val accionReal = if (codigo.isEmpty()) {
+            null
         } else {
-            listOf(488 to 286, 920 to 560)
-                .map { (ancho, alto) -> "$baseHost$actionReplacement$codigo-${ancho}x$alto.html" }
-                .distinct()
-                .filter { it != postUrl }
+            "$baseHost$actionReplacement$codigo-${ancho}x$alto.html"
         }
 
+        val formulario = HDFullHostParsers.firstPostForm(getResp.text, resolvedUrl)
+        val camposBase = formulario?.fields ?: linkedMapOf("op" to "embed", "token" to "")
+        val campos = LinkedHashMap(camposBase).apply {
+            put("op", camposBase["op"] ?: "embed")
+            put("token", token)
+            // Algunos verificadores leen el campo estándar aunque el formulario use `token`.
+            put("g-recaptcha-response", token)
+        }
+
+        // Dos intentos como mucho: la acción real del formulario y, si falla, la estática.
         val intentos = buildList {
-            if (token.isNotEmpty()) add(HDFullIntento("formulario+token", postUrl, conToken))
-            add(HDFullIntento("formulario sin token", postUrl, sinToken))
-            for (ruta in rutasAlternativas) {
-                if (token.isNotEmpty()) add(HDFullIntento("$ruta + token", ruta, conToken))
-            }
-            add(HDFullIntento("op=download1", postUrl, LinkedHashMap(conToken).apply { put("op", "download1") }))
+            if (accionReal != null) add(HDFullIntento("acción JS ($accionReal)", accionReal, campos))
+            val estatica = formulario?.action?.takeIf { it.startsWith("http") && it != accionReal }
+            if (estatica != null) add(HDFullIntento("formulario estático", estatica, campos))
         }
 
         for (intento in intentos) {
-            val campos = intento.campos
-            val cuerpo = enviar(intento.destino, resolvedUrl, headers, cookiesSitio, campos) ?: continue
-            val fuentes = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo)
+            val respuesta = enviar(intento.destino, resolvedUrl, headers, cookiesSitio, intento.campos)
+            if (respuesta == null) continue
+            val fuentes = HDFullHostParsers.extractMediaSourcesFromScript(respuesta.texto)
             if (fuentes.isNotEmpty()) {
                 HDFullLog.i("$name: ${intento.etiqueta} → ${fuentes.size} fuente(s)")
                 emitParsedSources(name, fuentes, "$baseHost/", headers, callback)
-                return
+                return true
             }
-            // Encadena un paso más (powvideo devuelve op=download1/download2 antes del fichero final).
-            val siguiente = HDFullHostParsers.firstPostForm(cuerpo, intento.destino)
-            if (siguiente != null && siguiente.action.startsWith("http") &&
-                HDFullHostParsers.esFormularioDeReproductor(siguiente) &&
-                siguiente.fields != campos
-            ) {
-                HDFullLog.d("$name: encadenando ${siguiente.action} con ${siguiente.fields.keys}")
-                val cuerpo2 = enviar(
-                    siguiente.action,
-                    intento.destino,
-                    headers,
-                    cookiesSitio,
-                    siguiente.fields,
-                ) ?: continue
-                val fuentes2 = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo2)
-                if (fuentes2.isNotEmpty()) {
-                    HDFullLog.i("$name: ${intento.etiqueta} + formulario → ${fuentes2.size} fuente(s)")
-                    emitParsedSources(name, fuentes2, "$baseHost/", headers, callback)
-                    return
-                }
-                HDFullLog.d("$name: respuesta [formulario] → ${extractoRespuesta(cuerpo2)}")
+            if (respuesta.texto.contains("Retry later", ignoreCase = true)) {
+                HDFullLog.w("$name: el sitio pide «Retry later» (límite por IP); se pausa $baseHost")
+                HDFullPowderThrottle.limitar(baseHost)
+                return false
             }
-            HDFullLog.w("$name: ${intento.etiqueta} sin fuentes (${cuerpo.length} B)")
-            HDFullLog.d("$name: respuesta [${intento.etiqueta}] → ${extractoRespuesta(cuerpo)}")
+            HDFullLog.w("$name: ${intento.etiqueta} sin fuentes (HTTP ${respuesta.code}, ${respuesta.texto.length} B)")
+            HDFullLog.d("$name: respuesta [${intento.etiqueta}] → ${extractoRespuesta(respuesta.texto)}")
         }
 
-        HDFullLog.w("$name: no se pudo extraer; se prueban los extractores de la app")
-        loadExtractor(url, referer, subtitleCallback, callback)
+        HDFullLog.w("$name: no se pudo extraer de $url")
+        return false
     }
 
     private suspend fun enviar(
@@ -385,7 +420,7 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         headers: Map<String, String>,
         cookies: Map<String, String>,
         campos: Map<String, String>,
-    ): String? {
+    ): HDFullRespuesta? {
         val resp = runCatching {
             app.post(
                 destino,
@@ -396,11 +431,11 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 timeout = 16L,
             )
         }.getOrNull()
-        if (resp == null || !resp.isSuccessful || resp.text.isBlank()) {
+        if (resp == null || resp.text.isBlank()) {
             HDFullLog.w("$name: POST $destino → ${resp?.code ?: "sin respuesta"}")
             return null
         }
-        return resp.text
+        return HDFullRespuesta(resp.code, resp.text)
     }
 }
 
@@ -585,7 +620,7 @@ internal object HDFullExtractorDispatcher {
      * Powder-host (PowVideo/Streamplay) resuelve el enlace con un reto reCAPTCHA en WebView:
      * lanzar diez a la vez bloquea el WebView y todos acaban fallando. Como mucho tres en paralelo.
      */
-    private val hostGate = Semaphore(3)
+    private val hostGate = Semaphore(1)
 
     private suspend fun resolver(
         mirror: HDFullPlayableMirror,
@@ -683,6 +718,8 @@ internal object HDFullExtractorDispatcher {
                 if (System.currentTimeMillis() >= deadlineMs) {
                     HDFullLog.w("espejo $host omitido: sin presupuesto de tiempo")
                 } else {
+                    // De uno en uno y con pausa: el sitio corta si se le piden varios reproductores seguidos.
+                    delay(1_500L)
                     resolver(mirror, pageReferer, subtitleCallback, collected, host)
                 }
             }
