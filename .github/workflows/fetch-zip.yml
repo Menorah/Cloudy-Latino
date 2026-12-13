@@ -157,6 +157,56 @@ jobs:
                   cuerpo = re.sub(r"\s+", " ", pr.text)
                   aviso("%s POST %s -> HTTP %s, %s B, %s" % (nombre, ruta, pr.status_code, len(pr.text), cuerpo[:220]))
           PYDIAG
+      - name: Verificar si el token que generamos lo acepta Google
+        if: always()
+        shell: bash
+        run: |
+          pip install --quiet requests
+          python3 - <<'PYDIAG'
+          import base64, re, requests
+
+          # Claves de prueba oficiales de reCAPTCHA (siempre pasan siteverify).
+          KEY = "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
+          SECRET = "6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe"
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+          def aviso(t):
+              print("::notice::" + str(t).replace("%", "%25").replace("\n", " ")[:700])
+
+          s = requests.Session()
+          s.headers.update({"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"})
+          s.cookies.set("CONSENT", "YES+cb", domain=".google.com")
+
+          api = s.get("https://www.google.com/recaptcha/api.js?hl=en", timeout=30).text
+          mv = re.search(r"releases/([^/]+)/", api)
+          v = mv.group(1) if mv else ""
+          co = base64.b64encode(b"https://example.com:443").decode().replace("=", ".")
+          aviso("version=%s co=%s" % (v, co))
+
+          for tam in ("normal", "invisible"):
+              an = s.get("https://www.google.com/recaptcha/api2/anchor",
+                         params={"ar": "1", "hl": "en", "size": tam, "cb": "cs3", "k": KEY, "co": co, "v": v},
+                         headers={"Referer": "https://example.com/"}, timeout=30)
+              mc = re.search(r'id="recaptcha-token" value="([^"]+)"', an.text)
+              reto = mc.group(1) if mc else ""
+              if not reto:
+                  aviso("anchor %s: sin reto" % tam); continue
+              for razon in ("fi", "q"):
+                  rl = s.post("https://www.google.com/recaptcha/api2/reload", params={"k": KEY},
+                              data={"v": v, "reason": razon, "c": reto, "k": KEY, "co": co, "sa": "", "hl": "en"},
+                              headers={"Referer": "https://www.google.com/recaptcha/api2/anchor",
+                                       "Origin": "https://www.google.com"}, timeout=30)
+                  mt = re.search(r'rresp",\s*"([^"]*)"', rl.text)
+                  token = mt.group(1) if mt else ""
+                  if not token:
+                      aviso("reload %s/%s: sin token (%s)" % (tam, razon, re.sub(r"\s+", " ", rl.text)[:120]))
+                      continue
+                  vr = s.post("https://www.google.com/recaptcha/api/siteverify",
+                              data={"secret": SECRET, "response": token, "remoteip": ""}, timeout=30)
+                  aviso("reload %s/%s -> token=%s car. · siteverify=%s"
+                        % (tam, razon, len(token), re.sub(r"\s+", " ", vr.text)[:300]))
+          PYDIAG
       - name: Guardar en la rama
         if: always()
         shell: bash
