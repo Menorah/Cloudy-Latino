@@ -256,16 +256,19 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        val getResp = runCatching {
+        val intentoGet = runCatching {
             app.get(
                 url,
                 referer = referer ?: "${HDFullAuthHelper.DEFAULT_MAIN_URL}/",
                 headers = mapOf("User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT),
                 timeout = 16L,
             )
-        }.getOrNull()
+        }
+        val getResp = intentoGet.getOrNull()
         if (getResp == null || !getResp.isSuccessful || getResp.text.isBlank()) {
-            HDFullLog.w("$name: la página del reproductor no cargó ($url)")
+            val detalle = intentoGet.exceptionOrNull()?.let { "${it::class.java.simpleName}: ${it.message}" }
+                ?: "HTTP ${getResp?.code ?: "?"}"
+            HDFullLog.w("$name: la página del reproductor no cargó ($url) → $detalle")
             loadExtractor(url, referer, subtitleCallback, callback)
             return
         }
