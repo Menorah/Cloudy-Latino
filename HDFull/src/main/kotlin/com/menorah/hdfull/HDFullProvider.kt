@@ -729,7 +729,9 @@ class HDFullProvider(
             }
         }
 
+        var captchaOfrecido = false
         if (sinCaptcha.isEmpty() && pendientesCaptcha.isNotEmpty()) {
+            captchaOfrecido = true
             resolverCaptchaAMano(pendientesCaptcha, targetUrl, emitir)
         }
 
@@ -745,7 +747,7 @@ class HDFullProvider(
             }
         }
 
-        if (!emitted.get() && pendientesCaptcha.isNotEmpty()) {
+        if (!emitted.get() && !captchaOfrecido && pendientesCaptcha.isNotEmpty()) {
             resolverCaptchaAMano(pendientesCaptcha, targetUrl, emitir)
         }
 
@@ -771,7 +773,9 @@ class HDFullProvider(
             HDFullLog.w("captcha manual: no se pudo acceder a la actividad de la app")
             return
         }
-        for (mirror in espejos.take(2)) {
+        // PowVideo primero: es el que reproduce en el navegador con este episodio.
+        val orden = espejos.sortedBy { if ("powwideo" in it.embedUrl || "powvideo" in it.embedUrl) 0 else 1 }
+        for (mirror in orden.take(2)) {
             val desde = System.currentTimeMillis()
             val fuentes = HDFullCaptchaManual.resolver(mirror.embedUrl, pageReferer)
             HDFullLog.d(

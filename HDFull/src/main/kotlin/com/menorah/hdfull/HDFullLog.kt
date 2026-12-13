@@ -31,7 +31,7 @@ internal object HDFullLog {
     const val TAG = "HDFull"
 
     /** Versión del plugin: aparece en la cabecera para saber qué build generó el registro. */
-    const val PLUGIN_VERSION = 14
+    const val PLUGIN_VERSION = 15
 
     private const val NOMBRE = "hdfull.log"
 

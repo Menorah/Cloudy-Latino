@@ -65,6 +65,17 @@ internal object HDFullCaptchaManual {
         })()
     """
 
+    /** El captcha no se pinta solo: lo dispara la publicidad o un toque. Se llama a mano. */
+    private const val SCRIPT_CAPTCHA = """
+        (function(){
+            try {
+                if (typeof letgo === 'function') { letgo(); return 'letgo'; }
+                if (typeof delayGo === 'function') { delayGo(300); return 'delayGo'; }
+            } catch (e) {}
+            return '';
+        })()
+    """
+
     private const val SCRIPT_HTML = """
         (function(){ try { return document.documentElement.outerHTML } catch (e) { return '' } })()
     """
@@ -112,6 +123,8 @@ internal object HDFullCaptchaManual {
         val handler = Handler(Looper.getMainLooper())
         val web = crearWebView(actividad, fin)
 
+        val medidas = actividad.resources.displayMetrics
+        val alto = (medidas.heightPixels * 0.68f).toInt()
         val contenedor = FrameLayout(actividad).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -121,7 +134,7 @@ internal object HDFullCaptchaManual {
                 web,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    alto,
                 ),
             )
         }
@@ -139,8 +152,11 @@ internal object HDFullCaptchaManual {
                 fin.complete(emptyList())
             }
             .create()
+        dialogo.setCancelable(false)
+        dialogo.setCanceledOnTouchOutside(false)
         dialogo.setOnDismissListener {
             if (!fin.isCompleted) {
+                HDFullLog.w("captcha manual: el diálogo se cerró desde fuera")
                 cancelado = true
                 fin.complete(emptyList())
             }
@@ -149,7 +165,6 @@ internal object HDFullCaptchaManual {
         HDFullLog.i("captcha manual: se abre el reproductor para resolverlo a mano ($embedUrl)")
         runCatching {
             dialogo.show()
-            val medidas = actividad.resources.displayMetrics
             dialogo.window?.setLayout(
                 (medidas.widthPixels * 0.95f).toInt(),
                 (medidas.heightPixels * 0.85f).toInt(),
@@ -163,6 +178,7 @@ internal object HDFullCaptchaManual {
             override fun run() {
                 if (fin.isCompleted) return
                 runCatching { web.evaluateJavascript(SCRIPT_LIMPIAR, null) }
+                runCatching { web.evaluateJavascript(SCRIPT_CAPTCHA, null) }
                 runCatching {
                     web.evaluateJavascript(SCRIPT_HTML) { crudo ->
                         if (fin.isCompleted || crudo.isNullOrBlank() || crudo == "null") return@evaluateJavascript
@@ -252,7 +268,20 @@ internal object HDFullCaptchaManual {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                HDFullLog.d("captcha manual: página cargada ($url)")
                 runCatching { view.evaluateJavascript(SCRIPT_LIMPIAR, null) }
+                // El captcha aparece cuando la página lo decide; se adelanta.
+                for (espera in longArrayOf(300L, 1_500L, 4_000L)) {
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        runCatching {
+                            view.evaluateJavascript(SCRIPT_CAPTCHA) {
+                                if (!it.isNullOrBlank() && it != "\"\"") {
+                                    HDFullLog.d("captcha manual: captcha pedido con $it")
+                                }
+                            }
+                        }
+                    }, espera)
+                }
             }
         }
         return web
