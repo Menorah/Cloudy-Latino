@@ -429,4 +429,14 @@ class HDFullTests {
         assertEquals("", form.fields["token"])
         assertTrue(HDFullHostParsers.esFormularioDeReproductor(form))
     }
+
+    @Test
+    fun `builds the aShellYou command that dumps logcat and the plugin log to Downloads`() {
+        val comando = HDFullLog.comandoAShellYou()
+        assertTrue(comando.contains("logcat -d"))
+        assertTrue(comando.contains("-s HDFull:V"))
+        assertTrue(comando.contains("/storage/emulated/0/Download/hdfull-logcat.txt"))
+        assertTrue(comando.contains("/storage/emulated/0/Download/hdfull.log"))
+        assertTrue(HDFullLog.rutaRegistro().contains("hdfull.log"))
+    }
 }

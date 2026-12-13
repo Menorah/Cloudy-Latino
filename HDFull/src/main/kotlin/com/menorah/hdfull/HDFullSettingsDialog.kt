@@ -3,6 +3,8 @@ package com.menorah.hdfull
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -489,6 +491,36 @@ internal object HDFullSettingsDialog {
             val closeBtn = pillButton(activity, "Cerrar", Color.parseColor("#334155")).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
+            // Diagnóstico: copiar el comando que captura el registro con aShellYou + Shizuku
+            val diagLabel = fieldLabel(activity, "Diagnóstico: capturar el registro con aShellYou", topDp = 12)
+            val diagRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = topMargin(activity, 6)
+            }
+            val copyCmdBtn = pillButton(activity, "Copiar comando aShellYou", Color.parseColor("#232A38")).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(activity, 6)
+                }
+            }
+            val copyPathBtn = pillButton(activity, "Copiar ruta del registro", Color.parseColor("#232A38")).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            diagRow.addView(copyCmdBtn)
+            diagRow.addView(copyPathBtn)
+
+            copyCmdBtn.setOnClickListener {
+                copiarAlPortapapeles(activity, HDFullLog.comandoAShellYou())
+                Toast.makeText(
+                    activity,
+                    "Comando copiado. Pégalo en aShellYou (Shizuku) y compárteme hdfull-logcat.txt de Descargas.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            copyPathBtn.setOnClickListener {
+                copiarAlPortapapeles(activity, HDFullLog.rutaRegistro())
+                Toast.makeText(activity, "Ruta del registro copiada", Toast.LENGTH_SHORT).show()
+            }
+
             footerRow.addView(savePrefsBtn)
             footerRow.addView(logoutBtn)
             footerRow.addView(closeBtn)
@@ -595,6 +627,8 @@ internal object HDFullSettingsDialog {
             card.addView(domainLabel)
             card.addView(domainRow)
             card.addView(primaryRow)
+            card.addView(diagLabel)
+            card.addView(diagRow)
             card.addView(footerRow)
 
             wrapper.addView(card)
@@ -747,6 +781,13 @@ internal object HDFullSettingsDialog {
         }
         webDialog.show()
         webView.loadUrl("$baseUrl/login")
+    }
+
+    private fun copiarAlPortapapeles(context: Context, texto: String) {
+        runCatching {
+            val gestor = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            gestor.setPrimaryClip(ClipData.newPlainText("HDFull", texto))
+        }
     }
 
     private fun fieldLabel(context: Context, text: String, topDp: Int): TextView = TextView(context).apply {

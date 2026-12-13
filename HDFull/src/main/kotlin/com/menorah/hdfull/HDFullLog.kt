@@ -31,7 +31,7 @@ internal object HDFullLog {
     const val TAG = "HDFull"
 
     /** Versión del plugin: aparece en la cabecera para saber qué build generó el registro. */
-    const val PLUGIN_VERSION = 5
+    const val PLUGIN_VERSION = 6
 
     private const val NOMBRE = "hdfull.log"
 
@@ -139,6 +139,19 @@ internal object HDFullLog {
         )
         escribeTexto("${formato.format(Date())} $nivel $mensaje\n")
     }
+
+    /** Ruta legible del registro, para pegarla en el gestor de archivos. */
+    fun rutaRegistro(): String = "/storage/emulated/0/Download/$NOMBRE (o Descargas/$NOMBRE)"
+
+    /**
+     * Comando listo para pegar en aShellYou con Shizuku (o en `adb shell`): vuelca las
+     * líneas de la extensión a un fichero de Descargas. Sirve aunque el plugin no pueda
+     * escribir el suyo propio.
+     */
+    fun comandoAShellYou(): String =
+        "logcat -c; logcat -d -v time -s HDFull:V AndroidRuntime:E > /storage/emulated/0/Download/hdfull-logcat.txt; " +
+            "echo '\n--- hdfull.log ---' >> /storage/emulated/0/Download/hdfull-logcat.txt; " +
+            "cat /storage/emulated/0/Download/$NOMBRE >> /storage/emulated/0/Download/hdfull-logcat.txt"
 
     fun d(mensaje: String) = escribe('D', mensaje)
     fun i(mensaje: String) = escribe('I', mensaje)
