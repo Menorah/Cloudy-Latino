@@ -30,36 +30,55 @@ jobs:
         if: always()
         shell: bash
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          KEY="6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7"
-          CO=$(python3 -c "import base64;print(base64.b64encode('https://powwideo.org:443'.encode()).decode().replace('=','.'))")
-          echo "::notice::co=$CO"
+          pip install --quiet requests
+          python3 - <<'PYDIAG'
+          import base64, re, requests
 
-          CODE_RENDER=$(curl -s -A "$UA" -o /tmp/apijs_render -w "%{http_code}" "https://www.google.com/recaptcha/api.js?render=$KEY")
-          echo "::notice::api.js?render=KEY -> HTTP $CODE_RENDER ($(wc -c </tmp/apijs_render) B)"
-          CODE_PLANO=$(curl -s -A "$UA" -o /tmp/apijs -w "%{http_code}" "https://www.google.com/recaptcha/api.js?hl=en")
-          echo "::notice::api.js?hl=en -> HTTP $CODE_PLANO ($(wc -c </tmp/apijs) B)"
-          V=$(grep -o 'releases/[^/]*/' /tmp/apijs | head -1 | cut -d/ -f2)
-          echo "::notice::version v=$V"
+          KEY = "6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7"
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          s = requests.Session()
+          s.headers.update({"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"})
+          s.cookies.set("CONSENT", "YES+cb", domain=".google.com")
 
-          for TAM in normal invisible; do
-            curl -s -A "$UA" -c /tmp/ck -b /tmp/ck -o /tmp/anchor_$TAM.html -w "%{http_code}" \
-              "https://www.google.com/recaptcha/api2/anchor?ar=1&hl=en&size=$TAM&cb=cs3&k=$KEY&co=$CO&v=$V" > /tmp/code_anchor_$TAM
-            C=$(python3 - "$TAM" <<'PYC'
-          import re,sys,pathlib
-          t=pathlib.Path('/tmp/anchor_'+sys.argv[1]+'.html').read_text(errors='replace')
-          m=re.search(r'id="recaptcha-token" value="([^"]+)"', t)
-          print(m.group(1) if m else '')
-          PYC
-          )
-            echo "::notice::anchor size=$TAM -> HTTP $(cat /tmp/code_anchor_$TAM) · reto=${#C} car."
-            if [ -n "$C" ]; then
-              RESP=$(curl -s -A "$UA" -c /tmp/ck -b /tmp/ck -X POST "https://www.google.com/recaptcha/api2/reload?k=$KEY" \
-                --data-urlencode "v=$V" --data-urlencode "c=$C" --data-urlencode "k=$KEY" \
-                --data-urlencode "co=$CO" --data-urlencode "sa=" --data-urlencode "reason=q" | head -c 700)
-              echo "::notice::reload size=$TAM -> $RESP"
-            fi
-          done
+          def aviso(t):
+              print("::notice::" + str(t).replace("%", "%25").replace("\n", " ")[:900])
+
+          r = s.get("https://www.google.com/recaptcha/api.js?render=" + KEY, timeout=30)
+          aviso("api.js?render -> HTTP %s (%s B)" % (r.status_code, len(r.text)))
+          r2 = s.get("https://www.google.com/recaptcha/api.js?hl=en", timeout=30)
+          m = re.search(r"releases/([^/]+)/", r2.text)
+          v = m.group(1) if m else ""
+          aviso("api.js?hl=en -> HTTP %s, v=%s" % (r2.status_code, v))
+
+          co = base64.b64encode(b"https://powwideo.org:443").decode().replace("=", ".")
+          for tam in ("normal", "invisible"):
+              r3 = s.get(
+                  "https://www.google.com/recaptcha/api2/anchor",
+                  params={"ar": "1", "hl": "en", "size": tam, "cb": "cs3",
+                          "k": KEY, "co": co, "v": v},
+                  headers={"Referer": "https://powwideo.org/"}, timeout=30)
+              m3 = re.search(r'id="recaptcha-token" value="([^"]+)"', r3.text)
+              reto = m3.group(1) if m3 else ""
+              aviso("anchor %s -> HTTP %s, reto=%s" % (tam, r3.status_code, len(reto)))
+              if not reto:
+                  continue
+              for razon in ("q", "fi"):
+                  r4 = s.post(
+                      "https://www.google.com/recaptcha/api2/reload",
+                      params={"k": KEY},
+                      data={"v": v, "reason": razon, "c": reto, "k": KEY,
+                            "co": co, "sa": "", "hl": "en"},
+                      headers={"Referer": "https://www.google.com/recaptcha/api2/anchor",
+                               "Origin": "https://www.google.com",
+                               "Content-Type": "application/x-www-form-urlencoded"},
+                      timeout=30)
+                  cuerpo = re.sub(r"\s+", " ", r4.text)
+                  mt = re.search(r'rresp",\s*"([^"]*)"', r4.text)
+                  token = mt.group(1) if mt else ""
+                  aviso("reload %s reason=%s -> HTTP %s, token=%s car., cuerpo=%s"
+                        % (tam, razon, r4.status_code, len(token), cuerpo[:600]))
+          PYDIAG
       - name: Probar el POST del reproductor
         if: always()
         shell: bash
