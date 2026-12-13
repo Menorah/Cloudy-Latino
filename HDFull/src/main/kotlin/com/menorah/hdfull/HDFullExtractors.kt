@@ -32,6 +32,16 @@ internal data class HDFullParsedSource(
     val isM3u8: Boolean = false,
 )
 
+/** Primer trozo legible de una respuesta, para diagnosticar desde el registro. */
+internal fun extractoRespuesta(html: String, maximo: Int = 700): String {
+    val sinScripts = html.replace(Regex("""(?is)<script.*?</script>"""), " ")
+        .replace(Regex("""(?is)<style.*?</style>"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    val base = sinScripts.ifBlank { html.replace(Regex("""\s+"""), " ") }
+    return if (base.length <= maximo) base else base.take(maximo) + "…"
+}
+
 internal object HDFullHostParsers {
     private val SITEKEY_REGEX = Regex("""sitekey\s*:\s*['"]([A-Za-z0-9_-]{20,})['"]""")
     private val SOURCE_PAIR_REGEX = Regex(
@@ -280,6 +290,9 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
             getCaptchaToken(resolvedUrl, siteKey, "$baseHost/")
         }.getOrNull().orEmpty()
         HDFullLog.d("$name: página OK (${getResp.text.length} B) · token=${captchaToken.length} car.")
+        if (captchaToken.isEmpty()) {
+            HDFullLog.d("$name: sin token; extracto de la página → ${extractoRespuesta(getResp.text, 400)}")
+        }
 
         val headers = mapOf(
             "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
@@ -292,6 +305,8 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         val postUrl = formulario?.action?.takeIf { it.startsWith("http") }
             ?: HDFullHostParsers.resolvePowVideoPostUrl(resolvedUrl, actionReplacement)
         val base = formulario?.fields ?: linkedMapOf("op" to "embed", "token" to "")
+        val origenFormulario = if (formulario == null) "heurística" else "$postUrl campos=${base.keys}"
+        HDFullLog.d("$name: formulario $origenFormulario · sitekey=${siteKey.take(12)}…")
 
         val intentos = listOf(
             "con token" to LinkedHashMap(base).apply {
@@ -322,6 +337,7 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 HDFullHostParsers.esFormularioDeReproductor(siguiente) &&
                 siguiente.fields != campos
             ) {
+                HDFullLog.d("$name: encadenando ${siguiente.action} con ${siguiente.fields.keys}")
                 val cuerpo2 = enviar(siguiente.action, postUrl, headers, siguiente.fields) ?: continue
                 val fuentes2 = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo2)
                 if (fuentes2.isNotEmpty()) {
@@ -329,8 +345,10 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                     emitParsedSources(name, fuentes2, "$baseHost/", headers, callback)
                     return
                 }
+                HDFullLog.d("$name: respuesta [formulario] → ${extractoRespuesta(cuerpo2)}")
             }
             HDFullLog.w("$name: $etiqueta sin fuentes (${cuerpo.length} B)")
+            HDFullLog.d("$name: respuesta [$etiqueta] → ${extractoRespuesta(cuerpo)}")
         }
 
         HDFullLog.w("$name: no se pudo extraer; se prueban los extractores de la app")

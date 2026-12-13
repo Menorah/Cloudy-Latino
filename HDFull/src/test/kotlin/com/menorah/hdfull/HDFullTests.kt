@@ -439,4 +439,17 @@ class HDFullTests {
         assertTrue(comando.contains("/storage/emulated/0/Download/hdfull.log"))
         assertTrue(HDFullLog.rutaRegistro().contains("hdfull.log"))
     }
+
+    @Test
+    fun `builds a short readable excerpt of a player response for the log`() {
+        val html = """
+            <html><head><script>var secreto = 1;</script></head>
+            <body><form method="POST" action="https://powwideo.org/x"><input name="op" value="embed"></form></body></html>
+        """.trimIndent()
+
+        val extracto = extractoRespuesta(html, 60)
+        assertFalse(extracto.contains("secreto"))
+        assertTrue(extracto.contains("form"))
+        assertTrue(extracto.length <= 61)
+    }
 }
