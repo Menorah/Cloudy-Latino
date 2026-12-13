@@ -11,24 +11,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Intentar la descarga
+      - name: Descargar el zip
         shell: bash
         run: |
+          set -e
           mkdir -p tools
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          for u in \
-            "https://tmpfiles.org/dl/wmAvSnILdhXm/hdfull.zip" \
-            "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip" \
-            "https://tmpfiles.org/dl/wmAvSnILdhXm"; do
-            rm -f /tmp/f.zip
-            code=$(curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 300 -o /tmp/f.zip -w '%{http_code}' "$u" || echo "000")
-            echo "::warning::TRY $u http=$code size=$(stat -c%s /tmp/f.zip 2>/dev/null || echo 0) tipo=$(file -b /tmp/f.zip 2>/dev/null)"
-            if unzip -tq /tmp/f.zip >/dev/null 2>&1; then
-              cp /tmp/f.zip tools/hdfull.zip
-              echo "::notice::DESCARGA OK desde $u"
-            fi
-          done
-          ls -l tools || true
+          curl -sSL -A "$UA" --max-time 60 -o /tmp/p.html "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip"
+          # El boton real lleva un prefijo firmado: /dl/<epoch>.<token>/<id>/<fichero>
+          URL=$(grep -o 'https://tmpfiles.org/dl/[^"]*hdfull\.zip' /tmp/p.html | head -1)
+          echo "::notice::enlace de descarga: $URL"
+          test -n "$URL"
+          curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 300 -o tools/hdfull.zip "$URL"
+          ls -l tools/hdfull.zip
+          unzip -tq tools/hdfull.zip
+          unzip -l tools/hdfull.zip | head -60
       - name: Inspeccionar la pagina
         if: always()
         shell: bash
