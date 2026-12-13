@@ -1,4 +1,4 @@
-name: Traer archivos del usuario (zip)
+name: Traer archivos del usuario (zip) y probar captcha
 on:
   push:
     paths:
@@ -14,35 +14,67 @@ jobs:
       - name: Descargar el zip
         shell: bash
         run: |
-          set -e
           mkdir -p tools
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          curl -sSL -A "$UA" --max-time 60 -o /tmp/p.html "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip"
-          # El boton real lleva un prefijo firmado: /dl/<epoch>.<token>/<id>/<fichero>
-          URL=$(grep -o 'https://tmpfiles.org/dl/[^"]*hdfull\.zip' /tmp/p.html | head -1)
+          curl -sSL -A "$UA" --max-time 60 -o /tmp/p.html "https://tmpfiles.org/waAbSXDfnGQH/series.zip"
+          URL=$(grep -o 'https://tmpfiles.org/dl/[^"]*series\.zip' /tmp/p.html | head -1)
           echo "::notice::enlace de descarga: $URL"
           test -n "$URL"
-          curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 300 -o tools/hdfull.zip "$URL"
-          ls -l tools/hdfull.zip
-          unzip -tq tools/hdfull.zip
-          unzip -l tools/hdfull.zip | head -60
-      - name: Inspeccionar la pagina
+          curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 600 -o tools/series.zip "$URL"
+          ls -l tools/series.zip
+          unzip -l tools/series.zip | head -40
+          mkdir -p /tmp/series && unzip -q -o tools/series.zip -d /tmp/series || true
+          du -sh /tmp/series
+          find /tmp/series -name "*.html" | head -40
+      - name: Probar el captcha de reCAPTCHA v2
         if: always()
         shell: bash
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          curl -sSL -A "$UA" --max-time 60 -o /tmp/p.html "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip" || true
-          python3 - <<'PYDIAG'
-          import re, pathlib
-          crudo = pathlib.Path('/tmp/p.html').read_text(errors='replace')
-          texto = re.sub(r'<script.*?</script>', ' ', crudo, flags=re.S)
-          texto = re.sub(r'<style.*?</style>', ' ', texto, flags=re.S)
-          texto = re.sub(r'<[^>]+>', ' ', texto)
-          texto = re.sub(r'\s+', ' ', texto).strip()
-          print('::error::PAGINA: ' + texto[:800])
-          enlaces = re.findall(r'href="([^"]+)"', crudo)
-          print('::error::ENLACES: ' + ' | '.join(enlaces[:20]))
-          PYDIAG
+          KEY="6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7"
+          CO=$(python3 -c "import base64;print(base64.b64encode('https://powwideo.org:443'.encode()).decode().replace('=','.'))")
+          echo "::notice::co=$CO"
+
+          CODE_RENDER=$(curl -s -A "$UA" -o /tmp/apijs_render -w "%{http_code}" "https://www.google.com/recaptcha/api.js?render=$KEY")
+          echo "::notice::api.js?render=KEY -> HTTP $CODE_RENDER ($(wc -c </tmp/apijs_render) B)"
+          CODE_PLANO=$(curl -s -A "$UA" -o /tmp/apijs -w "%{http_code}" "https://www.google.com/recaptcha/api.js?hl=en")
+          echo "::notice::api.js?hl=en -> HTTP $CODE_PLANO ($(wc -c </tmp/apijs) B)"
+          V=$(grep -o 'releases/[^/]*/' /tmp/apijs | head -1 | cut -d/ -f2)
+          echo "::notice::version v=$V"
+
+          for TAM in normal invisible; do
+            curl -s -A "$UA" -c /tmp/ck -b /tmp/ck -o /tmp/anchor_$TAM.html -w "%{http_code}" \
+              "https://www.google.com/recaptcha/api2/anchor?ar=1&hl=en&size=$TAM&cb=cs3&k=$KEY&co=$CO&v=$V" > /tmp/code_anchor_$TAM
+            C=$(python3 - "$TAM" <<'PYC'
+          import re,sys,pathlib
+          t=pathlib.Path('/tmp/anchor_'+sys.argv[1]+'.html').read_text(errors='replace')
+          m=re.search(r'id="recaptcha-token" value="([^"]+)"', t)
+          print(m.group(1) if m else '')
+          PYC
+          )
+            echo "::notice::anchor size=$TAM -> HTTP $(cat /tmp/code_anchor_$TAM) · reto=${#C} car."
+            if [ -n "$C" ]; then
+              RESP=$(curl -s -A "$UA" -c /tmp/ck -b /tmp/ck -X POST "https://www.google.com/recaptcha/api2/reload?k=$KEY" \
+                --data-urlencode "v=$V" --data-urlencode "c=$C" --data-urlencode "k=$KEY" \
+                --data-urlencode "co=$CO" --data-urlencode "sa=" --data-urlencode "reason=q" | head -c 700)
+              echo "::notice::reload size=$TAM -> $RESP"
+            fi
+          done
+      - name: Probar el POST del reproductor
+        if: always()
+        shell: bash
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          for U in "https://powwideo.org/embed-3dhkso0ah7eh-920x560.html" "https://straemplay.org/embed-kj4hviw01gy1-920x560.html"; do
+            CODE=$(curl -s -A "$UA" -o /tmp/emb.html -w "%{http_code}" "$U")
+            echo "::notice::GET $U -> HTTP $CODE ($(wc -c </tmp/emb.html) B)"
+            KEY=$(grep -o "sitekey: '[^']*'" /tmp/emb.html | head -1 | cut -d"'" -f2)
+            echo "::notice::sitekey=$KEY"
+            for OP in embed download1 download2; do
+              R=$(curl -s -A "$UA" -e "$U" -X POST "$U" --data "op=$OP&token=" | head -c 300 | tr -d '\n')
+              echo "::notice::POST $OP -> $R"
+            done
+          done
       - name: Guardar en la rama
         if: always()
         shell: bash
@@ -50,5 +82,5 @@ jobs:
           git config user.name "arenabot"
           git config user.email "arenabot@users.noreply.github.com"
           git add -A tools traer-zip || true
-          git commit -m "Archivos del usuario para analizar (hdfull.zip)" || true
+          git commit -m "Archivos del usuario para analizar (series.zip)" || true
           git push || true
