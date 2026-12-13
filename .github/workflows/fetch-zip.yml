@@ -11,33 +11,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Descargar el zip
+      - name: Intentar la descarga
         shell: bash
         run: |
-          set -x
           mkdir -p tools
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          ok=0
           for u in \
             "https://tmpfiles.org/dl/wmAvSnILdhXm/hdfull.zip" \
             "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip" \
-            "https://tmpfiles.org/download/wmAvSnILdhXm/hdfull.zip"; do
+            "https://tmpfiles.org/dl/wmAvSnILdhXm"; do
             rm -f /tmp/f.zip
             code=$(curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 300 -o /tmp/f.zip -w '%{http_code}' "$u" || echo "000")
-            size=$(stat -c%s /tmp/f.zip 2>/dev/null || echo 0)
-            cabecera=$(head -c 160 /tmp/f.zip 2>/dev/null | tr -d '\r' | tr '\n' ' ')
-            echo "::warning::$u http=$code size=$size head=$cabecera"
+            echo "::warning::TRY $u http=$code size=$(stat -c%s /tmp/f.zip 2>/dev/null || echo 0) tipo=$(file -b /tmp/f.zip 2>/dev/null)"
             if unzip -tq /tmp/f.zip >/dev/null 2>&1; then
               cp /tmp/f.zip tools/hdfull.zip
-              echo "::notice::DESCARGA OK desde $u ($size B)"
-              ok=1
-              break
+              echo "::notice::DESCARGA OK desde $u"
             fi
           done
           ls -l tools || true
-          if [ "$ok" != "1" ]; then echo "::error::No se pudo descargar un zip valido"; exit 1; fi
-          unzip -l tools/hdfull.zip | head -60
-      - name: Ver que dice la pagina
+      - name: Inspeccionar la pagina
+        if: always()
         shell: bash
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -49,20 +42,16 @@ jobs:
           texto = re.sub(r'<style.*?</style>', ' ', texto, flags=re.S)
           texto = re.sub(r'<[^>]+>', ' ', texto)
           texto = re.sub(r'\s+', ' ', texto).strip()
-          print('::error::PAGINA: ' + texto[:900])
+          print('::error::PAGINA: ' + texto[:800])
           enlaces = re.findall(r'href="([^"]+)"', crudo)
-          print('::error::ENLACES: ' + ' | '.join(enlaces[:25]))
+          print('::error::ENLACES: ' + ' | '.join(enlaces[:20]))
           PYDIAG
-          # variantes de descarga
-          for u in "https://tmpfiles.org/dl/wmAvSnILdhXm" "https://tmpfiles.org/api/v1/file/wmAvSnILdhXm"; do
-            code=$(curl -sSL -A "$UA" --max-time 120 -o /tmp/v.bin -w '%{http_code}' "$u" || echo 000)
-            echo "::warning::VAR $u http=$code size=$(stat -c%s /tmp/v.bin 2>/dev/null || echo 0) tipo=$(file -b /tmp/v.bin 2>/dev/null)"
-          done
       - name: Guardar en la rama
+        if: always()
         shell: bash
         run: |
           git config user.name "arenabot"
           git config user.email "arenabot@users.noreply.github.com"
-          git add -A tools
+          git add -A tools traer-zip || true
           git commit -m "Archivos del usuario para analizar (hdfull.zip)" || true
-          git push
+          git push || true
