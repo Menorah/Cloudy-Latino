@@ -79,21 +79,84 @@ jobs:
                   aviso("reload %s reason=%s -> HTTP %s, token=%s car., cuerpo=%s"
                         % (tam, razon, r4.status_code, len(token), cuerpo[:600]))
           PYDIAG
-      - name: Probar el POST del reproductor
+      - name: Probar los reproductores desde el runner
         if: always()
         shell: bash
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          for U in "https://powwideo.org/embed-3dhkso0ah7eh-920x560.html" "https://straemplay.org/embed-kj4hviw01gy1-920x560.html"; do
-            CODE=$(curl -s -A "$UA" -o /tmp/emb.html -w "%{http_code}" "$U")
-            echo "::notice::GET $U -> HTTP $CODE ($(wc -c </tmp/emb.html) B)"
-            KEY=$(grep -o "sitekey: '[^']*'" /tmp/emb.html | head -1 | cut -d"'" -f2)
-            echo "::notice::sitekey=$KEY"
-            for OP in embed download1 download2; do
-              R=$(curl -s -A "$UA" -e "$U" -X POST "$U" --data "op=$OP&token=" | head -c 300 | tr -d '\n')
-              echo "::notice::POST $OP -> $R"
-            done
-          done
+          pip install --quiet requests
+          python3 - <<'PYDIAG'
+          import base64, re, requests
+
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          CLAVES = {"powvideo": "6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7",
+                    "streamplay": "6LfwW48UAAAAAK1wS0nQz1yQqZk0lsd9lmSs1P2V"}
+
+          def aviso(t):
+              print("::notice::" + str(t).replace("%", "%25").replace("\n", " ")[:800])
+
+          nav = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                 "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+                 "Upgrade-Insecure-Requests": "1"}
+
+          candidatos = [
+              ("powwideo", "https://powwideo.org/embed-ox8ijk0isah5-920x560.html"),
+              ("powvideo", "https://powvideo.org/embed-ox8ijk0isah5-920x560.html"),
+              ("streamplay", "https://straemplay.org/embed-kj4hviw01gy1-920x560.html"),
+              ("streamplay2", "https://streamplay.to/embed-kj4hviw01gy1-920x560.html"),
+          ]
+
+          for nombre, url in candidatos:
+              s = requests.Session()
+              s.headers.update(nav)
+              try:
+                  r = s.get(url, timeout=30, allow_redirects=True)
+              except Exception as e:
+                  aviso("%s: error %s" % (nombre, e)); continue
+              galletas = sorted(s.cookies.keys())
+              aviso("%s GET -> HTTP %s, %s B, cookies=%s, final=%s"
+                    % (nombre, r.status_code, len(r.text), galletas, r.url))
+              if r.status_code != 200:
+                  aviso("%s cuerpo: %s" % (nombre, re.sub(r"\s+", " ", r.text)[:200]))
+                  continue
+              m = re.search(r"sitekey: '([^']+)'", r.text)
+              clave = m.group(1) if m else ""
+              accion = re.search(r'<form[^>]+action="([^"]+)"', r.text)
+              aviso("%s sitekey=%s form_action=%s" % (nombre, clave, accion.group(1) if accion else "-"))
+              # token
+              s2 = s
+              s2.cookies.set("CONSENT", "YES+cb", domain=".google.com")
+              api = s2.get("https://www.google.com/recaptcha/api.js?hl=en", timeout=30).text
+              mv = re.search(r"releases/([^/]+)/", api)
+              v = mv.group(1) if mv else ""
+              co = base64.b64encode((url.split("/embed")[0] + ":443").encode()).decode().replace("=", ".")
+              an = s2.get("https://www.google.com/recaptcha/api2/anchor",
+                          params={"ar": "1", "hl": "en", "size": "normal", "cb": "cs3",
+                                  "k": clave, "co": co, "v": v},
+                          headers={"Referer": url}, timeout=30)
+              mc = re.search(r'id="recaptcha-token" value="([^"]+)"', an.text)
+              reto = mc.group(1) if mc else ""
+              aviso("%s anchor -> HTTP %s reto=%s v=%s" % (nombre, an.status_code, len(reto), v))
+              if not reto:
+                  continue
+              rl = s2.post("https://www.google.com/recaptcha/api2/reload", params={"k": clave},
+                           data={"v": v, "reason": "fi", "c": reto, "k": clave, "co": co, "sa": "", "hl": "en"},
+                           headers={"Referer": "https://www.google.com/recaptcha/api2/anchor",
+                                    "Origin": "https://www.google.com"}, timeout=30)
+              mt = re.search(r'rresp",\s*"([^"]*)"', rl.text)
+              token = mt.group(1) if mt else ""
+              aviso("%s reload -> token=%s car." % (nombre, len(token)))
+              if not token:
+                  continue
+              base = url.split("/embed")[0]
+              codigo = re.search(r"embed-(\w+)", url)
+              codigo = codigo.group(1) if codigo else ""
+              for ruta in ("/video-%s-920x560.html" % codigo, "/player-%s-488x286.html" % codigo, url.replace("/embed-", "/video-")):
+                  pr = s.post(base + ruta, data={"op": "embed", "token": token}, headers={"Referer": url},
+                              timeout=30, allow_redirects=True)
+                  cuerpo = re.sub(r"\s+", " ", pr.text)
+                  aviso("%s POST %s -> HTTP %s, %s B, %s" % (nombre, ruta, pr.status_code, len(pr.text), cuerpo[:220]))
+          PYDIAG
       - name: Guardar en la rama
         if: always()
         shell: bash
