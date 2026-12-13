@@ -712,23 +712,41 @@ class HDFullProvider(
         // se atienden los primeros (Latino primero) y el resto se deja para otra pasada.
         val conCaptcha = setOf("powwideo", "powvideo", "streamplay", "straemplay")
         val esConCaptcha = { url: String -> conCaptcha.any { it in url.lowercase(Locale.ROOT) } }
-        val seleccion = mirrors.filterNot { esConCaptcha(it.embedUrl) } +
-            mirrors.filter { esConCaptcha(it.embedUrl) }.take(3)
+        val sinCaptcha = mirrors.filterNot { esConCaptcha(it.embedUrl) }
+        val conCaptcha = mirrors.filter { esConCaptcha(it.embedUrl) }
+        val seleccion = sinCaptcha + conCaptcha.take(3)
         HDFullLog.d("loadLinks: se intentan ${seleccion.size} de ${mirrors.size} espejo(s)")
-        seleccion.amap { mirror ->
-            HDFullExtractorDispatcher.extractMirror(
-                mirror = mirror,
-                pageReferer = targetUrl,
-                deadlineMs = deadlineMs,
-                subtitleCallback = safeSubCallback,
-            ) { link ->
-                if (seen.add("${link.url}|${link.name}")) {
-                    synchronized(lock) {
-                        emitted.set(true)
-                        callback(link)
-                    }
+
+        // PowVideo y Streamplay solo entregan el vídeo si una persona resuelve su
+        // reCAPTCHA, así que cuando no hay otras fuentes se abre el reproductor en un
+        // WebView para marcarlo a mano (igual que en el navegador).
+        val emitir: (ExtractorLink) -> Unit = { link ->
+            if (seen.add("${link.url}|${link.name}")) {
+                synchronized(lock) {
+                    emitted.set(true)
+                    callback(link)
                 }
             }
+        }
+
+        if (sinCaptcha.isEmpty() && conCaptcha.isNotEmpty()) {
+            resolverCaptchaAMano(conCaptcha, targetUrl, emitir)
+        }
+
+        if (sinCaptcha.isNotEmpty()) {
+            seleccion.amap { mirror ->
+                HDFullExtractorDispatcher.extractMirror(
+                    mirror = mirror,
+                    pageReferer = targetUrl,
+                    deadlineMs = deadlineMs,
+                    subtitleCallback = safeSubCallback,
+                    callback = emitir,
+                )
+            }
+        }
+
+        if (!emitted.get() && conCaptcha.isNotEmpty()) {
+            resolverCaptchaAMano(conCaptcha, targetUrl, emitir)
         }
 
         if (!emitted.get()) {
@@ -737,5 +755,52 @@ class HDFullProvider(
             HDFullLog.i("loadLinks: enlaces entregados (${seen.size} únicos)")
         }
         return emitted.get()
+    }
+
+    /**
+     * Abre el reproductor en un WebView para que el usuario resuelva su reCAPTCHA y
+     * entrega las fuentes que aparezcan. Se prueban como mucho dos espejos: si el
+     * usuario cierra el diálogo se deja de insistir.
+     */
+    private suspend fun resolverCaptchaAMano(
+        espejos: List<HDFullPlayableMirror>,
+        pageReferer: String,
+        emitir: (ExtractorLink) -> Unit,
+    ) {
+        if (!HDFullCaptchaManual.disponible()) {
+            HDFullLog.w("captcha manual: no se pudo acceder a la actividad de la app")
+            return
+        }
+        for (mirror in espejos.take(2)) {
+            val desde = System.currentTimeMillis()
+            val fuentes = HDFullCaptchaManual.resolver(mirror.embedUrl, pageReferer)
+            HDFullLog.d(
+                "captcha manual: el diálogo estuvo abierto ${(System.currentTimeMillis() - desde) / 1000} s " +
+                    "→ ${fuentes.size} fuente(s)",
+            )
+            if (fuentes.isNotEmpty()) {
+                val nombre = if ("streamplay" in mirror.embedUrl || "straemplay" in mirror.embedUrl) {
+                    "Streamplay"
+                } else {
+                    "PowVideo"
+                }
+                HDFullLog.i("captcha manual: ${fuentes.size} fuente(s) de $nombre (${mirror.embedUrl})")
+                emitParsedSources(
+                    sourceName = nombre,
+                    sources = fuentes,
+                    referer = mirror.embedUrl,
+                    headers = mapOf(
+                        "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
+                        "Referer" to mirror.embedUrl,
+                    ),
+                    callback = emitir,
+                )
+                return
+            }
+            if (HDFullCaptchaManual.cancelado) {
+                HDFullLog.d("captcha manual: cerrado por el usuario")
+                return
+            }
+        }
     }
 }

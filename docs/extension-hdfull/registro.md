@@ -74,3 +74,32 @@ Si hace falta, guarda desde el navegador (con la sesión de HDFull iniciada y
 
 Con esos ficheros se puede reproducir el flujo exacto del sitio (token de
 captcha, formularios intermedios y URL final del vídeo) sin adivinar nada.
+
+## Por qué PowVideo y Streamplay piden intervención (v14)
+
+Los dos reproductores envuelven su formulario en un reCAPTCHA v2 de casilla:
+
+```js
+grecaptcha.render(gcon, { sitekey: '6LfsXx4TAAAA…', callback: t => {
+    $('form [name=token]').val(t); $('form').submit(); } });
+```
+
+Se comprobó en el registro que el token se obtiene sin problema
+(`captcha: token con anchor=normal reason=fi (2937 car.)`), que la página deja
+listas las cookies `f_<código>`, `ref_adbl` y `ref_url`, y que el POST imita una
+navegación real (`Sec-Fetch-*`, `Accept`, `Referer`, `Origin`) — y aun así el
+sitio contesta **«Retry later..»**. Con las claves de prueba de Google se ve que
+un token generado sin resolver el reto pasa `siteverify`, pero esa comprobación
+no vale para claves reales: el sitio rechaza los tokens que no vienen de un reto
+resuelto por una persona. No es un bloqueo por IP (el navegador reproduce a la
+vez que la app falla).
+
+Por eso, cuando el episodio solo tiene espejos de estos dos hosts, la extensión
+abre la propia página del reproductor en un WebView dentro de la app:
+
+- Tú marcas «No soy un robot» y esperas a que cargue el reproductor.
+- El plugin lee las fuentes del DOM ya cargado y las entrega como enlaces.
+- Si cancelas, se deja de insistir con el resto de espejos.
+
+Es la única vía sin saltarse el captcha: es el mismo navegador, con una persona
+delante.
