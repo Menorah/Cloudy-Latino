@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.nicehttp.cookies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -300,6 +301,8 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
             "Referer" to resolvedUrl,
             "Origin" to baseHost,
         )
+        // El reproductor abre sesión al servir la página: hay que devolver sus cookies.
+        val cookiesSitio = getResp.cookies.filterValues { it.isNotBlank() }
 
         // El sitio publica la siguiente petición como <form>; si no aparece, se usa la heurística clásica.
         val formulario = HDFullHostParsers.firstPostForm(getResp.text, resolvedUrl)
@@ -339,7 +342,7 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
 
         for (intento in intentos) {
             val campos = intento.campos
-            val cuerpo = enviar(intento.destino, resolvedUrl, headers, campos) ?: continue
+            val cuerpo = enviar(intento.destino, resolvedUrl, headers, cookiesSitio, campos) ?: continue
             val fuentes = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo)
             if (fuentes.isNotEmpty()) {
                 HDFullLog.i("$name: ${intento.etiqueta} → ${fuentes.size} fuente(s)")
@@ -353,7 +356,13 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 siguiente.fields != campos
             ) {
                 HDFullLog.d("$name: encadenando ${siguiente.action} con ${siguiente.fields.keys}")
-                val cuerpo2 = enviar(siguiente.action, intento.destino, headers, siguiente.fields) ?: continue
+                val cuerpo2 = enviar(
+                    siguiente.action,
+                    intento.destino,
+                    headers,
+                    cookiesSitio,
+                    siguiente.fields,
+                ) ?: continue
                 val fuentes2 = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo2)
                 if (fuentes2.isNotEmpty()) {
                     HDFullLog.i("$name: ${intento.etiqueta} + formulario → ${fuentes2.size} fuente(s)")
@@ -374,6 +383,7 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         destino: String,
         referer: String,
         headers: Map<String, String>,
+        cookies: Map<String, String>,
         campos: Map<String, String>,
     ): String? {
         val resp = runCatching {
@@ -381,6 +391,7 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 destino,
                 referer = referer,
                 headers = headers,
+                cookies = cookies,
                 data = campos,
                 timeout = 16L,
             )

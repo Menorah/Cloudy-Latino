@@ -451,4 +451,13 @@ class HDFullTests {
         assertTrue(extracto.contains("form"))
         assertTrue(extracto.length <= 61)
     }
+
+    @Test
+    fun `reads the recaptcha reload token and detects the null answer`() {
+        val conToken = ")]}'\n[\"rresp\",\"0cAFcWeA7LpYY0Q01NgeXPlUU_EDmwNY3DWcOsbZru4\",null,null,null,null,0]"
+        assertEquals("0cAFcWeA7LpYY0Q01NgeXPlUU_EDmwNY3DWcOsbZru4", tokenDeRecarga(conToken))
+        val sinToken = ")]}'\n[\"rresp\",null,null,null,null,null,0]"
+        assertEquals("", tokenDeRecarga(sinToken))
+        assertEquals("", tokenDeRecarga(""))
+    }
 }
