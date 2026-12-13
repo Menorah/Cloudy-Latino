@@ -344,9 +344,18 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         }
 
         val siteKey = HDFullHostParsers.extractRecaptchaSiteKey(getResp.text) ?: fallbackSiteKey
-        val cookiesSitio = getResp.cookies.filterValues { it.isNotBlank() }
+        // La página deja preparadas dos cookies antes de enviar el formulario:
+        //   ref_adbl=1                     (publicidad bloqueada)
+        //   ref_url=<página que lo incrusta>  (getCalcReferrer())
+        // Sin ellas el servidor responde «Retry later».
+        val deLaPagina = getResp.cookies.filterValues { it.isNotBlank() }
+        val cookiesSitio = LinkedHashMap(deLaPagina).apply {
+            put("ref_adbl", "1")
+            put("ref_url", codificarComoJs(referer ?: resolvedUrl))
+        }
         HDFullLog.d(
-            "$name: página OK (${getResp.text.length} B) · cookies=${cookiesSitio.keys}",
+            "$name: página OK (${getResp.text.length} B) · cookies=${deLaPagina.keys} · " +
+                "ref_url=${cookiesSitio["ref_url"]}",
         )
 
         val token = HDFullCaptcha.token(resolvedUrl, siteKey, "$baseHost/")
@@ -360,6 +369,14 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
             "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
             "Referer" to resolvedUrl,
             "Origin" to baseHost,
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Language" to "es-ES,es;q=0.9,en;q=0.8",
+            "Cache-Control" to "max-age=0",
+            "Upgrade-Insecure-Requests" to "1",
+            "Sec-Fetch-Dest" to "document",
+            "Sec-Fetch-Mode" to "navigate",
+            "Sec-Fetch-Site" to "same-origin",
+            "Sec-Fetch-User" to "?1",
         )
 
         // El JS de la página reescribe la acción del formulario:
@@ -415,6 +432,14 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
 
         HDFullLog.w("$name: no se pudo extraer de $url")
         return false
+    }
+
+    /** Equivale a `encodeURIComponent`, que es lo que usa jQuery.cookie. */
+    private fun codificarComoJs(valor: String): String = buildString {
+        for (c in valor) {
+            val seguro = c.isLetterOrDigit() || c in "-_.!~*'()"
+            if (seguro) append(c) else append("%%%02X".format(c.code))
+        }
     }
 
     private suspend fun enviar(
