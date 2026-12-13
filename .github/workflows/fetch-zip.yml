@@ -16,17 +16,23 @@ jobs:
         run: |
           set -x
           mkdir -p tools
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
           ok=0
-          for u in "https://tmpfiles.org/dl/wmAvSnILdhXm/hdfull.zip" "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip"; do
-            echo "probando $u"
-            rm -f /tmp/hdfull.zip
-            if curl -sSL --max-time 300 -o /tmp/hdfull.zip "$u" && unzip -tq /tmp/hdfull.zip >/dev/null 2>&1; then
-              cp /tmp/hdfull.zip tools/hdfull.zip
-              echo "DESCARGA OK desde $u"
+          for u in \
+            "https://tmpfiles.org/dl/wmAvSnILdhXm/hdfull.zip" \
+            "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip" \
+            "https://tmpfiles.org/download/wmAvSnILdhXm/hdfull.zip"; do
+            rm -f /tmp/f.zip
+            code=$(curl -sSL -A "$UA" -e "https://tmpfiles.org/" --max-time 300 -o /tmp/f.zip -w '%{http_code}' "$u" || echo "000")
+            size=$(stat -c%s /tmp/f.zip 2>/dev/null || echo 0)
+            cabecera=$(head -c 160 /tmp/f.zip 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+            echo "::warning::$u http=$code size=$size head=$cabecera"
+            if unzip -tq /tmp/f.zip >/dev/null 2>&1; then
+              cp /tmp/f.zip tools/hdfull.zip
+              echo "::notice::DESCARGA OK desde $u ($size B)"
               ok=1
               break
             fi
-            echo "fallo con $u ($(stat -c%s /tmp/hdfull.zip 2>/dev/null || echo 0) B)"
           done
           ls -l tools || true
           if [ "$ok" != "1" ]; then echo "::error::No se pudo descargar un zip valido"; exit 1; fi
