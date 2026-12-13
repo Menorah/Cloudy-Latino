@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +44,14 @@ internal object Repelis24CZSession {
     /** Contexto para crear el WebView que resuelve el reto del sitio. */
     private fun contexto(): Context? = appContext
 
+    /**
+     * Resuelve el reto de Cloudflare dentro de la app (WebView propio de
+     * CloudStream, cookies por dominio). El sitio está detrás de Cloudflare y
+     * antes se intentaba resolver a mano con un WebView temporal y `fetch`
+     * inyectado, que es lo que acababa colgado hasta el timeout de 120 s.
+     */
+    private val cfKiller = CloudflareKiller()
+
     @Volatile
     var cookieHeader: String = ""
         private set
@@ -58,6 +67,14 @@ internal object Repelis24CZSession {
         h["Referer"] = referer
         h["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         h["Accept-Language"] = "es-ES,es;q=0.9,en;q=0.8"
+        h["Upgrade-Insecure-Requests"] = "1"
+        h["sec-ch-ua"] = "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\", \"Google Chrome\";v=\"131\""
+        h["sec-ch-ua-mobile"] = "?0"
+        h["sec-ch-ua-platform"] = "\"Windows\""
+        h["Sec-Fetch-Site"] = "none"
+        h["Sec-Fetch-Mode"] = "navigate"
+        h["Sec-Fetch-User"] = "?1"
+        h["Sec-Fetch-Dest"] = "document"
         if (cookieHeader.isNotBlank()) {
             h["Cookie"] = cookieHeader
         }
@@ -66,7 +83,7 @@ internal object Repelis24CZSession {
 
     suspend fun fetchHtml(url: String, referer: String = "${Repelis24CZMarkup.DEFAULT_MAIN_URL}/"): String? {
         val first = runCatching {
-            app.get(url, headers = buildHeaders(referer), timeout = 20L)
+            app.get(url, headers = buildHeaders(referer), interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
         if (first == null) {
             Repelis24CZLog.w("GET $url: sin respuesta de red")
@@ -75,7 +92,7 @@ internal object Repelis24CZSession {
             Repelis24CZLog.d("GET $url -> ${first.code}, ${first.text.length} B, reto=$reto")
             if (first.isSuccessful && !reto) return first.text
         }
-        Repelis24CZLog.i("GET $url: se resuelve con WebView")
+        Repelis24CZLog.i("GET $url: Cloudflare no lo resolvió, se intenta el WebView propio")
         return solveWithWebView(url)
     }
 
@@ -93,7 +110,7 @@ internal object Repelis24CZSession {
         if (cookieHeader.isNotBlank()) headers["Cookie"] = cookieHeader
 
         val first = runCatching {
-            app.post(ajaxUrl, headers = headers, data = params, timeout = 20L)
+            app.post(ajaxUrl, headers = headers, data = params, interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
         if (first != null && first.isSuccessful && !Repelis24CZMarkup.isChallengePage(first.code, first.text)) {
             return first.text
@@ -105,7 +122,7 @@ internal object Repelis24CZSession {
         retryHeaders["user-agent"] = userAgent
         if (cookieHeader.isNotBlank()) retryHeaders["Cookie"] = cookieHeader
         val retry = runCatching {
-            app.post(ajaxUrl, headers = retryHeaders, data = params, timeout = 20L)
+            app.post(ajaxUrl, headers = retryHeaders, data = params, interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
         if (retry != null && retry.isSuccessful && !Repelis24CZMarkup.isChallengePage(retry.code, retry.text)) {
             return retry.text

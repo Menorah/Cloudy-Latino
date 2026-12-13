@@ -30,7 +30,7 @@ internal object Repelis24CZLog {
     const val TAG = "Repelis24CZ"
 
     /** Versión del plugin: se escribe en la cabecera para saber qué build generó el registro. */
-    const val PLUGIN_VERSION = 8
+    const val PLUGIN_VERSION = 9
 
     private const val NOMBRE = "repelis24cz.log"
 
