@@ -353,4 +353,80 @@ class HDFullTests {
         assertEquals("sid:deadbeef,12345", HDFullAuthHelper.extractCsrfToken(csrfHtml))
         assertEquals("Contraseña incorrecta.", HDFullAuthHelper.translateLoginError("invalid_credentials"))
     }
+
+    @Test
+    fun `decrypts a real episode var ad from the site into every streaming mirror`() {
+        // `var ad` real de «Tulsa King» 3x1 (página de episodio de hdfull.org).
+        // Contiene 19 entradas: 15 de streaming y 4 de descarga (Rapidgator).
+        val adReal =
+            "aQswd3IwSDBBR0NDQEJDRjA6MAACfQZ3cnMCMEgwPzA6MHF9cnMwSDADP3h4QkYBenh5c3IwOjB6b3x1MEgwU2FeMDowAQVv" +
+            "encECTBIMHZyRUA+MA06CzB3cjBIMEFHQkZCPkVHMDowAAJ9BndycwIwSDA/MDowcX1yczBIMApxQ3JvAwp0c3lyQDA6MHpv" +
+            "fHUwSDBTYV4wOjABBW96dwQJMEgwdnI/PkY+MA06CzB3cjBIMEFHQkZBPj9GMDowAAJ9BndycwIwSDA/MDowcX1yczBIMAF0" +
+            "RER1b3FCBgh3QzA6MHpvfHUwSDBTYV4wOjABBW96dwQJMEgwdnI/PkY+MA06CzB3cjBIMEFHQkY/Rj5FMDowAAJ9BndycwIw" +
+            "SDA/MDowcX1yczBIMHoKRn1DRkFFdD8DeTA6MHpvfHUwSDBTYV4wOjABBW96dwQJMEgwdnI/PkY+MA06CzB3cjBIMEFHQkY/" +
+            "RkBEMDowAAJ9BndycwIwSDA/MDowcX1yczBIMD9FAHpDfHF5CQpxejA6MHpvfHUwSDBTYV4wOjABBW96dwQJMEgwdnJFQD4w" +
+            "DToLMHdyMEgwQUdDQ0BCQ0cwOjAAAn0Gd3JzAjBIMEAwOjBxfXJzMEgwRXhFcEI+dAN6QHNHMDowem98dTBIMFNhXjA6MAEF" +
+            "b3p3BAkwSDB2ckVAPjANOgswd3IwSDBBR0JGP0Y+RjA6MAACfQZ3cnMCMEgwQDA6MHF9cnMwSDB6ewpxP29yb30HQHYwOjB6" +
+            "b3x1MEgwU2FeMDowAQVvencECTBIMHZyPz5GPjANOgswd3IwSDBBR0JGQj9BQjA6MAACfQZ3cnMCMEgwPz4wOjBxfXJzMEgw" +
+            "b3RBRnNEPkB0P0I/QkI/cHI+Q3I+RHFwb0VHR0VEQ3IwOjB6b3x1MEgwU2FeMDowAQVvencECTBIMHZyPz5GPjANOgswd3Iw" +
+            "SDBBR0JGQj5FQzA6MAACfQZ3cnMCMEgwPz4wOjBxfXJzMEgwP0ZGcUVwP0VBdD5HcUFxQ3JDcUBGR3FEQUFvQ0RGPkUwOjB6" +
+            "b3x1MEgwU2FeMDowAQVvencECTBIMHZyPz5GPjANOgswd3IwSDBBR0JGQT4/RzA6MAACfQZ3cnMCMEgwPz4wOjBxfXJzMEgw" +
+            "cD9yQ3RvRkJ0QEU+QkVGQURBRj5Hc3JEPj5HRkF0cj8wOjB6b3x1MEgwU2FeMDowAQVvencECTBIMHZyPz5GPjANOgswd3Iw" +
+            "SDBBR0JGQj9BQTA6MAACfQZ3cnMCMEgwPz4wOjBxfXJzMEgwcUZEQD8+dEdEcj8+R0U+QnBHc0BzcUNxcT9vcXBwcnIwOjB6" +
+            "b3x1MEgwU2FeMDowAQVvencECTBIMHZyPz5GPjANOgswd3IwSDBBR0JGQT5APjA6MAACfQZ3cnMCMEgwQj4wOjBxfXJzMEgw" +
+            "cnl5BXUARQEHQHo/MDowem98dTBIMFNhXjA6MAEFb3p3BAkwSDB2cj8+Rj4wDToLMHdyMEgwQUdDQ0FCR0MwOjAAAn0Gd3Jz" +
+            "AjBIMD8wOjBxfXJzMEgwfQhGd3h5PncDb3ZDMDowem98dTBIMFpPYjA6MAEFb3p3BAkwSDB2ckVAPjANOgswd3IwSDBBR0ND" +
+            "QUJHRjA6MAACfQZ3cnMCMEgwQDA6MHF9cnMwSDB9AW8DAQZ9BAd2b3YwOjB6b3x1MEgwWk9iMDowAQVvencECTBIMHZyRUA+" +
+            "MA06CzB3cjBIMEFHQ0NBQz5EMDowAAJ9BndycwIwSDA/MDowcX1yczBIMAUIB3MCRwYIQHVzQTA6MHpvfHUwSDBTYV5hY1Aw" +
+            "OjABBW96dwQJMEgwdnJFQD4wDToLMHdyMEgwQUdCQkJAQj4wOjAAAn0Gd3JzAjBIMD8wOjBxfXJzMEgwCABCBgdwRz5EPj97" +
+            "MDowem98dTBIMFNhXmFjUDA6MAEFb3p3BAkwSDB2cj8+Rj4wDToLMHdyMEgwQUdDQ0FDPkIwOjAAAn0Gd3JzAjBIMEAwOjBx" +
+            "fXJzMEgwAnoACXAEewM+dXNCMDowem98dTBIMFNhXmFjUDA6MAEFb3p3BAkwSDB2ckVAPjANOgswd3IwSDBBR0JCQT4+QDA6" +
+            "MAACfQZ3cnMCMEgwPzA6MHF9cnMwSDB7P3oCekcERnt9RQgwOjB6b3x1MEgwU1xVMDowAQVvencECTBIMHZyBAYwDToLMHdy" +
+            "MEgwQUdCQkE+Pj8wOjAAAn0Gd3JzAjBIMEAwOjBxfXJzMEgweQp9BHsDAHM/dQIAMDowem98dTBIMFNcVTA6MAEFb3p3BAkw" +
+            "SDB2cgQGMA1r"
+
+        val html = """
+            <script>
+                var ad = '$adReal';
+            </script>
+        """.trimIndent()
+
+        val doc = Jsoup.parse(html, "https://hdfull.org/serie/tulsa-king/3/1")
+        val mirrors = HDFullMarkup.parsePlayableMirrors(html, doc, preferredAudio = "ALL")
+
+        assertEquals(15, mirrors.size)
+        val porIdioma = mirrors.groupingBy { it.langCode }.eachCount()
+        assertEquals(mapOf("LAT" to 2, "ESPSUB" to 3, "ESP" to 8, "ENG" to 2), porIdioma)
+        // Los espejos de descarga (Rapidgator, 10) nunca se listan como reproducibles.
+        assertTrue(mirrors.none { it.providerId == "10" })
+        // Los dos espejos latinos son PowVideo y Streamplay.
+        val latinos = mirrors.filter { it.langCode == "LAT" }.map { it.embedUrl }.sorted()
+        assertEquals(
+            listOf(
+                "https://powwideo.org/embed-ox8ijk0isah5-920x560.html",
+                "https://streamplay.to/embed-oqasqvotwhah-920x560.html",
+            ),
+            latinos,
+        )
+    }
+
+    @Test
+    fun `reads the player post form published by powvideo pages`() {
+        val html = """
+            <html><body>
+              <div class="play-box"></div>
+              <form method="POST" action="https://powwideo.org/embed-m3azrtq8o6o4-920x560.html">
+                  <input type="hidden" name="op" value="embed">
+                  <input type="hidden" name="token" value="">
+              </form>
+            </body></html>
+        """.trimIndent()
+
+        val form = HDFullHostParsers.firstPostForm(html, "https://powwideo.org/embed-m3azrtq8o6o4-920x560.html")
+        assertNotNull(form)
+        assertEquals("https://powwideo.org/embed-m3azrtq8o6o4-920x560.html", form!!.action)
+        assertEquals("embed", form.fields["op"])
+        assertEquals("", form.fields["token"])
+        assertTrue(HDFullHostParsers.esFormularioDeReproductor(form))
+    }
 }

@@ -679,11 +679,21 @@ class HDFullProvider(
     ): Boolean {
         val base = activeBaseUrl()
         val targetUrl = HDFullMarkup.resolveUrl(base, data) ?: return false
+        HDFullLog.i("loadLinks → $targetUrl")
         val resp = fetchSite(targetUrl, referer = "$base/", useCache = false)
         val doc = Jsoup.parse(resp.text, targetUrl)
         val preferredAudio = sessionStore.read().normalizedPreferredAudio()
         val mirrors = HDFullMarkup.parsePlayableMirrors(resp.text, doc, preferredAudio)
-        if (mirrors.isEmpty()) return false
+        if (mirrors.isEmpty()) {
+            HDFullLog.w(
+                "loadLinks: sin espejos en la página (HTTP ${resp.code}) · " +
+                    "varAd=${HDFullCrypto.extractAdVar(resp.text) != null} · " +
+                    "selectores=${doc.select("#embed-list .embed-selector").size}",
+            )
+            return false
+        }
+        val porIdioma = mirrors.groupingBy { HDFullMarkup.displayLangBadge(it.langCode) }.eachCount()
+        HDFullLog.i("loadLinks: ${mirrors.size} espejo(s) reproducibles → $porIdioma")
 
         val emitted = AtomicBoolean(false)
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
@@ -696,10 +706,13 @@ class HDFullProvider(
         }
 
         // Limit to the top 24 prioritized streaming mirrors to avoid slamming 100+ redundant embeds
+        // Presupuesto global: los espejos con captcha no pueden encadenarse sin fin.
+        val deadlineMs = System.currentTimeMillis() + 34_000L
         mirrors.take(24).amap { mirror ->
             HDFullExtractorDispatcher.extractMirror(
                 mirror = mirror,
                 pageReferer = targetUrl,
+                deadlineMs = deadlineMs,
                 subtitleCallback = safeSubCallback,
             ) { link ->
                 if (seen.add("${link.url}|${link.name}")) {
@@ -711,6 +724,11 @@ class HDFullProvider(
             }
         }
 
+        if (!emitted.get()) {
+            HDFullLog.w("loadLinks: 0 enlaces extraídos de ${mirrors.size} espejo(s)")
+        } else {
+            HDFullLog.i("loadLinks: enlaces entregados (${seen.size} únicos)")
+        }
         return emitted.get()
     }
 }

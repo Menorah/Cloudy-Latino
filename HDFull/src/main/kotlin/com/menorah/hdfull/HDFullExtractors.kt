@@ -18,6 +18,9 @@ import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.jsoup.Jsoup
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import java.util.Collections
@@ -55,6 +58,36 @@ internal object HDFullHostParsers {
 
     fun extractRecaptchaSiteKey(html: String): String? =
         SITEKEY_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()
+
+    /** Formulario POST de una página (acción absoluta + campos ocultos con su valor). */
+    data class FormData(val action: String, val fields: LinkedHashMap<String, String>)
+
+    /**
+     * Primer formulario POST de la página. Los reproductores de la familia
+     * PowVideo publican la siguiente petición como un `<form>` con campos
+     * ocultos (`op`, `token`, `id`…), así que lo más fiable es **enviar
+     * exactamente ese formulario** en vez de adivinar la URL.
+     */
+    fun firstPostForm(html: String, baseUrl: String): FormData? {
+        val doc = runCatching { Jsoup.parse(html, baseUrl) }.getOrNull() ?: return null
+        val form = doc.selectFirst("form") ?: return null
+        val action = form.attr("abs:action").ifBlank { form.attr("action") }
+            .ifBlank { baseUrl }
+        val fields = LinkedHashMap<String, String>()
+        for (input in form.select("input[name]")) {
+            val nombre = input.attr("name").trim()
+            if (nombre.isEmpty()) continue
+            fields[nombre] = input.attr("value")
+        }
+        if (fields.isEmpty()) return null
+        return FormData(action, fields)
+    }
+
+    /** ¿El formulario parece el paso siguiente del reproductor (`op=download1`, `id`, `referer`…)? */
+    fun esFormularioDeReproductor(form: FormData): Boolean {
+        val claves = form.fields.keys.map { it.lowercase(Locale.ROOT) }
+        return claves.any { it == "op" || it == "id" || it == "referer" || it == "hash" }
+    }
 
     fun resolvePowVideoPostUrl(embedUrl: String, replacementSegment: String = "/video-"): String {
         val uri = runCatching { URI(embedUrl) }.getOrNull() ?: return embedUrl.replace("/embed-", replacementSegment)
@@ -214,6 +247,9 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
 
     protected open val actionReplacement = "/video-"
 
+    /** Clave que publica el propio sitio cuando la página no trae `sitekey`. */
+    protected open val fallbackSiteKey = "6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7"
+
     override suspend fun getUrl(
         url: String,
         referer: String?,
@@ -227,38 +263,97 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 headers = mapOf("User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT),
                 timeout = 16L,
             )
-        }.getOrNull() ?: return
-        if (!getResp.isSuccessful || getResp.text.isBlank()) return
+        }.getOrNull()
+        if (getResp == null || !getResp.isSuccessful || getResp.text.isBlank()) {
+            HDFullLog.w("$name: la página del reproductor no cargó ($url)")
+            loadExtractor(url, referer, subtitleCallback, callback)
+            return
+        }
 
         val resolvedUrl = getResp.url.ifBlank { url }
         val baseHost = HDFullHostParsers.hostBaseUrl(resolvedUrl, mainUrl)
-        val siteKey = HDFullHostParsers.extractRecaptchaSiteKey(getResp.text)
-            ?: "6LfsXx4TAAAAAG7fRIpL2LpS_NLxj1HBlotEDhT7"
+        val siteKey = HDFullHostParsers.extractRecaptchaSiteKey(getResp.text) ?: fallbackSiteKey
         val captchaToken = runCatching {
             getCaptchaToken(resolvedUrl, siteKey, "$baseHost/")
         }.getOrNull().orEmpty()
+        HDFullLog.d("$name: página OK (${getResp.text.length} B) · token=${captchaToken.length} car.")
 
-        val postUrl = HDFullHostParsers.resolvePowVideoPostUrl(resolvedUrl, actionReplacement)
         val headers = mapOf(
             "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
             "Referer" to resolvedUrl,
             "Origin" to baseHost,
         )
-        val postResp = runCatching {
+
+        // El sitio publica la siguiente petición como <form>; si no aparece, se usa la heurística clásica.
+        val formulario = HDFullHostParsers.firstPostForm(getResp.text, resolvedUrl)
+        val postUrl = formulario?.action?.takeIf { it.startsWith("http") }
+            ?: HDFullHostParsers.resolvePowVideoPostUrl(resolvedUrl, actionReplacement)
+        val base = formulario?.fields ?: linkedMapOf("op" to "embed", "token" to "")
+
+        val intentos = listOf(
+            "con token" to LinkedHashMap(base).apply {
+                put("op", base["op"] ?: "embed")
+                put("token", captchaToken)
+            },
+            "sin token" to LinkedHashMap(base).apply {
+                put("op", base["op"] ?: "embed")
+                put("token", "")
+            },
+            "op=download1" to LinkedHashMap(base).apply {
+                put("op", "download1")
+                put("token", captchaToken)
+            },
+        )
+
+        for ((etiqueta, campos) in intentos) {
+            val cuerpo = enviar(postUrl, resolvedUrl, headers, campos) ?: continue
+            val fuentes = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo)
+            if (fuentes.isNotEmpty()) {
+                HDFullLog.i("$name: $etiqueta → ${fuentes.size} fuente(s)")
+                emitParsedSources(name, fuentes, "$baseHost/", headers, callback)
+                return
+            }
+            // Encadena un paso más (powvideo devuelve op=download1/download2 antes del fichero final).
+            val siguiente = HDFullHostParsers.firstPostForm(cuerpo, postUrl)
+            if (siguiente != null && siguiente.action.startsWith("http") &&
+                HDFullHostParsers.esFormularioDeReproductor(siguiente) &&
+                siguiente.fields != campos
+            ) {
+                val cuerpo2 = enviar(siguiente.action, postUrl, headers, siguiente.fields) ?: continue
+                val fuentes2 = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo2)
+                if (fuentes2.isNotEmpty()) {
+                    HDFullLog.i("$name: $etiqueta + formulario → ${fuentes2.size} fuente(s)")
+                    emitParsedSources(name, fuentes2, "$baseHost/", headers, callback)
+                    return
+                }
+            }
+            HDFullLog.w("$name: $etiqueta sin fuentes (${cuerpo.length} B)")
+        }
+
+        HDFullLog.w("$name: no se pudo extraer; se prueban los extractores de la app")
+        loadExtractor(url, referer, subtitleCallback, callback)
+    }
+
+    private suspend fun enviar(
+        destino: String,
+        referer: String,
+        headers: Map<String, String>,
+        campos: Map<String, String>,
+    ): String? {
+        val resp = runCatching {
             app.post(
-                postUrl,
-                referer = resolvedUrl,
+                destino,
+                referer = referer,
                 headers = headers,
-                data = mapOf("op" to "embed", "token" to captchaToken),
+                data = campos,
                 timeout = 16L,
             )
         }.getOrNull()
-
-        val candidateHtml = postResp?.text?.takeIf { it.isNotBlank() } ?: getResp.text
-        val parsed = HDFullHostParsers.extractMediaSourcesFromScript(candidateHtml)
-        if (parsed.isNotEmpty()) {
-            emitParsedSources(name, parsed, "$baseHost/", headers, callback)
+        if (resp == null || !resp.isSuccessful || resp.text.isBlank()) {
+            HDFullLog.w("$name: POST $destino → ${resp?.code ?: "sin respuesta"}")
+            return null
         }
+        return resp.text
     }
 }
 
@@ -439,18 +534,21 @@ internal object HDFullExtractorDispatcher {
     private val upstreamFallback = HDFullGenericUnpackedExtractor("Upstream", "https://upstream.to")
     private val cloudvideoFallback = HDFullGenericUnpackedExtractor("Cloudvideo", "https://cloudvideo.tv")
 
-    suspend fun extractMirror(
+    /**
+     * Powder-host (PowVideo/Streamplay) resuelve el enlace con un reto reCAPTCHA en WebView:
+     * lanzar diez a la vez bloquea el WebView y todos acaban fallando. Como mucho tres en paralelo.
+     */
+    private val hostGate = Semaphore(3)
+
+    private suspend fun resolver(
         mirror: HDFullPlayableMirror,
         pageReferer: String,
         subtitleCallback: (SubtitleFile) -> Unit,
-        callback: (ExtractorLink) -> Unit,
+        collected: MutableList<ExtractorLink>,
+        host: String,
     ) {
-        val host = runCatching { URI(mirror.embedUrl).host.orEmpty().lowercase(Locale.ROOT).removePrefix("www.") }
-            .getOrDefault("")
-        if (host.isEmpty()) return
-
-        val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
-        withTimeoutOrNull(18_000L) {
+        val esPowderHost = "powwideo" in host || "powvideo" in host || "streamplay" in host
+        withTimeoutOrNull(if (esPowderHost) 14_000L else 18_000L) {
             try {
                 when {
                     "powwideo" in host || "powvideo" in host -> {
@@ -504,10 +602,43 @@ internal object HDFullExtractorDispatcher {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // Skip failing host mirror
+            } catch (e: Exception) {
+                HDFullLog.w("espejo $host falló: ${e::class.java.simpleName}: ${e.message}")
             }
         }
+    }
+
+    suspend fun extractMirror(
+        mirror: HDFullPlayableMirror,
+        pageReferer: String,
+        deadlineMs: Long,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val host = runCatching { URI(mirror.embedUrl).host.orEmpty().lowercase(Locale.ROOT).removePrefix("www.") }
+            .getOrDefault("")
+        if (host.isEmpty()) return
+
+        val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val esPowder = "powwideo" in host || "powvideo" in host || "streamplay" in host
+        if (esPowder) {
+            hostGate.withPermit {
+                // Los espejos con captcha se resuelven en serie: si el presupuesto de la
+                // carga se agotó se corta aquí en vez de hacer esperar al usuario.
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    HDFullLog.w("espejo $host omitido: sin presupuesto de tiempo")
+                } else {
+                    resolver(mirror, pageReferer, subtitleCallback, collected, host)
+                }
+            }
+        } else {
+            resolver(mirror, pageReferer, subtitleCallback, collected, host)
+        }
+
+        val snapshotPrevio = synchronized(collected) { collected.size }
+        HDFullLog.d(
+            "espejo ${mirror.serverName} (${mirror.providerId}) ${mirror.langCode}/${mirror.quality} → $snapshotPrevio enlace(s)",
+        )
 
         val badge = HDFullMarkup.displayLangBadge(mirror.langCode)
         val qSuffix = mirror.quality.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
