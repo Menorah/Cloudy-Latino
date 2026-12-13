@@ -6,14 +6,21 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.URLEncoder
 
 internal object Repelis24CZSession {
     private val mutex = Mutex()
+
+    /** Topes de tiempo: sin ellos la app aborta con "Timed out waiting for 120000 ms". */
+    private const val TIMEOUT_WEBVIEW_MS = 30_000L
+    private const val TIMEOUT_EVAL_MS = 6_000L
+    private const val TIMEOUT_AJAX_MS = 35_000L
 
     /**
      * Contexto de la app, entregado por [Repelis24CZPlugin.load].
@@ -37,6 +44,14 @@ internal object Repelis24CZSession {
     /** Contexto para crear el WebView que resuelve el reto del sitio. */
     private fun contexto(): Context? = appContext
 
+    /**
+     * Resuelve el reto de Cloudflare dentro de la app (WebView propio de
+     * CloudStream, cookies por dominio). El sitio está detrás de Cloudflare y
+     * antes se intentaba resolver a mano con un WebView temporal y `fetch`
+     * inyectado, que es lo que acababa colgado hasta el timeout de 120 s.
+     */
+    private val cfKiller = CloudflareKiller()
+
     @Volatile
     var cookieHeader: String = ""
         private set
@@ -52,6 +67,14 @@ internal object Repelis24CZSession {
         h["Referer"] = referer
         h["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         h["Accept-Language"] = "es-ES,es;q=0.9,en;q=0.8"
+        h["Upgrade-Insecure-Requests"] = "1"
+        h["sec-ch-ua"] = "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\", \"Google Chrome\";v=\"131\""
+        h["sec-ch-ua-mobile"] = "?0"
+        h["sec-ch-ua-platform"] = "\"Windows\""
+        h["Sec-Fetch-Site"] = "none"
+        h["Sec-Fetch-Mode"] = "navigate"
+        h["Sec-Fetch-User"] = "?1"
+        h["Sec-Fetch-Dest"] = "document"
         if (cookieHeader.isNotBlank()) {
             h["Cookie"] = cookieHeader
         }
@@ -60,11 +83,16 @@ internal object Repelis24CZSession {
 
     suspend fun fetchHtml(url: String, referer: String = "${Repelis24CZMarkup.DEFAULT_MAIN_URL}/"): String? {
         val first = runCatching {
-            app.get(url, headers = buildHeaders(referer), timeout = 20L)
+            app.get(url, headers = buildHeaders(referer), interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
-        if (first != null && first.isSuccessful && !Repelis24CZMarkup.isChallengePage(first.code, first.text)) {
-            return first.text
+        if (first == null) {
+            Repelis24CZLog.w("GET $url: sin respuesta de red")
+        } else {
+            val reto = Repelis24CZMarkup.isChallengePage(first.code, first.text)
+            Repelis24CZLog.d("GET $url -> ${first.code}, ${first.text.length} B, reto=$reto")
+            if (first.isSuccessful && !reto) return first.text
         }
+        Repelis24CZLog.i("GET $url: Cloudflare no lo resolvió, se intenta el WebView propio")
         return solveWithWebView(url)
     }
 
@@ -82,7 +110,7 @@ internal object Repelis24CZSession {
         if (cookieHeader.isNotBlank()) headers["Cookie"] = cookieHeader
 
         val first = runCatching {
-            app.post(ajaxUrl, headers = headers, data = params, timeout = 20L)
+            app.post(ajaxUrl, headers = headers, data = params, interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
         if (first != null && first.isSuccessful && !Repelis24CZMarkup.isChallengePage(first.code, first.text)) {
             return first.text
@@ -94,7 +122,7 @@ internal object Repelis24CZSession {
         retryHeaders["user-agent"] = userAgent
         if (cookieHeader.isNotBlank()) retryHeaders["Cookie"] = cookieHeader
         val retry = runCatching {
-            app.post(ajaxUrl, headers = retryHeaders, data = params, timeout = 20L)
+            app.post(ajaxUrl, headers = retryHeaders, data = params, interceptor = cfKiller, timeout = 20L)
         }.getOrNull()
         if (retry != null && retry.isSuccessful && !Repelis24CZMarkup.isChallengePage(retry.code, retry.text)) {
             return retry.text
@@ -106,8 +134,20 @@ internal object Repelis24CZSession {
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun solveWithWebView(targetUrl: String): String? = mutex.withLock {
-        val ctx = contexto() ?: return@withLock null
-        return@withLock runCatching {
+        val ctx = contexto()
+        if (ctx == null) {
+            Repelis24CZLog.e("WebView: sin contexto de la app (¿no se llamó a attach en load?)")
+            return@withLock null
+        }
+        // Tope duro: sin él, un `evaluateJavascript` que no responde deja la
+        // corrutina colgada y la app acaba con "Timed out waiting for 120000 ms".
+        val html = withTimeoutOrNull(TIMEOUT_WEBVIEW_MS) { intentaWebView(ctx, targetUrl) }
+        if (html == null) Repelis24CZLog.w("WebView: sin HTML útil en ${TIMEOUT_WEBVIEW_MS} ms")
+        html
+    }
+
+    private suspend fun intentaWebView(ctx: Context, targetUrl: String): String? =
+        runCatching {
             var resolvedHtml: String? = null
             val webView = mainWork {
                 CookieManager.getInstance().setAcceptCookie(true)
@@ -139,11 +179,11 @@ internal object Repelis24CZSession {
                     }
                 }
             }
+            if (resolvedHtml == null) Repelis24CZLog.w("WebView: el reto no se resolvió para $targetUrl")
             resolvedHtml
-        }.getOrNull()
-    }
+        }.onFailure { Repelis24CZLog.e("WebView: fallo resolviendo $targetUrl", it) }.getOrNull()
 
-    private suspend fun evalHtml(webView: WebView): String =
+    private suspend fun evalHtml(webView: WebView): String = withTimeoutOrNull(TIMEOUT_EVAL_MS) {
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             webView.post {
                 webView.evaluateJavascript(
@@ -158,9 +198,18 @@ internal object Repelis24CZSession {
                 }
             }
         }
+    } ?: ""
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun postAjaxViaWebView(
+        pageUrl: String,
+        ajaxUrl: String,
+        params: Map<String, String>,
+    ): String? = withTimeoutOrNull(TIMEOUT_AJAX_MS) {
+        postAjaxWebViewInterno(pageUrl, ajaxUrl, params)
+    }
+
+    private suspend fun postAjaxWebViewInterno(
         pageUrl: String,
         ajaxUrl: String,
         params: Map<String, String>,
@@ -226,18 +275,20 @@ internal object Repelis24CZSession {
     }
 
     private suspend fun evalJs(webView: WebView, script: String): String =
-        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-            webView.post {
-                webView.evaluateJavascript(script) { res ->
-                    val cleaned = if (res != null && res.startsWith("\"") && res.endsWith("\"")) {
-                        decodeJsString(res.substring(1, res.length - 1))
-                    } else {
-                        res.orEmpty()
+        withTimeoutOrNull(TIMEOUT_EVAL_MS) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                webView.post {
+                    webView.evaluateJavascript(script) { res ->
+                        val cleaned = if (res != null && res.startsWith("\"") && res.endsWith("\"")) {
+                            decodeJsString(res.substring(1, res.length - 1))
+                        } else {
+                            res.orEmpty()
+                        }
+                        if (cont.isActive) cont.resumeWith(Result.success(cleaned))
                     }
-                    if (cont.isActive) cont.resumeWith(Result.success(cleaned))
                 }
             }
-        }
+        } ?: ""
 
     private fun decodeJsString(raw: String): String {
         val sb = StringBuilder(raw.length)

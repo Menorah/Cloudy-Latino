@@ -85,7 +85,10 @@ class Repelis24CZProvider : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val targetUrl = Repelis24CZMarkup.buildArchivePageUrl(request.data, page, mainUrl)
-        val html = Repelis24CZSession.fetchHtml(targetUrl, "$mainUrl/") ?: return newHomePageResponse(request, emptyList(), false)
+        val html = Repelis24CZSession.fetchHtml(targetUrl, "$mainUrl/") ?: run {
+            Repelis24CZLog.w("home «${request.name}»: sin HTML")
+            return newHomePageResponse(request, emptyList(), false)
+        }
         val doc = Jsoup.parse(html, targetUrl)
         val items = Repelis24CZMarkup.parseCards(doc, mainUrl).map { it.toSearchResponse() }
         val hasNext = items.isNotEmpty() && Repelis24CZMarkup.parseHasNext(doc, page)
@@ -108,7 +111,10 @@ class Repelis24CZProvider : MainAPI() {
 
     override suspend fun load(url: String): LoadResponse? {
         val resolved = Repelis24CZMarkup.resolveUrl(mainUrl, url) ?: url
-        val html = Repelis24CZSession.fetchHtml(resolved, "$mainUrl/") ?: return null
+        val html = Repelis24CZSession.fetchHtml(resolved, "$mainUrl/") ?: run {
+            Repelis24CZLog.w("ficha $resolved: sin HTML")
+            return null
+        }
         val doc = Jsoup.parse(html, resolved)
         val detail = Repelis24CZMarkup.parseDetail(doc, resolved, mainUrl) ?: return null
 
@@ -175,7 +181,10 @@ class Repelis24CZProvider : MainAPI() {
             seriesUrl to Repelis24CZMarkup.parsePlayerOptions(Jsoup.parse(hubHtml, seriesUrl))
         } else {
             val movieUrl = Repelis24CZMarkup.resolveUrl(mainUrl, data) ?: data
-            val html = Repelis24CZSession.fetchHtml(movieUrl, "$mainUrl/") ?: return false
+            val html = Repelis24CZSession.fetchHtml(movieUrl, "$mainUrl/") ?: run {
+            Repelis24CZLog.w("loadLinks $movieUrl: sin HTML")
+            return false
+        }
             movieUrl to Repelis24CZMarkup.parsePlayerOptions(Jsoup.parse(html, movieUrl))
         }
 
