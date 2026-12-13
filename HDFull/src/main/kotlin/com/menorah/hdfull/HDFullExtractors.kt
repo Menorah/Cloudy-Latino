@@ -1,6 +1,5 @@
 package com.menorah.hdfull
 
-import com.lagradost.cloudstream3.APIHolder.getCaptchaToken
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.extractors.GamoVideo
@@ -30,6 +29,13 @@ internal data class HDFullParsedSource(
     val url: String,
     val label: String = "",
     val isM3u8: Boolean = false,
+)
+
+/** Un intento de resolución contra un reproductor de la familia PowVideo. */
+internal data class HDFullIntento(
+    val etiqueta: String,
+    val destino: String,
+    val campos: Map<String, String>,
 )
 
 /** Primer trozo legible de una respuesta, para diagnosticar desde el registro. */
@@ -286,13 +292,8 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         val resolvedUrl = getResp.url.ifBlank { url }
         val baseHost = HDFullHostParsers.hostBaseUrl(resolvedUrl, mainUrl)
         val siteKey = HDFullHostParsers.extractRecaptchaSiteKey(getResp.text) ?: fallbackSiteKey
-        val captchaToken = runCatching {
-            getCaptchaToken(resolvedUrl, siteKey, "$baseHost/")
-        }.getOrNull().orEmpty()
-        HDFullLog.d("$name: página OK (${getResp.text.length} B) · token=${captchaToken.length} car.")
-        if (captchaToken.isEmpty()) {
-            HDFullLog.d("$name: sin token; extracto de la página → ${extractoRespuesta(getResp.text, 400)}")
-        }
+        val token = HDFullCaptcha.token(resolvedUrl, siteKey, "$baseHost/")
+        HDFullLog.d("$name: página OK (${getResp.text.length} B) · token=${token.length} car.")
 
         val headers = mapOf(
             "User-Agent" to HDFullAuthHelper.DEFAULT_USER_AGENT,
@@ -308,47 +309,61 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
         val origenFormulario = if (formulario == null) "heurística" else "$postUrl campos=${base.keys}"
         HDFullLog.d("$name: formulario $origenFormulario · sitekey=${siteKey.take(12)}…")
 
-        val intentos = listOf(
-            "con token" to LinkedHashMap(base).apply {
-                put("op", base["op"] ?: "embed")
-                put("token", captchaToken)
-            },
-            "sin token" to LinkedHashMap(base).apply {
-                put("op", base["op"] ?: "embed")
-                put("token", "")
-            },
-            "op=download1" to LinkedHashMap(base).apply {
-                put("op", "download1")
-                put("token", captchaToken)
-            },
-        )
+        val conToken = LinkedHashMap(base).apply {
+            put("op", base["op"] ?: "embed")
+            put("token", token)
+        }
+        val sinToken = LinkedHashMap(conToken).apply { put("token", "") }
 
-        for ((etiqueta, campos) in intentos) {
-            val cuerpo = enviar(postUrl, resolvedUrl, headers, campos) ?: continue
+        // Además del formulario, se prueban las rutas clásicas (/video-, /player-) con y sin
+        // dimensiones: el extractor oficial de Streamplay usa /player-<code>-488x286.html.
+        val codigo = Regex("""(?:embed|video|player)-([A-Za-z0-9]+)""").find(resolvedUrl)
+            ?.groupValues?.getOrNull(1).orEmpty()
+        val rutasAlternativas = if (codigo.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(488 to 286, 920 to 560)
+                .map { (ancho, alto) -> "$baseHost$actionReplacement$codigo-${ancho}x$alto.html" }
+                .distinct()
+                .filter { it != postUrl }
+        }
+
+        val intentos = buildList {
+            if (token.isNotEmpty()) add(HDFullIntento("formulario+token", postUrl, conToken))
+            add(HDFullIntento("formulario sin token", postUrl, sinToken))
+            for (ruta in rutasAlternativas) {
+                if (token.isNotEmpty()) add(HDFullIntento("$ruta + token", ruta, conToken))
+            }
+            add(HDFullIntento("op=download1", postUrl, LinkedHashMap(conToken).apply { put("op", "download1") }))
+        }
+
+        for (intento in intentos) {
+            val campos = intento.campos
+            val cuerpo = enviar(intento.destino, resolvedUrl, headers, campos) ?: continue
             val fuentes = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo)
             if (fuentes.isNotEmpty()) {
-                HDFullLog.i("$name: $etiqueta → ${fuentes.size} fuente(s)")
+                HDFullLog.i("$name: ${intento.etiqueta} → ${fuentes.size} fuente(s)")
                 emitParsedSources(name, fuentes, "$baseHost/", headers, callback)
                 return
             }
             // Encadena un paso más (powvideo devuelve op=download1/download2 antes del fichero final).
-            val siguiente = HDFullHostParsers.firstPostForm(cuerpo, postUrl)
+            val siguiente = HDFullHostParsers.firstPostForm(cuerpo, intento.destino)
             if (siguiente != null && siguiente.action.startsWith("http") &&
                 HDFullHostParsers.esFormularioDeReproductor(siguiente) &&
                 siguiente.fields != campos
             ) {
                 HDFullLog.d("$name: encadenando ${siguiente.action} con ${siguiente.fields.keys}")
-                val cuerpo2 = enviar(siguiente.action, postUrl, headers, siguiente.fields) ?: continue
+                val cuerpo2 = enviar(siguiente.action, intento.destino, headers, siguiente.fields) ?: continue
                 val fuentes2 = HDFullHostParsers.extractMediaSourcesFromScript(cuerpo2)
                 if (fuentes2.isNotEmpty()) {
-                    HDFullLog.i("$name: $etiqueta + formulario → ${fuentes2.size} fuente(s)")
+                    HDFullLog.i("$name: ${intento.etiqueta} + formulario → ${fuentes2.size} fuente(s)")
                     emitParsedSources(name, fuentes2, "$baseHost/", headers, callback)
                     return
                 }
                 HDFullLog.d("$name: respuesta [formulario] → ${extractoRespuesta(cuerpo2)}")
             }
-            HDFullLog.w("$name: $etiqueta sin fuentes (${cuerpo.length} B)")
-            HDFullLog.d("$name: respuesta [$etiqueta] → ${extractoRespuesta(cuerpo)}")
+            HDFullLog.w("$name: ${intento.etiqueta} sin fuentes (${cuerpo.length} B)")
+            HDFullLog.d("$name: respuesta [${intento.etiqueta}] → ${extractoRespuesta(cuerpo)}")
         }
 
         HDFullLog.w("$name: no se pudo extraer; se prueban los extractores de la app")
@@ -576,15 +591,23 @@ internal object HDFullExtractorDispatcher {
                         powVideo.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
                     }
                     "streamplay" in host -> {
-                        streamplayUpstream.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                        // El extractor oficial del app lanza excepción si no obtiene token de captcha:
+                        // se aísla para que el nuestro (que prueba más rutas) sí llegue a ejecutarse.
+                        runCatching {
+                            streamplayUpstream.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                        }.onFailure { HDFullLog.d("streamplay oficial: ${it::class.java.simpleName}: ${it.message}") }
                         if (collected.isEmpty()) {
                             streamplayCustom.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
                         }
                     }
                     "vidmoly" in host -> {
-                        vidmolyCustom.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                        runCatching {
+                            vidmolyCustom.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                        }.onFailure { HDFullLog.d("vidmoly propio: ${it::class.java.simpleName}: ${it.message}") }
                         if (collected.isEmpty()) {
-                            vidmolyUpstream.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                            runCatching {
+                                vidmolyUpstream.getUrl(mirror.embedUrl, pageReferer, subtitleCallback) { collected.add(it) }
+                            }
                         }
                     }
                     "mixdrop" in host || "mxdrop" in host -> {
