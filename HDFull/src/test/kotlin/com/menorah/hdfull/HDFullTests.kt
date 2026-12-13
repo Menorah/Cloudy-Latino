@@ -433,10 +433,9 @@ class HDFullTests {
     @Test
     fun `builds the aShellYou command that dumps logcat and the plugin log to Downloads`() {
         val comando = HDFullLog.comandoAShellYou()
-        assertTrue(comando.contains("logcat -d"))
-        assertTrue(comando.contains("-s HDFull:V"))
-        assertTrue(comando.contains("/storage/emulated/0/Download/hdfull-logcat.txt"))
-        assertTrue(comando.contains("/storage/emulated/0/Download/hdfull.log"))
+        assertTrue(comando.contains("logcat -d -s HDFull"))
+        assertTrue(comando.contains("/storage/emulated/0/Download/hdfull.txt"))
+        assertFalse(comando.contains(";"))
         assertTrue(HDFullLog.rutaRegistro().contains("hdfull.log"))
     }
 

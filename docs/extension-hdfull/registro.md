@@ -7,47 +7,42 @@ resueltos, errores) en **dos sitios a la vez**:
 2. Un fichero de texto en **`Descargas/hdfull.log`** (vía MediaStore), pensado
    para leerlo sin depender de `logcat`.
 
-## 1. Con aShellYou + Shizuku (recomendado)
+## 1. Sin comandos (lo más fácil)
+
+Abre el gestor de archivos del móvil → **Descargas** → comparte **`hdfull.log`**.
+La extensión lo escribe sola; no hace falta terminal.
+
+## 2. Con aShellYou + Shizuku (por si el fichero no aparece)
 
 `aShellYou` ejecuta los comandos con los privilegios de Shizuku (usuario
-`shell`), que **sí puede leer `logcat`**; por eso este método funciona donde un
-filtro de `logcat` lanzado desde el móvil sale en blanco.
-
-1. Abre CloudStream → **HDFull → Ajustes del complemento**.
-2. Pulsa **«Copiar comando aShellYou»** (queda en el portapapeles).
-3. Abre **aShellYou** (con Shizuku activo) y pega el comando:
-
-   ```
-   logcat -c; logcat -d -v time -s HDFull:V AndroidRuntime:E > /storage/emulated/0/Download/hdfull-logcat.txt; echo '\n--- hdfull.log ---' >> /storage/emulated/0/Download/hdfull-logcat.txt; cat /storage/emulated/0/Download/hdfull.log >> /storage/emulated/0/Download/hdfull-logcat.txt
-   ```
-
-   - `logcat -c` limpia el búfer para que el registro empiece limpio.
-   - `-d` vuelca lo que hay y termina.
-   - `-s HDFull:V` deja pasar **todas** las líneas del tag `HDFull`.
-   - El resultado se concatena con el contenido de `hdfull.log`.
-
-4. **Orden importante**: limpia (`logcat -c`), luego reproduce en CloudStream el
-   capítulo que falla, y **después** lanza el volcado.
-5. Comparte el fichero **`Descargas/hdfull-logcat.txt`**.
-
-Si prefieres lanzarlo «en vivo», sin `-d`:
+`shell`), que **sí puede leer `logcat`**. Dos comandos cortos:
 
 ```
-logcat -v time -s HDFull:V > /storage/emulated/0/Download/hdfull-logcat.txt
+logcat -c
 ```
 
-## 2. Sin Shizuku
+```
+logcat -d -s HDFull > /storage/emulated/0/Download/hdfull.txt
+```
 
-- Copia directamente **`Descargas/hdfull.log`** (el plugin lo escribe él mismo).
-- También está la ruta interna:
-  `/storage/emulated/0/Android/data/com.lagradost.cloudstream3/files/hdfull.log`.
+- `logcat -c` limpia el búfer: lánzalo **antes** de reproducir el capítulo.
+- `logcat -d` vuelca y termina; `-s HDFull` deja solo las líneas de la extensión.
+- Comparte el fichero **`Descargas/hdfull.txt`**.
+
+Si prefieres una sola línea: `logcat -d -s HDFull > /storage/emulated/0/Download/hdfull.txt`
+(pero entonces el fichero incluye también lo anterior a la reproducción).
+
+## 3. Rutas alternativas del fichero propio
+
+- `Descargas/hdfull.log` (la principal).
+- `/storage/emulated/0/Android/data/com.lagradost.cloudstream3/files/hdfull.log`.
 
 ## Qué contiene el registro
 
 La cabecera indica la versión del complemento:
 
 ```
-HDFull — registro iniciado ... · plugin=6
+HDFull — registro iniciado ... · plugin=9
 ```
 
 Después, por cada reproducción:
@@ -56,6 +51,7 @@ Después, por cada reproducción:
 loadLinks → https://hdfull.org/serie/tulsa-king/3/1
 loadLinks: 15 espejo(s) reproducibles → {LAT=2, SUB=3, ESP=8, ENG=2}
 PowVideo: página OK (21684 B) · token=0 car.
+captcha: propio=0 car. · app=0 car.
 PowVideo: POST https://powwideo.org/embed-xxxx-920x560.html → 200
 PowVideo: con token sin fuentes (21680 B)
 espejo powvideo.org (1) LAT/HD720 → 0 enlace(s)

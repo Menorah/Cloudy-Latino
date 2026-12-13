@@ -512,7 +512,7 @@ internal object HDFullSettingsDialog {
                 copiarAlPortapapeles(activity, HDFullLog.comandoAShellYou())
                 Toast.makeText(
                     activity,
-                    "Comando copiado. Pégalo en aShellYou (Shizuku) y compárteme hdfull-logcat.txt de Descargas.",
+                    "Comando copiado. Pégalo en aShellYou (Shizuku) y compárteme hdfull.txt de Descargas.",
                     Toast.LENGTH_LONG,
                 ).show()
             }
