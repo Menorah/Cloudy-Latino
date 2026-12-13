@@ -5,7 +5,6 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.lagradost.api.getContext
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import kotlinx.coroutines.delay
@@ -15,6 +14,28 @@ import java.net.URLEncoder
 
 internal object Repelis24CZSession {
     private val mutex = Mutex()
+
+    /**
+     * Contexto de la app, entregado por [Repelis24CZPlugin.load].
+     *
+     * Antes se usaba `com.lagradost.api.getContext()`: esa función vive en el
+     * artefacto `com.lagradost:api` que sólo traen las versiones nuevas de la
+     * app. En una versión sin él, la clase `ContextHelper_jvmKt` no existe y la
+     * extensión reventaba al cargar con
+     * `NoClassDefFoundError: Failed resolution of: Lcom/lagradost/api/ContextHelper_jvmKt;`.
+     * Con el contexto que la propia app pasa a `Plugin.load(context)` funciona
+     * en cualquier versión.
+     */
+    @Volatile
+    private var appContext: Context? = null
+
+    /** Guarda el contexto de la app (idempotente). */
+    fun attach(context: Context) {
+        appContext = context.applicationContext ?: context
+    }
+
+    /** Contexto para crear el WebView que resuelve el reto del sitio. */
+    private fun contexto(): Context? = appContext
 
     @Volatile
     var cookieHeader: String = ""
@@ -85,7 +106,7 @@ internal object Repelis24CZSession {
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun solveWithWebView(targetUrl: String): String? = mutex.withLock {
-        val ctx = getContext() as? Context ?: return@withLock null
+        val ctx = contexto() ?: return@withLock null
         return@withLock runCatching {
             var resolvedHtml: String? = null
             val webView = mainWork {
@@ -144,7 +165,7 @@ internal object Repelis24CZSession {
         ajaxUrl: String,
         params: Map<String, String>,
     ): String? {
-        val ctx = getContext() as? Context ?: return null
+        val ctx = contexto() ?: return null
         val encodedBody = params.entries.joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
