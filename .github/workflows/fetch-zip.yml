@@ -37,6 +37,27 @@ jobs:
           ls -l tools || true
           if [ "$ok" != "1" ]; then echo "::error::No se pudo descargar un zip valido"; exit 1; fi
           unzip -l tools/hdfull.zip | head -60
+      - name: Ver que dice la pagina
+        shell: bash
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          curl -sSL -A "$UA" --max-time 60 -o /tmp/p.html "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip" || true
+          python3 - <<'PYDIAG'
+          import re, pathlib
+          crudo = pathlib.Path('/tmp/p.html').read_text(errors='replace')
+          texto = re.sub(r'<script.*?</script>', ' ', crudo, flags=re.S)
+          texto = re.sub(r'<style.*?</style>', ' ', texto, flags=re.S)
+          texto = re.sub(r'<[^>]+>', ' ', texto)
+          texto = re.sub(r'\s+', ' ', texto).strip()
+          print('::error::PAGINA: ' + texto[:900])
+          enlaces = re.findall(r'href="([^"]+)"', crudo)
+          print('::error::ENLACES: ' + ' | '.join(enlaces[:25]))
+          PYDIAG
+          # variantes de descarga
+          for u in "https://tmpfiles.org/dl/wmAvSnILdhXm" "https://tmpfiles.org/api/v1/file/wmAvSnILdhXm"; do
+            code=$(curl -sSL -A "$UA" --max-time 120 -o /tmp/v.bin -w '%{http_code}' "$u" || echo 000)
+            echo "::warning::VAR $u http=$code size=$(stat -c%s /tmp/v.bin 2>/dev/null || echo 0) tipo=$(file -b /tmp/v.bin 2>/dev/null)"
+          done
       - name: Guardar en la rama
         shell: bash
         run: |
