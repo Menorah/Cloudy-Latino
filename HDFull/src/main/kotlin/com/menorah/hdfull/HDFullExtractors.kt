@@ -265,7 +265,7 @@ internal data class HDFullRespuesta(val code: Int, val texto: String)
  * desde la misma IP. Se recuerda el host unos minutos para no insistir.
  */
 internal object HDFullPowderThrottle {
-    private const val ESPERA_MS = 5 * 60_000L
+    private const val ESPERA_MS = 15 * 60_000L
     private val limitados = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun estaLimitado(host: String): Boolean {
@@ -402,7 +402,10 @@ open class HDFullPowVideoExtractor : ExtractorApi() {
                 return true
             }
             if (respuesta.texto.contains("Retry later", ignoreCase = true)) {
-                HDFullLog.w("$name: el sitio pide «Retry later» (límite por IP); se pausa $baseHost")
+                HDFullLog.w(
+                    "$name: el sitio responde «Retry later» (bloqueo temporal por IP); " +
+                        "se deja de intentar con $baseHost 15 minutos",
+                )
                 HDFullPowderThrottle.limitar(baseHost)
                 return false
             }

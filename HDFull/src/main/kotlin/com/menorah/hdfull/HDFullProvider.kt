@@ -713,7 +713,7 @@ class HDFullProvider(
         val conCaptcha = setOf("powwideo", "powvideo", "streamplay", "straemplay")
         val esConCaptcha = { url: String -> conCaptcha.any { it in url.lowercase(Locale.ROOT) } }
         val seleccion = mirrors.filterNot { esConCaptcha(it.embedUrl) } +
-            mirrors.filter { esConCaptcha(it.embedUrl) }.take(5)
+            mirrors.filter { esConCaptcha(it.embedUrl) }.take(3)
         HDFullLog.d("loadLinks: se intentan ${seleccion.size} de ${mirrors.size} espejo(s)")
         seleccion.amap { mirror ->
             HDFullExtractorDispatcher.extractMirror(
