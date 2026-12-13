@@ -1,0 +1,41 @@
+name: Traer archivos del usuario (zip)
+on:
+  push:
+    paths:
+      - 'traer-zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  traer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar el zip
+        shell: bash
+        run: |
+          set -x
+          mkdir -p tools
+          ok=0
+          for u in "https://tmpfiles.org/dl/wmAvSnILdhXm/hdfull.zip" "https://tmpfiles.org/wmAvSnILdhXm/hdfull.zip"; do
+            echo "probando $u"
+            rm -f /tmp/hdfull.zip
+            if curl -sSL --max-time 300 -o /tmp/hdfull.zip "$u" && unzip -tq /tmp/hdfull.zip >/dev/null 2>&1; then
+              cp /tmp/hdfull.zip tools/hdfull.zip
+              echo "DESCARGA OK desde $u"
+              ok=1
+              break
+            fi
+            echo "fallo con $u ($(stat -c%s /tmp/hdfull.zip 2>/dev/null || echo 0) B)"
+          done
+          ls -l tools || true
+          if [ "$ok" != "1" ]; then echo "::error::No se pudo descargar un zip valido"; exit 1; fi
+          unzip -l tools/hdfull.zip | head -60
+      - name: Guardar en la rama
+        shell: bash
+        run: |
+          git config user.name "arenabot"
+          git config user.email "arenabot@users.noreply.github.com"
+          git add -A tools
+          git commit -m "Archivos del usuario para analizar (hdfull.zip)" || true
+          git push
